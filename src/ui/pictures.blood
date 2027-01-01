@@ -1,24 +1,24 @@
 namespace apheresis.pictures
 
-// The pictures on the graphics card: uploading them, asking for better ones and letting them go.
+// The images on the graphics card: this file uploads them, asks for better images and removes them.
 
-/// The system refuses more than 256 pictures; the rest are left for the comparison.
+/// The system does not accept more than 256 images. The remaining images are for the comparison.
 const MAX_THUMBS: u64 = 200
 
-/// HD pictures kept on the card besides the ones on screen.
+/// The number of HD images that stay on the graphics card, without the images on screen.
 const MAX_SHARP: u64 = 24
 
-/// What is on the graphics card and what was asked for last.
+/// The images on the graphics card, and the last requests.
 pub struct Shown {
-    /// Photos with a picture on the card, oldest first.
+    /// The photos with an image on the graphics card. The oldest photo is the first.
     order: Vec<str> = []
-    /// Photos whose thumbnail will not improve.
+    /// The photos whose thumbnail cannot become better.
     fine: Set<str> = Set.new<str>()
     asked: Set<str> = Set.new<str>()
-    /// Photos drawn from their HD copy, and the size they were asked at.
+    /// The photos that the window draws from their HD copy, and the size of each request.
     sharp: Map<str, u64> = Map.new<str, u64>()
     asked_sharp: Map<str, u64> = Map.new<str, u64>()
-    /// How the worker is making the HD copies now.
+    /// The current settings of the worker for the HD copies.
     size: apheresis.preview.HdSize = apheresis.preview.HdSize { percent: 0, screen: 0 }
     effort: u64 = 0
     /// The album has all its thumbnails.
@@ -49,7 +49,7 @@ fn release(
     let _ = r.with_window(.Photos, |mut w| w.release_image(picture.image))
 }
 
-/// Takes the picture of a photo off the card; it is asked for again when it is seen.
+/// Removes the image of a photo from the graphics card. The program asks for the image again when the photo shows.
 fn drop_picture(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -63,7 +63,7 @@ fn drop_picture(
     shown.order = [other.clone() for other in shown.order if other != id]
 }
 
-/// Makes room for one more thumbnail without touching the ones on screen.
+/// Makes space for one more thumbnail. It does not remove the thumbnails on screen.
 fn make_room(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -82,7 +82,7 @@ fn make_room(
     if oldest is .Some(id) { drop_picture(mut r, mut s, mut shown, id) }
 }
 
-/// Puts a new picture of a photo in the place of the one it had. `false` when it cannot be uploaded.
+/// Replaces the image of a photo with a new image. Returns `false` if the upload fails.
 fn replace_picture(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -120,7 +120,8 @@ fn take_sharp(
     edge: u64
     pixels: apheresis.card.Pixels
 ) needs { ui.WindowHost } {
-    // It may arrive when the photo is no longer on screen, or after the copies are turned off.
+    // It is possible that the image arrives after the photo goes off the screen, or after the user sets the copies to
+    // off.
     let wanted = false
     for (index, _) in s.sharp_photos() { if s.cards[index].id == id { wanted = true } }
     if !wanted || shown.sharpness(id) >= edge { return }
@@ -130,7 +131,7 @@ fn take_sharp(
     }
 }
 
-/// Every size of a photo for the comparison or the crop screen, the biggest first.
+/// All the sizes of a photo for the comparison or the crop screen. The largest size is the first.
 fn take_large(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -145,7 +146,7 @@ fn take_large(
     s.large.insert(id.clone(), sizes)
 }
 
-/// Applies one report of a worker, with its picture if it brings one.
+/// Applies one report of a worker, with its image if there is one.
 pub fn receive(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -167,7 +168,7 @@ pub fn receive(
     s.receive(move event)
 }
 
-/// Asks for the thumbnails missing around the visible rows, once per set.
+/// Asks for the missing thumbnails near the visible rows, one time for each set.
 pub fn ask_thumbs(s: apheresis.app.State, mut shown: Shown, thumbs: std.sync.Channel<apheresis.session.ThumbCmd>) {
     let missing: Vec<apheresis.session.ThumbRequest> = []
     let any_new = false
@@ -183,8 +184,8 @@ pub fn ask_thumbs(s: apheresis.app.State, mut shown: Shown, thumbs: std.sync.Cha
     let _ = thumbs.try_send(.Show(move missing))
 }
 
-/// Asks for HD pictures of what is on screen, at the size it has there, and lets go of the ones
-/// left behind.
+/// Asks for HD images of the photos on screen, at their size on screen. Removes the HD images of the photos that went
+/// off the screen.
 pub fn ask_sharp(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -192,7 +193,7 @@ pub fn ask_sharp(
     hd: std.sync.Channel<apheresis.session.HdCmd>
 ) needs { ui.WindowHost } {
     apply_hd_settings(mut r, mut s, mut shown, hd)
-    // Reading whole photos now would slow the load down.
+    // If the worker reads full photos now, the load becomes slow.
     if s.loading { return }
     let wanted = s.sharp_photos()
     let missing: Vec<apheresis.session.SharpRequest> = []
@@ -229,7 +230,7 @@ fn apply_hd_settings(
     if shown.filled { fill_hd(s, hd) }
 }
 
-/// Takes the HD pictures off the card, except the ones of the photos in `keep`.
+/// Removes the HD images from the graphics card, but not the images of the photos in `keep`.
 fn drop_sharp_except(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -243,7 +244,7 @@ fn drop_sharp_except(
     }
 }
 
-/// Lets go of the big pictures nobody is looking at.
+/// Removes the large images that no screen shows.
 pub fn drop_unseen_large(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -259,12 +260,12 @@ fn all_photos(s: apheresis.app.State) -> Vec<apheresis.session.ThumbRequest> {
     [apheresis.session.request(card) for card in s.cards if card.thumb != ""]
 }
 
-/// Builds the thumbnails of the whole album when nothing else is waiting.
+/// Makes the thumbnails of the full album when there is no other work.
 pub fn fill_thumbs(s: apheresis.app.State, thumbs: std.sync.Channel<apheresis.session.ThumbCmd>) {
     let _ = thumbs.try_send(.Fill(all_photos(s)))
 }
 
-/// The same for its HD copies.
+/// Makes the HD copies of the full album when there is no other work.
 pub fn fill_hd(s: apheresis.app.State, hd: std.sync.Channel<apheresis.session.HdCmd>) {
     let _ = hd.try_send(.Fill(all_photos(s)))
 }

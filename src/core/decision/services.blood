@@ -1,14 +1,14 @@
 namespace apheresis.decision
 
-// The services that can suggest stars. Most of them answer as OpenAI does; Claude has its own form, and
-// Claude Code is a program of the user.
+// The services that can suggest stars. Most of them use the format of OpenAI. Claude has its own format, and Claude
+// Code is a program on the computer of the user.
 
 @derive(Copy, Eq)
 pub enum Service { Claude, ClaudeCode, OpenAi, Gemini, DeepSeek, OpenRouter, LmStudio, Other }
 
 pub const SERVICES: [Service; 8] = [.Claude, .ClaudeCode, .OpenAi, .Gemini, .DeepSeek, .OpenRouter, .LmStudio, .Other]
 
-/// Its name in the preferences and in the keyring of the system.
+/// The name of the service in the preferences and in the keyring of the system.
 pub fn Service.code(s: Service) -> str {
     match s {
         .Claude => "claude"
@@ -27,7 +27,7 @@ pub fn parse_service(code: str) -> Option<Service> {
     .None
 }
 
-/// Its address, with the version. The user writes the one of [[Service.Other]].
+/// The address of the service, with the version. The user writes the address of [[Service.Other]].
 pub fn Service.address(s: Service) -> str {
     match s {
         .Claude => "https://api.anthropic.com/v1"
@@ -40,10 +40,10 @@ pub fn Service.address(s: Service) -> str {
     }
 }
 
-/// The user can write another address: these servers run where the user wants.
+/// The user can change the address, because the user decides where these servers operate.
 pub fn Service.moves(s: Service) -> bool { s == .LmStudio || s == .Other }
 
-/// What answers when the user has not chosen; empty when it has to be chosen from a list.
+/// The model that answers when the user did not select one. Empty if the user must select it from a list.
 pub fn Service.usual_model(s: Service) -> str {
     match s {
         .Claude => "claude-opus-5-6"
@@ -58,10 +58,10 @@ pub fn Service.usual_model(s: Service) -> str {
 /// Claude Code uses the session of the user.
 pub fn Service.takes_key(s: Service) -> bool { s != .ClaudeCode }
 
-/// It does not answer without a key.
+/// The service does not answer without a key.
 pub fn Service.needs_key(s: Service) -> bool { s.takes_key() && !s.moves() }
 
-/// What the user set up. The key is apart, in the keyring.
+/// The connection that the user made. The key is not here: it is in the keyring.
 @derive(Eq)
 pub struct Connection {
     pub service: Service
@@ -69,18 +69,18 @@ pub struct Connection {
     pub model: str
 }
 
-/// The usual connection with a service.
+/// The usual connection to a service.
 pub fn connection(service: Service) -> Connection {
     Connection { service, address: service.address(), model: service.usual_model() }
 }
 
-/// Why a service did not answer.
+/// The reason why a service did not answer.
 @derive(Eq)
 pub enum Problem {
     NoKey
     KeyRejected
     NoCredit
-    /// The service does not know the model, or the address is another thing.
+    /// The service does not know the model, or the address is not correct.
     NotFound
     TooManyQuestions
     Late

@@ -1,8 +1,8 @@
 namespace apheresis.app
 
-// Zoom, movement and size of the compared photos.
+// The zoom, the movement and the size of the photos in the comparison.
 
-/// Heights around the panes: title, toolbar and help line with their gaps.
+/// The heights around the panes: the title, the toolbar and the help line with their spaces.
 pub const COMPARE_HEAD: f64 = 132.0
 /// On macOS the title is in the toolbar.
 fn State.compare_head(s: State) -> f64 { if s.look.mac { COMPARE_HEAD - 48.0 } else { COMPARE_HEAD } }
@@ -10,7 +10,7 @@ pub const COMPARE_PAD: f64 = 24.0
 pub const COMPARE_GAP: f64 = 12.0
 pub const CAPTION_H: f64 = 28.0
 
-/// Size of the picture area of every pane.
+/// The size of the image area of each pane.
 pub fn State.pane(s: State) -> apheresis.compare.Size {
     let rows: f64 = if s.compare.panes.len() > 2 { 2.0 } else { 1.0 }
     let w = (s.win.w.to_f64() - s.side_w() - COMPARE_PAD * 2.0 - COMPARE_GAP) / 2.0
@@ -18,8 +18,8 @@ pub fn State.pane(s: State) -> apheresis.compare.Size {
     apheresis.compare.Size { w: if w < 40.0 { 40.0 } else { w.floor() }, h: if h < 40.0 { 40.0 } else { h.floor() } }
 }
 
-/// Picture of a photo in the comparison, `drawn` screen pixels wide: the smallest one that is
-/// still sharp at that size.
+/// The image of a photo in the comparison, `drawn` screen pixels wide. It is the smallest image that is sharp at that
+/// size.
 pub fn State.picture(s: State, id: str, drawn: f64) -> Option<ui.ImageId> {
     if (try s.large.get(id)).ok() is .Some(sizes) {
         let at = sizes.len() - 1
@@ -29,13 +29,13 @@ pub fn State.picture(s: State, id: str, drawn: f64) -> Option<ui.ImageId> {
     if (try s.thumbs.get(id)).ok() is .Some(t) { .Some(t.image) } else { .None }
 }
 
-/// Full size of a photo, which is what 100 % refers to.
+/// The full size of a photo. At 100 %, the photo has this size.
 pub fn State.image_size(s: State, id: str) -> apheresis.compare.Size {
     if (try s.large.get(id)).ok() is .Some(sizes) { return apheresis.compare.Size { w: sizes[0].w, h: sizes[0].h } }
     if s.at(id) is .Some(i) {
         let info = s.cards[i].info
         if info.width is .Some(w) && info.height is .Some(h) {
-            // The thumbnail is already upright; a sideways original has its sides the other way.
+            // The thumbnail is upright. If the original is on its side, its width and height are exchanged.
             let sideways = if (try s.thumbs.get(id)).ok() is .Some(t) {
                 (t.w > t.h) != (w > h) && t.w != t.h
             } else {
@@ -52,7 +52,7 @@ pub fn State.image_size(s: State, id: str) -> apheresis.compare.Size {
     apheresis.compare.Size { w: 3.0, h: 2.0 }
 }
 
-/// View a pane really shows; a crop frame can force more zoom than asked for.
+/// The view that a pane shows. A crop frame can cause more zoom than the user selected.
 pub fn State.shown_view(s: State, pane: u64) -> apheresis.compare.View {
     let p = s.compare.panes[pane]
     apheresis.compare.displayed(p.view, s.image_size(p.id), s.pane(), apheresis.compare.parse_ratio(s.crop))
@@ -64,7 +64,7 @@ fn State.zoom_about(mut s: State, pane: u64, zoom: f64, x: f64, y: f64) {
     s.compare.set_view(pane, next)
 }
 
-/// Zooms the active pane about its centre.
+/// Zooms the active pane about its center.
 fn State.zoom(mut s: State, zoom: f64) {
     if !s.comparing { return }
     let size = s.pane()

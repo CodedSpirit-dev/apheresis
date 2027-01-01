@@ -1,32 +1,32 @@
 namespace apheresis.app
 
-// Menus, toolbars and lists of macOS, written as the text that `native/macos` reads: one line per
-// entry, with its parts separated by tabs. The system answers with the number of the chosen entry.
+// The menus, the toolbars and the lists of macOS, as the text that `native/macos` reads. There is one line for each
+// entry, and tabs divide its parts. The system answers with the number of the selected entry.
 
-/// An entry does what its message says, or what its role says when the system knows how to do it.
+/// An entry does the action of its message. If the system knows the action, the entry does the action of its role.
 pub struct Entry {
     pub title: str
     pub msg: Option<Msg> = .None
-    /// Name of something the system does, or of a place of the toolbar.
+    /// The name of a system action, or of a location in the toolbar.
     pub role: str = ""
-    /// As the menus show it: `⇧⌘Z`.
+    /// The same text that the menus show: `⇧⌘Z`.
     pub key: str = ""
-    /// Name of a symbol of Apple.
+    /// The name of an Apple symbol.
     pub symbol: str = ""
     pub enabled: bool = true
     pub checked: bool = false
-    /// The main button of the toolbar.
+    /// The primary button of the toolbar.
     pub prominent: bool = false
 }
 
 pub struct Entries {
     pub text: str = ""
-    /// Number of the first message. Each menu has its own range, because an answer can arrive late.
+    /// The number of the first message. Each menu has a different range, because an answer can come late.
     pub first: u64 = 1
     pub messages: Vec<Msg> = []
 }
 
-/// A title is data: it cannot break the line it is in.
+/// A title is data. It must not divide the line that contains it.
 fn one_line(text: str) -> str { text.replace("\t", " ").replace("\n", " ") }
 
 pub fn Entries.add(mut e: Entries, move x: Entry) {
@@ -39,23 +39,23 @@ pub fn Entries.add(mut e: Entries, move x: Entry) {
 pub fn Entries.line(mut e: Entries) { e.text = "${e.text}line\n" }
 pub fn Entries.heading(mut e: Entries, title: str) { e.add(Entry { title: title.clone(), role: "heading" }) }
 
-/// A menu inside this one; `role` tells the system which of its own menus it is.
+/// A menu in this menu. `role` tells the system which of its own menus it is.
 pub fn Entries.menu(mut e: Entries, title: str, role: str, symbol: str, body: |mut Entries| -> ()) {
     e.text = "${e.text}menu\t$role\t$symbol\t${one_line(title)}\n"
     body(mut e)
     e.text = "${e.text}end\n"
 }
 
-/// What the entry with that number asks for.
+/// The message of the entry with that number.
 pub fn Entries.message(e: Entries, number: u64) -> Option<Msg> {
     if number < e.first || number - e.first >= e.messages.len() { return .None }
     .Some(e.messages[number - e.first].clone())
 }
 
-/// Short words that keep their small letter inside a title.
+/// Short words that stay in lowercase letters in a title.
 const SMALL_WORDS: str = " a an and as by for in of on or the to "
 
-/// Apple writes the titles of its menus in English with capitals.
+/// Apple writes the titles of its menus in English with capital letters.
 pub fn title_case(text: str) -> str {
     let out: Vec<str> = []
     for word in text.split(" ") {

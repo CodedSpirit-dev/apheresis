@@ -1,11 +1,11 @@
 namespace apheresis.export
 
-// One write. Apheresis remembers the hash of every file it wrote: a different hash at the next write
-// means somebody else changed it, and that is a conflict, never a silent overwrite. The same goes
-// for different values found in a file Apheresis never wrote.
+// Does one write. Apheresis saves the hash of each file that it wrote. If the hash is different at the next write, a
+// different program or person changed the file. That is a conflict, and the program does not overwrite the file
+// silently. Different values in a file that Apheresis did not write are also a conflict.
 
-/// What Apheresis remembers about a file it wrote. `next_hash` is set just before the file is replaced,
-/// so an interruption right after is not taken for somebody else's change.
+/// The data that Apheresis saves about a file that it wrote. The program sets `next_hash` immediately before it
+/// replaces the file. Thus, if an interruption occurs immediately after, the change does not look external.
 @derive(std.Json)
 struct Written {
     hash: str
@@ -15,12 +15,12 @@ struct Written {
     fields: Vec<str>
 }
 
-/// Does the file work of a claimed job; the queue row is left to [[finish]].
+/// Does the file operations of a job. [[finish]] changes the row in the queue.
 pub fn perform(mut db: bsqlite.Database, meta_dir: str, job: Job, force: bool) -> Outcome needs { std.sys.Fs } {
     try { write_job(mut db, meta_dir, job, force)? } catch { e => .Failed(e.message()) }
 }
 
-/// The XMP values of the edits; only what is set.
+/// The XMP values of the edits. Only the fields that have a value.
 pub fn values_of(e: apheresis.edit.Edits) -> apheresis.xmp.Values {
     let v = apheresis.xmp.Values.new()
     if e.title is .Some(s) { v.set("title", [s.clone()]) }
@@ -55,7 +55,7 @@ fn save_written(mut db: bsqlite.Database, key: str, w: Written) needs { std.sys.
     )?
 }
 
-/// File contents, or `.None` when it does not exist. Any other problem is an error.
+/// The contents of a file, or `.None` if it does not exist. All other problems are errors.
 fn read_existing(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { apheresis.Error } {
     try {
         if std.sys.Fs.exists(path)? { .Some(std.sys.Fs.read(path)?) } else { .None }
@@ -71,7 +71,7 @@ fn packet_in(data: [u8], embedded: bool, path: str) -> str fails { apheresis.Err
     }
 }
 
-/// The file a job writes, or why it cannot.
+/// The file that a job writes, or the reason why it cannot write.
 enum Target { File(str), Refused(str) }
 
 fn target_of(
@@ -99,7 +99,7 @@ fn target_of(
     .File(photo)
 }
 
-/// Why the file cannot be written without losing somebody else's changes, if so.
+/// The reason why a write can lose external changes to the file, if there is one.
 fn conflict(
     path: str
     old_hash: str
@@ -117,8 +117,8 @@ fn conflict(
     .Some("$path already holds different values for $names (written by another tool or album)")
 }
 
-/// The values to write and the fields to remove. A field Apheresis wrote before and the user cleared
-/// is removed; stars go back to 0.
+/// The values to write and the fields to remove. If Apheresis wrote a field before and the user cleared it, the
+/// function removes the field. If the user cleared the stars, they go back to 0.
 fn with_removals(wanted: apheresis.xmp.Values, previous: Option<Written>) -> (apheresis.xmp.Values, Vec<str>) {
     let values = wanted.clone()
     let remove: Vec<str> = []
@@ -131,7 +131,7 @@ fn with_removals(wanted: apheresis.xmp.Values, previous: Option<Written>) -> (ap
     (values, remove)
 }
 
-/// Apheresis itself changed the photo, so the next import must not see it as modified.
+/// Apheresis changed the photo, so the next import must not read it as modified.
 fn refresh_photo_stamp(
     mut db: bsqlite.Database
     photo_id: str

@@ -1,9 +1,8 @@
 namespace apheresis.app
 
-// A list with its chosen value in sight. It opens in place, under its value; on macOS it is a menu of the
-// system over the window.
+// A list that shows its selected value. It opens below its value. On macOS it is a menu of the system over the window.
 
-/// Closed list: the value chosen and an arrow.
+/// The closed list: the selected value and an arrow.
 fn picker_trigger(mut v: ui.View<Msg>, s: State, label: str, shown: str, quiet: bool, which: Picker) {
     if s.look.mac {
         pop_up_button(mut v, s, label, shown, which)
@@ -25,7 +24,7 @@ fn picker_trigger(mut v: ui.View<Msg>, s: State, label: str, shown: str, quiet: 
     }
 }
 
-/// Opens when the button of the mouse goes down, as the ones of the system do.
+/// The list opens when the user presses the mouse button, the same as the lists of the system.
 fn pop_up_button(mut v: ui.View<Msg>, s: State, label: str, shown: str, which: Picker) {
     let st = v.style(ui.Style { radius: 6.0, bg: .Some(veil(s, 0.045)), pad: ui.Insets { left: 9.0, right: 7.0 } })
     v.row("trigger", ui.Box { h: .Fixed { pt: BUTTON_H }, align: .Center, gap: 6.0, style: st }) { mut v =>
@@ -54,7 +53,7 @@ fn option_list(mut v: ui.View<Msg>, s: State) -> ui.StyleId {
     v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ink(s.look.line)), bg: .Some(ink(s.look.card)), pad: ui.Insets.all(4.0) })
 }
 
-/// A list of one value; `empty` is what it shows when none is chosen.
+/// A list of one value. `empty` is the text that it shows when there is no selected value.
 fn picker(mut v: ui.View<Msg>, s: State, key: str, which: Picker, label: str, empty: str) {
     let options = choices(s, which)
     let shown: Option<str> = .None

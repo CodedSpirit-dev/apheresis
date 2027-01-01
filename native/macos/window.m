@@ -1,4 +1,4 @@
-// What surrounds the picture Blood draws: the sidebar of the system, the toolbar and the title.
+// The parts around the image that Blood draws: the sidebar of the system, the toolbar and the title.
 #import "apheresis_mac.h"
 
 @interface MacToolbar : NSObject <NSToolbarDelegate>
@@ -9,7 +9,7 @@
 
 static NSSplitViewController *split;
 static MacToolbar *tools;
-// Colour of the main button of the toolbar; nil for the one of the system.
+// The color of the primary button of the toolbar. It is nil for the color of the system.
 static NSColor *main_color;
 
 static NSViewController *empty_pane(void) {
@@ -18,7 +18,7 @@ static NSViewController *empty_pane(void) {
     return pane;
 }
 
-// The sidebar of AppKit lies under the view Blood draws on, which leaves that part clear.
+// The sidebar of AppKit is below the view on which Blood draws. That view leaves the area of the sidebar clear.
 static void add_sidebar(NSWindow *window) {
     split = [NSSplitViewController new];
     NSSplitViewItem *side = [NSSplitViewItem sidebarWithViewController:empty_pane()];
@@ -30,7 +30,7 @@ static void add_sidebar(NSWindow *window) {
     split.view.frame = root.bounds;
     split.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [root addSubview:split.view positioned:NSWindowBelow relativeTo:drawing];
-    // The glass of the sidebar takes the colour of what lies under it. Without this it is black.
+    // The glass of the sidebar gets its color from the view below it. Without this view it is black.
     NSBox *under = [[NSBox alloc] initWithFrame:root.bounds];
     under.boxType = NSBoxCustom;
     under.borderWidth = 0;
@@ -76,7 +76,7 @@ static NSUInteger entry_end(NSArray<MacEntry *> *entries, NSUInteger at) {
     return nil;
 }
 
-// Every entry of the toolbar is named by its role.
+// The name of each entry of the toolbar is its role.
 - (void)show:(NSArray<MacEntry *> *)entries {
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (NSUInteger at = 0; at < entries.count;) {
@@ -124,20 +124,20 @@ static NSUInteger entry_end(NSArray<MacEntry *> *entries, NSUInteger at) {
 }
 @end
 
-// The system draws its parts light or dark, and with the colour the user chose here.
+// The system draws its parts light or dark, and with the color that the user selected in this program.
 void apheresis_window_look(int32_t light, int32_t strong, int32_t accent) {
     NSAppearanceName name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
     if (strong) name = light ? NSAppearanceNameAccessibilityHighContrastAqua : NSAppearanceNameAccessibilityHighContrastDarkAqua;
     NSApp.appearance = [NSAppearance appearanceNamed:name]
         ?: [NSAppearance appearanceNamed:light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
-    // The library gives each window a dark look of its own, which hides the one of the program.
+    // The library gives each window its own dark look, which hides the look of the program.
     for (NSWindow *window in NSApp.windows) window.appearance = nil;
     main_color = accent <= 0 ? nil
         : [NSColor colorWithSRGBRed:(accent >> 16 & 255) / 255.0 green:(accent >> 8 & 255) / 255.0 blue:(accent & 255) / 255.0 alpha:1];
     if (tools.entries) [tools show:tools.entries];
 }
 
-// Gives the window what every Mac window has. Called once, when it opens.
+// Adds the parts that all Mac windows have. Call this function one time, when the window opens.
 void apheresis_mac_dress(uint64_t host) {
     NSWindow *window = (__bridge NSWindow *)blood_mac_nswindow(host);
     if (!window || split) return;
@@ -155,7 +155,7 @@ void apheresis_mac_dress(uint64_t host) {
     [window setFrame:frame display:YES];
 }
 
-// The toolbar, and under the title a line about what the window shows.
+// Sets the toolbar, and a line below the title about the content of the window.
 void apheresis_mac_toolbar(uint64_t host, const uint8_t *text, uint64_t len, const uint8_t *about, uint64_t about_len) {
     NSWindow *window = (__bridge NSWindow *)blood_mac_nswindow(host);
     if (!window) return;
@@ -163,7 +163,7 @@ void apheresis_mac_toolbar(uint64_t host, const uint8_t *text, uint64_t len, con
     window.subtitle = [[NSString alloc] initWithBytes:about length:about_len encoding:NSUTF8StringEncoding] ?: @"";
 }
 
-// Width of the sidebar in points; 0 hides it.
+// The width of the sidebar in points. The value 0 hides the sidebar.
 void apheresis_mac_sidebar(float width) {
     NSSplitViewItem *side = split.splitViewItems.firstObject;
     if (!side) return;
@@ -173,7 +173,7 @@ void apheresis_mac_sidebar(float width) {
     [split.splitView setPosition:width ofDividerAtIndex:0];
 }
 
-// A settings window has a title, one size, and only its close button works.
+// A settings window has a title and one size. Only its close button operates.
 void apheresis_mac_settings(uint64_t host) {
     NSWindow *window = (__bridge NSWindow *)blood_mac_nswindow(host);
     if (!window || window.titleVisibility == NSWindowTitleVisible) return;

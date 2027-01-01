@@ -1,7 +1,7 @@
 namespace apheresis.album
 
-/// An open album: a folder with a stable UUID, its own `album.sqlite`, a regenerable cache, a
-/// private metadata folder and a cross-process lock.
+/// An open album: a folder with a permanent UUID, its own `album.sqlite`, a replaceable cache, a private metadata
+/// folder and a lock between processes.
 pub linear struct Album {
     pub id: str
     pub name: str
@@ -28,7 +28,7 @@ fn open_db(root: str) -> bsqlite.Database needs { std.sys.Fs } fails { apheresis
     }
 }
 
-/// Creates the album folder with its database and directories.
+/// Makes the album folder with its database and its directories.
 pub fn create(root: str, name: str) -> Album needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
     if apheresis.system.exists(db_file(root))? { fail apheresis.Error.AlbumExists { root: root.clone() } }
     apheresis.system.make_dir(root)?
@@ -55,7 +55,7 @@ pub fn create(root: str, name: str) -> Album needs { std.sys.Fs, std.sys.Random 
     Album { id, name: name.clone(), root: root.clone(), db, lock }
 }
 
-/// Opens an existing album. A broken or missing album fails on its own.
+/// Opens an album that exists. If one album is missing or damaged, only that album fails.
 pub fn open(root: str) -> Album needs { std.sys.Fs } fails { apheresis.Error } {
     if !apheresis.system.exists(db_file(root))? { fail apheresis.Error.NotAnAlbum { root: root.clone() } }
     let lock = acquire(root)?
@@ -88,7 +88,7 @@ pub fn Album.close(move a: Album) needs { std.sys.Fs } {
     lock.release()
 }
 
-/// Changes the display name; the folder and the originals never move.
+/// Changes the name that the window shows. The folder and the originals do not move.
 pub fn Album.rename(mut a: Album, name: str) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(
         mut a.db,
@@ -99,8 +99,8 @@ pub fn Album.rename(mut a: Album, name: str) needs { std.sys.Fs } fails { aphere
     a.name = name.clone()
 }
 
-/// Copies the catalog to `dest`, with the changes still in its log. Originals live outside the
-/// album and need their own backup.
+/// Copies the catalog to `dest`, with the changes that are still in its log. The originals are not in the album and
+/// must have their own backup.
 pub fn Album.backup_to(mut a: Album, dest: str) needs { std.sys.Fs } fails { apheresis.Error } {
     if apheresis.system.exists(dest)? {
         fail apheresis.Error.Invalid { field: "backup", detail: "$dest already exists" }
@@ -120,8 +120,8 @@ fn validate_backup(path: str) needs { std.sys.Fs } fails { apheresis.Error } {
     if (try std.Uuid.parse(id)).is_err() { fail refused }
 }
 
-/// Replaces the catalog of a **closed** album with a backup. The new file is complete on disk
-/// before the old catalog and its log go away.
+/// Replaces the catalog of a **closed** album with a backup. The new file is complete on the disk before the function
+/// removes the old catalog and its log.
 pub fn restore(backup: str, root: str) needs { std.sys.Fs } fails { apheresis.Error } {
     validate_backup(backup)?
     let lock = acquire(root)?
@@ -137,7 +137,7 @@ pub fn restore(backup: str, root: str) needs { std.sys.Fs } fails { apheresis.Er
     } catch { e => fail apheresis.Error.io(e) }
 }
 
-/// First source folder of an album, read without taking its lock.
+/// The first source folder of an album. The function reads it without the lock of the album.
 pub fn primary_root(root: str) -> Option<str> needs { std.sys.Fs } fails { apheresis.Error } {
     let db = try {
         bsqlite.Database.open(db_file(root))?

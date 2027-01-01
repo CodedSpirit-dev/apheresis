@@ -22,7 +22,7 @@ test "a PNG thumbnail keeps the true dimensions" {
     }
 }
 
-/// Orients a 3x2 image whose pixels are numbered 0 1 2 / 3 4 5 and lists the result by rows.
+/// Changes the orientation of a 3x2 image and lists the result by rows. The numbers of its pixels are 0 1 2 / 3 4 5.
 fn turned(orientation: i64) -> str {
     let pixels: Vec<u8> = []
     for n in 0..6 {
@@ -69,7 +69,8 @@ test "a big JPEG is decoded reduced and keeps the true dimensions" {
     assert p.full_width == 4000 && p.full_height == 3000 && p.thumb_width == 640 && p.thumb_height == 480
 }
 
-/// The camera files live in `fixtures/` and are not versioned, so absence skips them.
+/// The camera files are in `fixtures/`, and the repository does not include them. Thus if there is no file, the test
+/// skips it.
 test "real RAW files give a thumbnail and a large view" {
     provide { std.sys.Host } {
         for rel in ["nef/nikon-z8/sesion-003/PHT_0002.NEF", "nef/nikon-z8/sesion-003/PHT_0057.NEF", "nef/nikon-z8/sesion-007/PHT_2046.NEF", "arw/ILCE-1/A1_full_compressed.ARW", "arw/ILCE-7M3/_DSC0009.ARW", "arw/ILCE-7M4/ILCE-7M4_DSC06677_FullFrame-Raw-Compressed.ARW", "arw/ILCE-7M4/ILCE-7M4_DSC06674_FullFrame-LossLess-Compressed-Large.ARW"] {
@@ -82,7 +83,7 @@ test "real RAW files give a thumbnail and a large view" {
             let format = if rel.starts_with("nef") { "NEF" } else { "ARW" }
             let p = build(path, format, data)?
             let (large, _) = decode_full(path, format, data)?
-            // The start of the file gives exactly the same preview and the same metadata.
+            // The start of the file gives the same preview and the same metadata.
             let head = data[0..HEAD_BYTES]
             assert head_is_enough(head) && build(path, format, head)?.thumb_jpeg == p.thumb_jpeg
             assert std.json.encode(apheresis.exif.raw_values(head)) == std.json.encode(apheresis.exif.raw_values(data))
@@ -91,7 +92,7 @@ test "real RAW files give a thumbnail and a large view" {
             assert long_edge(p.thumb_width, p.thumb_height) == 640
             assert long_edge(large.w, large.h) >= long_edge(p.source_width, p.source_height)
             if rel.starts_with("nef") { assert p.full_width == 8280 && p.full_height == 5520 }
-            // One of these two keeps its sensor data with padding; both photos measure the same.
+            // One of these two files holds its sensor data with padding. The two photos have the same dimensions.
             if rel.starts_with("arw/ILCE-7M4") {
                 assert p.full_width == 7008 && p.full_height == 4672
                 let .Some(first) = quick(format, head) else { fail std.NotFound {} }

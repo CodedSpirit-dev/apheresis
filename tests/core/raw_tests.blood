@@ -1,6 +1,6 @@
 namespace apheresis.raw
 
-/// Mean difference between two pictures of the same photo, from 0 to 255.
+/// The mean difference between two images of the same photo, from 0 to 255.
 fn difference(a: image.Image, b: image.Image) -> u64 fails { image.Error } {
     let (x, y) = (image.resize(a, 60, 40)?, image.resize(b, 60, 40)?)
     let total: u64 = 0
@@ -10,7 +10,8 @@ fn difference(a: image.Image, b: image.Image) -> u64 fails { image.Error } {
     total / x.pixels.len()
 }
 
-/// The camera files live in `fixtures/` and are not versioned, so absence skips them.
+/// The camera files are in `fixtures/`, and the repository does not include them. Thus if there is no file, the test
+/// skips it.
 fn develops(rel: str, w: u32, h: u32) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { apheresis.Error, image.Error } {
     let path = std.path.join("fixtures", rel)
     if !apheresis.system.exists(path)? {

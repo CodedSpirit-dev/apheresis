@@ -1,5 +1,5 @@
-// Decodes HEIC photos with libheif, which most desktops have. It is looked for when the first photo
-// needs it, so Apheresis also runs without it.
+// Decodes HEIC photos with libheif, which most desktops have. The program looks for libheif at the first HEIC photo.
+// Thus Apheresis also operates without it.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// What `heif.h` declares, for the few functions used here.
+// The declarations of `heif.h` for the few functions that this file uses.
 typedef struct { int code, subcode; const char *message; } Answer;
 enum { OK = 0, HEVC = 1, COLORSPACE_RGB = 1, CHROMA_RGBA = 11, CHANNEL_INTERLEAVED = 10 };
 
@@ -46,7 +46,7 @@ static void load(void) {
     ready = 1;
 }
 
-// The pixels between the two calls below, which one thread makes in a row.
+// The pixels between the two calls below. One thread does the two calls in sequence.
 static _Thread_local uint8_t *held;
 static _Thread_local size_t held_size;
 
@@ -63,8 +63,8 @@ static int copy_rows(const void *image, uint32_t dims[2]) {
     return 1;
 }
 
-// Decodes a photo and writes its width and height, of 4 bytes each. 1 when it is ready for
-// `apheresis_heic_take`, -1 without a decoder, 0 when the photo cannot be read.
+// Decodes a photo and writes its width and its height, of 4 bytes each. Returns 1 when the photo is ready for
+// `apheresis_heic_take`, -1 if there is no decoder, and 0 if it cannot read the photo.
 int32_t apheresis_heic_open(const uint8_t *data, uint64_t len, uint8_t *size, uint64_t cap) {
     uint32_t dims[2] = {0, 0};
     void *handle = NULL, *image = NULL;
@@ -83,11 +83,11 @@ int32_t apheresis_heic_open(const uint8_t *data, uint64_t len, uint8_t *size, ui
     if (handle) heif.handle_release(handle);
     heif.context_free(context);
     if (done) memcpy(size, dims, sizeof(dims));
-    // Without its plugin, the error is the same as the one of a damaged photo.
+    // If its plugin is missing, the error is the same as the error of a damaged photo.
     return done ? 1 : heif.can_decode(HEVC) ? 0 : -1;
 }
 
-// Hands over the pixels: red, green, blue and alpha.
+// Delivers the pixels: red, green, blue and alpha.
 int32_t apheresis_heic_take(uint8_t *out, uint64_t cap) {
     int32_t fits = held && cap == held_size;
     if (fits) memcpy(out, held, held_size);

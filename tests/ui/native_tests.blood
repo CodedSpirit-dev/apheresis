@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// What macOS receives: its menus, its toolbar, its lists and the place it leaves to the content.
+// The data that macOS gets: its menus, its toolbar, its lists and the space that it leaves for the content.
 
 fn mac_state() -> State {
     let s = State {}
@@ -24,7 +24,7 @@ fn is_enabled(e: Entries, title: str) -> bool {
     parts.len() > 2 && (parts[2] == "1" || parts[2] == "3" || parts[2] == "5")
 }
 
-/// What the entry with that title asks for.
+/// The message of the entry with that title.
 fn chosen(e: Entries, title: str) -> Option<Msg> {
     let parts = entry_line(e, title).split("\t")
     if parts.len() < 2 { return .None }

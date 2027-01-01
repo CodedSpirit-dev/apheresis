@@ -1,10 +1,10 @@
 namespace apheresis.filters
 
-// The eight sidebar filters. Values of one field combine with OR and different fields with AND.
-// Values are exact (5 stars never implies 4) and missing metadata is a value of its own.
-// Selections survive even when they leave nothing to show.
+// The eight filters of the side panel. OR joins the values of one field, and AND joins different fields. The values are
+// exact: 5 stars does not include 4. Missing metadata is also a value. The selections stay when no photo agrees with
+// them.
 
-/// Stored value of "no data"; it is part of the settings saved with each album.
+/// The saved value for "no data". It is part of the settings that each album has.
 pub const NO_DATA: str = "Sin datos"
 
 @derive(Copy, Eq)
@@ -51,14 +51,14 @@ pub fn State.set(mut s: State, f: Field, values: Vec<str>) {
     }
 }
 
-/// Fields with something selected.
+/// The number of fields with a selection.
 pub fn State.active(s: State) -> u64 {
     let n: u64 = 0
     for f in FIELDS { if !s.get(f).is_empty() { n += 1 } }
     n
 }
 
-/// Filters saved with an album; unreadable ones are no filters.
+/// The filters that an album saved. If the program cannot read them, there are no filters.
 pub fn parse(raw: Option<str>) -> State {
     let .Some(text) = raw else { return State {} }
     (try std.json.decode<State>(text)).ok() ?? State {}
@@ -69,14 +69,14 @@ fn or_no_data(v: Option<str>) -> str {
     if t.is_empty() { NO_DATA.clone() } else { t }
 }
 
-/// `YYYY:MM:DD hh:mm:ss` as `YYYY-MM-DD`; anything shorter stays as it is.
+/// `YYYY:MM:DD hh:mm:ss` as `YYYY-MM-DD`. A shorter text does not change.
 fn day(taken: str) -> str {
     if taken.len() < 10 { return taken.clone() }
     let date = taken[0..10].clone()
     date.replace(":", "-")
 }
 
-/// Exact value of a photo for a field.
+/// The exact value of a photo for a field.
 pub fn value_of(c: apheresis.card.Card, f: Field) -> str {
     match f {
         .Camera => or_no_data(c.info.camera)
@@ -117,8 +117,8 @@ pub fn matches(c: apheresis.card.Card, s: State) -> bool {
     true
 }
 
-/// Values offered by a field: the ones of the photos that pass the *other* filters, plus what is
-/// already selected in it. ISO, aperture and exposure sort as numbers; "no data" goes last.
+/// The values that a field offers: those of the photos that agree with the *other* filters, and those already selected
+/// in the field. ISO, aperture and exposure are in numeric order. "No data" is last.
 pub fn options(cards: Vec<apheresis.card.Card>, s: State, f: Field) -> Vec<str> {
     let others = s.clone()
     others.set(f, [])
@@ -138,7 +138,8 @@ pub fn options(cards: Vec<apheresis.card.Card>, s: State, f: Field) -> Vec<str> 
     out
 }
 
-/// Selection after picking a value: a plain click replaces it, `additive` (Ctrl or Multi) toggles.
+/// The selection after a click on a value. A plain click replaces it. `additive` (Ctrl or Multi) adds or removes the
+/// value.
 pub fn pick(current: Vec<str>, value: str, additive: bool) -> Vec<str> {
     if !additive { return [value.clone()] }
     let out: Vec<str> = []

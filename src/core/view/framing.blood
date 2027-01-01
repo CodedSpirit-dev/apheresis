@@ -1,23 +1,23 @@
 namespace apheresis.framing
 
-// Which part of a photo a ratio keeps. Everything is a fraction of the photo, so one framing serves
-// the thumbnail, the crop screen and the file at full size.
+// The part of a photo that a ratio keeps. All the values are fractions of the photo. Thus the thumbnail, the crop
+// screen and the file at full size use the same framing.
 
 @derive(Copy, Eq, std.Json)
 pub struct Framing {
-    /// Centre of the part that is kept.
+    /// The center of the part that stays.
     pub cx: f64 = 0.5
     pub cy: f64 = 0.5
     /// 1 is the largest frame of the ratio that fits the photo.
     pub size: f64 = 1.0
 }
 
-/// A framing chosen by the user for one photo and one ratio.
+/// A framing that the user selected for one photo and one ratio.
 pub struct Saved { pub photo_id: str, pub ratio: str, pub framing: Framing }
 
 pub const MIN_SIZE: f64 = 0.1
 
-/// Sides of the frame as fractions of the photo.
+/// The sides of the frame as fractions of the photo.
 fn sides(photo: apheresis.compare.Size, ratio: f64, size: f64) -> apheresis.compare.Size {
     if photo.w <= 0.0 || photo.h <= 0.0 { return apheresis.compare.Size { w: size, h: size } }
     let shape = photo.w / photo.h
@@ -39,7 +39,7 @@ pub fn clamped(f: Framing, photo: apheresis.compare.Size, ratio: f64) -> Framing
     }
 }
 
-/// The part of the photo that is kept, from 0 to 1.
+/// The part of the photo that stays, from 0 to 1.
 pub fn kept(f: Framing, photo: apheresis.compare.Size, ratio: f64) -> apheresis.compare.Rect {
     let c = clamped(f, photo, ratio)
     let s = sides(photo, ratio, c.size)
@@ -48,16 +48,16 @@ pub fn kept(f: Framing, photo: apheresis.compare.Size, ratio: f64) -> apheresis.
 
 fn whole(v: f64) -> u64 { if v <= 0.0 { 0 } else { (v + 0.5).to_u64() } }
 
-/// The region in pixels of a photo of `w` by `h`: left, top, width and height, never empty and
-/// never outside.
+/// The region in pixels of a photo of `w` by `h`: left, top, width and height. It is not empty and it is not outside
+/// the photo.
 pub fn pixels(r: apheresis.compare.Rect, w: u64, h: u64) -> (u64, u64, u64, u64) {
     let pw = std.num.clamp(whole(r.w * w.to_f64()), 1, w)
     let ph = std.num.clamp(whole(r.h * h.to_f64()), 1, h)
     (std.num.min(whole(r.x * w.to_f64()), w - pw), std.num.min(whole(r.y * h.to_f64()), h - ph), pw, ph)
 }
 
-/// Zoom and anchor that make the region cover a frame of its ratio, for a photo laid out fitted to
-/// that frame and centred on it.
+/// The zoom and the anchor with which the region covers a frame of its ratio. The photo must fit that frame and be at
+/// its center.
 pub fn placed(f: Framing, photo: apheresis.compare.Size, ratio: f64, frame: apheresis.compare.Size) -> (f64, f64, f64) {
     let r = kept(f, photo, ratio)
     let fit = apheresis.compare.rendered(photo, frame, apheresis.compare.View {})

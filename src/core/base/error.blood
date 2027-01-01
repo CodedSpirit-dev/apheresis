@@ -1,8 +1,8 @@
 namespace apheresis
 
-/// Domain errors. Messages are safe to show per file or album without aborting the batch.
+/// Errors of the domain. The window can show each message for a file or an album, and the batch continues.
 pub enum Error {
-    /// Another process has the album open for writing.
+    /// A different process has the album open for writes.
     AlbumInUse { root: str }
     /// The folder exists but has no valid `album.sqlite`.
     NotAnAlbum { root: str }
@@ -13,7 +13,7 @@ pub enum Error {
     Invalid { field: str, detail: str }
 }
 
-/// Reasons the window explains in the words of the user; the rest show their message.
+/// The window explains these causes in the words of the user. For the other causes, it shows the message.
 @derive(Copy, Eq)
 pub enum Cause { AlbumInUse, NotAnAlbum, NewerAlbum, Other }
 

@@ -2,11 +2,11 @@
 #import "apheresis_mac.h"
 #import <ImageIO/ImageIO.h>
 
-// The pixels between the two calls below, which one thread makes in a row.
+// The pixels between the two calls below. One thread does the two calls in sequence.
 static _Thread_local uint8_t *held;
 static _Thread_local size_t held_size;
 
-// Draws the photo in sRGB, upright.
+// Draws the photo upright, in sRGB.
 static bool draw(CGImageRef image, uint32_t dims[2]) {
     size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
     held_size = w * h * 4;
@@ -24,8 +24,8 @@ static bool draw(CGImageRef image, uint32_t dims[2]) {
     return true;
 }
 
-// Decodes a photo and writes its width and height, of 4 bytes each. 1 when it is ready for
-// `apheresis_heic_take`, 0 when the photo cannot be read.
+// Decodes a photo and writes its width and its height, of 4 bytes each. Returns 1 when the photo is ready for
+// `apheresis_heic_take`, and 0 if it cannot read the photo.
 int32_t apheresis_heic_open(const uint8_t *data, uint64_t len, uint8_t *size, uint64_t cap) {
     uint32_t dims[2] = {0, 0};
     bool done = false;
@@ -49,7 +49,7 @@ int32_t apheresis_heic_open(const uint8_t *data, uint64_t len, uint8_t *size, ui
     return done;
 }
 
-// Hands over the pixels: red, green, blue and alpha.
+// Delivers the pixels: red, green, blue and alpha.
 int32_t apheresis_heic_take(uint8_t *out, uint64_t cap) {
     int32_t fits = held && cap == held_size;
     if (fits) memcpy(out, held, held_size);

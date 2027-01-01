@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Side panel: album, views, similarity, filters and metadata.
+// The side panel: the album, the views, the similarity, the filters and the metadata.
 
 fn quick_text(s: State, q: Quick) -> str {
     match q {
@@ -26,7 +26,7 @@ fn field_text(s: State, f: apheresis.filters.Field) -> str {
     }
 }
 
-/// Filter value in words; camera and lens names are shown as they are.
+/// The value of a filter in words. The names of cameras and lenses do not change.
 fn value_text(s: State, f: apheresis.filters.Field, value: str) -> str {
     if value == apheresis.filters.NO_DATA { return s.t(.CommonNoData) }
     if f != .Rating { return value.clone() }
@@ -39,7 +39,8 @@ fn value_text(s: State, f: apheresis.filters.Field, value: str) -> str {
 
 fn nav(mut v: ui.View<Msg>, s: State, key: str, icon: str, label: str, count: u64, active: bool, move msg: Option<Msg>) {
     let mac = s.look.mac
-    // The panel of macOS is the material of the system: what is not chosen lets it through.
+    // The panel of macOS has the material of the system. That material is visible through the items that are not
+    // selected.
     let quiet = if mac { ui.Color.clear() } else { ink(s.look.panel) }
     let chosen = if mac { veil(s, 0.05) } else { ink(s.look.chosen) }
     let st = v.style(ui.Style {
@@ -58,7 +59,7 @@ fn nav(mut v: ui.View<Msg>, s: State, key: str, icon: str, label: str, count: u6
     }
 }
 
-/// Title of a part of the panel.
+/// The title of a part of the panel.
 fn part_title(mut v: ui.View<Msg>, s: State, key: str, text: str) {
     if s.look.mac {
         say(mut v, key, text, 11.0, s.look.muted, ui.FACE_SEMIBOLD)
@@ -171,7 +172,7 @@ fn filter_picker(mut v: ui.View<Msg>, s: State, ix: u64) {
                 for i in 0..options.len() {
                     option_row(mut v, s, i, options[i])
                     let more = adding(options[i].msg.clone())
-                    // Ctrl and a click adds to the selection, like the Multi mode.
+                    // Ctrl and a click adds to the selection, the same as the Multi mode.
                     v.on_input_masked(ui.InputMask.of(.Down)) { move ev =>
                         if ev.mods.cmd {
                             .Send(more.clone())
@@ -185,7 +186,7 @@ fn filter_picker(mut v: ui.View<Msg>, s: State, ix: u64) {
     }
 }
 
-/// Which filters the panel offers, to add or take out.
+/// The filters that the panel can show. The user can add or remove each filter.
 fn offered_filters(mut v: ui.View<Msg>, s: State) {
     let st = option_list(mut v, s)
     let options = choices(s, .Offered)
@@ -287,14 +288,14 @@ fn metadata(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// A line between two parts of the panel; macOS only leaves room.
+/// A line between two parts of the panel. On macOS there is only a space.
 fn part_end(mut v: ui.View<Msg>, s: State, key: str) {
     if s.look.mac { v.rect(key, ui.Box { h: .Fixed { pt: 4.0 } }) } else { line(mut v, s, key) }
 }
 
 fn sidebar(mut v: ui.View<Msg>, s: State) {
     let mac = s.look.mac
-    // On macOS the window buttons lie over the top of the panel, which floats away from the edge.
+    // On macOS the window buttons are over the top of the panel, and there is a space between the panel and the edge.
     let pad = if mac {
         ui.Insets { left: 10.0 + MAC_EDGE.to_f32(), top: 4.0, right: 2.0, bottom: 24.0 }
     } else {
@@ -321,7 +322,7 @@ fn sidebar(mut v: ui.View<Msg>, s: State) {
         }
         scroll_bar(mut v, "side-bar", s, .Side, s.t(.ScrollSide))
     }
-    // Outside the row, so it belongs to the whole panel and not only to its bar.
+    // This is outside the row. Thus it applies to the full panel and not only to its scroll bar.
     v.on_input_masked(ui.InputMask.of(.Wheel)) { move ev =>
         if ev.kind is .Wheel { dy, precise, .. } { .Send(Msg.ScrollSide { dy: dy.to_f64(), notch: !precise }) } else { .Pass }
     }

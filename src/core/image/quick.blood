@@ -1,16 +1,15 @@
 namespace apheresis.preview
 
-// The pictures cameras and editors leave ready inside a file. Reading them takes the start of the
-// file, or a small piece of it, instead of the whole photo.
+// The pictures that cameras and editors put in a file. To get them, the program reads only the start of the file or a
+// small part of it, not the full photo.
 
-/// Start of a file that is read first. It holds the EXIF data and the small picture.
+/// The first part of a file that the program reads. It has the EXIF data and the small picture.
 pub const QUICK_BYTES: u64 = 262_144
 
-/// Smallest long edge a small picture needs to be shown and compared.
+/// The minimum long edge of a small picture that the program can show and compare.
 const QUICK_MIN_EDGE: u32 = 120
 
-/// Cuts the black bars of a picture whose photo measures `w` by `h`: cameras put 3:2 photos on 4:3
-/// thumbnails.
+/// Removes the black bars of a picture whose photo is `w` by `h`. Cameras put 3:2 photos on 4:3 thumbnails.
 pub fn without_bars(img: image.Image, w: u32, h: u32) -> image.Image fails { image.Error } {
     let (iw, ih, pw, ph) = (img.w.to_u64(), img.h.to_u64(), w.to_u64(), h.to_u64())
     if pw == 0 || ph == 0 { return img.clone() }
@@ -44,11 +43,11 @@ fn small_in(format: str, head: [u8]) -> Option<(Candidate, u32, u32)> {
     .Some((c, w, h))
 }
 
-/// Whether the start of a file is enough for [[quick]].
+/// True if the start of a file is sufficient for [[quick]].
 pub fn has_quick(format: str, head: [u8]) -> bool { small_in(format, head).is_some() }
 
-/// The small picture at the start of a JPEG or RAW, upright and without bars, with the size of the
-/// photo. `.None` when there is none in `head`, and the photo itself has to be read.
+/// The small picture at the start of a JPEG or RAW, upright and without bars, with the size of the photo. `.None` if
+/// `head` has no small picture. Then the program must read the photo.
 pub fn quick(format: str, head: [u8]) -> Option<Preview> {
     let .Some((c, w, h)) = small_in(format, head) else { return .None }
     let made = try {
@@ -69,8 +68,8 @@ pub fn quick(format: str, head: [u8]) -> Option<Preview> {
     made.ok()
 }
 
-/// Where the pictures that follow the photo in a camera JPEG are, smallest first, as start and
-/// length. Their list is in the MPF segment, at the start of the file.
+/// The start and the length of the pictures that follow the photo in a camera JPEG, smallest first. Their list is in
+/// the MPF segment, at the start of the file.
 pub fn followers(head: [u8]) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     if !starts_as_jpeg(head, 0) { return out }
@@ -89,7 +88,7 @@ pub fn followers(head: [u8]) -> Vec<(u64, u64)> {
                 for k in 0..std.num.min((apheresis.uint_at(head, e + 4, 4, little) ?? 0) / 16, 16) {
                     let len = apheresis.uint_at(head, list + k * 16 + 4, 4, little) ?? 0
                     let from = apheresis.uint_at(head, list + k * 16 + 8, 4, little) ?? 0
-                    // The photo itself is listed at zero.
+                    // In the list, the photo has the position zero.
                     if from > 0 && len > 0 { out.push((base + from, len)) }
                 }
             }
@@ -100,8 +99,8 @@ pub fn followers(head: [u8]) -> Vec<(u64, u64)> {
     out.sorted_by_key(|x| x.1)
 }
 
-/// Thumbnail made of one of the [[followers]] of a JPEG whose start is `head`. `.None` when that
-/// picture is not a JPEG or is too small.
+/// A thumbnail from one of the [[followers]] of a JPEG with the start `head`. `.None` if that picture is not a JPEG or
+/// is too small.
 pub fn from_follower(head: [u8], picture: [u8]) -> Option<Preview> {
     let .Some(size) = jpeg_dims(picture) else { return .None }
     let .Some((w, h)) = jpeg_dims(head) else { return .None }

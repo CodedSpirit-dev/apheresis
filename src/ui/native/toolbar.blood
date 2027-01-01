@@ -1,7 +1,7 @@
 namespace apheresis.app
 
-// The toolbar of macOS: few buttons, the ones of the screen in sight, and the main one at the end.
-// The role of an entry names its place.
+// The toolbar of macOS. It has few buttons: the buttons of the current screen, and the primary button at the end. The
+// role of an entry is the name of its location.
 
 const TOOLBAR_FIRST: u64 = 1000
 

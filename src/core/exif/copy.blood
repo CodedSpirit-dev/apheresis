@@ -7,8 +7,8 @@ fn put(mut data: Vec<u8>, at: u64, size: u64, little: bool, value: u64) {
     }
 }
 
-/// The TIFF block of an EXIF segment for an upright copy of `w` by `h`, after `head`. The thumbnail
-/// is unlinked, because it shows the photo before the change.
+/// The TIFF block of an EXIF segment, after `head`, for an upright copy of `w` by `h`. The function removes the link to
+/// the thumbnail, because the thumbnail shows the photo before the change.
 pub fn for_copy(tiff_block: Vec<u8>, w: u32, h: u32, head: [u8]) -> Vec<u8> {
     let data = tiff_block.clone()
     if parse(data) is .Some(tiff) {

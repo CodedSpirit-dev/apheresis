@@ -1,9 +1,9 @@
 namespace apheresis.exif
 
-// The metadata Apheresis uses, normalized.
+// The metadata that Apheresis uses, in a normal form.
 
-/// Capture time with its original and normalized forms. Without a timezone the wall clock is
-/// read as UTC, so differences stay valid, and `tz_known` says so.
+/// The capture time in its original form and in its normal form. If there is no time zone, the program reads the time
+/// as UTC. Thus the differences stay correct, and `tz_known` is false.
 pub struct Capture {
     pub original: str
     pub epoch_ms: i64
@@ -12,8 +12,7 @@ pub struct Capture {
     pub tz_known: bool
 }
 
-/// Metadata read from one file. A missing field stays `.None`; the file modification time is
-/// never used as a capture time.
+/// The metadata of one file. An absent field is `.None`. The modification time of the file is not a capture time.
 pub struct Meta {
     pub capture: Option<Capture> = .None
     pub camera_make: Option<str> = .None
@@ -62,7 +61,7 @@ fn integer(data: [u8], tiff: Tiff, tag: u64, ifd: u8) -> Option<i64> {
     .Some(v.to_i64())
 }
 
-/// First positive integer among `tags`, in the main image before the thumbnail.
+/// The first positive integer among `tags`. The main image comes before the thumbnail.
 fn positive(data: [u8], tiff: Tiff, tags: [u64]) -> Option<i64> {
     for tag in tags {
         for ifd in [0u8, 1u8] {
@@ -116,7 +115,7 @@ pub fn read_meta(data: [u8]) -> Meta {
 
 fn number(s: str) -> Option<i64> { (try std.num.parse_i64(s)).ok() }
 
-/// Parses `YYYY:MM:DD HH:MM:SS`; empty `subsec` or `offset` means the field is absent.
+/// Reads `YYYY:MM:DD HH:MM:SS`. If `subsec` or `offset` is empty, the field is absent.
 pub fn parse_datetime(date: str, subsec: str, offset: str) -> Option<Capture> {
     let parts: Vec<i64> = []
     for piece in date.trim().replace(":", " ").split(" ") {
@@ -150,7 +149,7 @@ fn offset_minutes(raw: str) -> Option<i64> {
     .Some(if s.starts_with("-") { 0 - total } else { total })
 }
 
-/// Days since 1970-01-01 (Howard Hinnant's civil calendar algorithm).
+/// The days after 1970-01-01, with the civil calendar algorithm of Howard Hinnant.
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year }
     let era = (if y >= 0 { y } else { y - 399 }) / 400
@@ -160,13 +159,13 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// One decimal at most: `2`, `1.6`.
+/// A maximum of one decimal: `2`, `1.6`.
 fn short_decimal(x: f64) -> str {
     let tenths = (x * 10.0 + 0.5).to_i64()
     if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" }
 }
 
-/// Exposure the way photographers read it: `1/1000 s`, `2 s`, `1.6 s`.
+/// The exposure as photographers read it: `1/1000 s`, `2 s`, `1.6 s`.
 pub fn format_exposure(secs: f64) -> Option<str> {
     if !(secs > 0.0) || secs > 1000000.0 { return .None }
     if secs >= 1.0 { return .Some("${short_decimal(secs)} s") }

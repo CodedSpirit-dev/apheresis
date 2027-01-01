@@ -1,23 +1,23 @@
 namespace apheresis.session
 
-// The worker that owns the open album: which album is open and what runs next.
+// The worker that owns the open album. It controls which album is open and which task is next.
 
-/// The album to open: one that exists, or a new one for a folder of photos.
+/// The album to open: an album that exists, or a new album for a folder of photos.
 struct Target {
-    /// Folder of the album; empty for a new one.
+    /// The folder of the album. It is empty for a new album.
     root: str = ""
-    /// Forget the previews and build them again.
+    /// Discards the previews and makes them again.
     fresh: bool = false
     source: apheresis.container.Source = apheresis.container.Source { folder: "", recursive: true }
     name: str = ""
     place: str = ""
 }
 
-/// The album that is open, and the folder of its photos.
+/// The open album and the folder of its photos.
 struct Current { root: str, folder: str }
 
-/// The albums known, the last one opened first. The open one is locked, so its folder comes from
-/// `current` instead of its database.
+/// The known albums. The album that opened last is the first. The open album is locked. Thus its folder comes from
+/// `current` and not from its database.
 fn list_albums(dirs: Dirs, current: Option<Current>) -> Vec<AlbumEntry> needs { std.sys.Fs } fails { apheresis.Error } {
     let out: Vec<AlbumEntry> = []
     for a in apheresis.registry.load(dirs.data)?.albums {
@@ -31,7 +31,7 @@ fn list_albums(dirs: Dirs, current: Option<Current>) -> Vec<AlbumEntry> needs { 
     out
 }
 
-/// Albums of a folder of photos: the ones known, and the ones it brings from another computer.
+/// The albums of a folder of photos: the known albums, and the albums that the folder brings from a different computer.
 fn albums_of(dirs: Dirs, folder: str, current: Option<Current>) -> Vec<AlbumEntry> needs { std.sys.Fs } {
     let known = (try list_albums(dirs, current)).ok() ?? []
     let out: Vec<AlbumEntry> = [(a.clone()) for a in known if (a.folder ?? "") == folder]
@@ -45,7 +45,7 @@ fn albums_of(dirs: Dirs, folder: str, current: Option<Current>) -> Vec<AlbumEntr
     out
 }
 
-/// What a folder has. One that cannot be read has no photos; importing it says why.
+/// The contents of a folder. If the program cannot read the folder, it has no photos. The import tells the cause.
 fn look_at(
     dirs: Dirs
     folder: str
@@ -74,7 +74,7 @@ pub fn review(
         }
         emit(out, .Opening)
         let ended = try review_album(dirs, store, target, cmds, out)
-        // The user can move or delete the file as soon as its album closes.
+        // The user can move or delete the file immediately after its album closes.
         apheresis.card.PreviewFile.close(store)
         match ended {
             .Ok(.Some(other)) => next = .Some(other)
@@ -87,7 +87,7 @@ pub fn review(
     }
 }
 
-/// The commands that work with or without an open album. Returns the album to open.
+/// The commands that operate with or without an open album. Returns the album to open.
 fn answer(
     dirs: Dirs
     cmd: Cmd
@@ -112,7 +112,7 @@ fn answer(
     .None
 }
 
-/// Opens or creates the album and its previews, and puts it first in the list.
+/// Opens or makes the album and its previews, and puts the album first in the list.
 fn open_album(
     dirs: Dirs
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -133,9 +133,9 @@ fn open_album(
     a
 }
 
-/// The open album and its work in the background.
+/// The open album and its background work.
 struct Session {
-    /// Folder of the photos.
+    /// The folder of the photos.
     folder: str
     history: apheresis.catalog.History = apheresis.catalog.History {}
     load: Load
@@ -144,7 +144,7 @@ struct Session {
     analysing: bool = false
 }
 
-/// Finishes what the last run left halfway and gets the album ready to load the files.
+/// Completes the work that the last run did not complete. Prepares the album to load the files.
 fn prepare(
     mut a: apheresis.album.Album
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -160,7 +160,7 @@ fn prepare(
     }
     apheresis.card.clear_old(cache)
     let root_id = apheresis.importer.register_root(mut a.db, source.folder)?
-    // Writes interrupted by a crash go back to the queue.
+    // If a crash interrupted a write operation, the operation goes back to the queue.
     let _ = apheresis.export.recover_interrupted(mut a.db)?
     Load { root_id, files }
 }
@@ -184,7 +184,8 @@ fn emit_opened(
 }
 
 
-/// Works on one album until another one is asked for (returned) or the application ends.
+/// Operates on one album until there is a request for a different album or the program stops. It returns the requested
+/// album.
 fn review_album(
     dirs: Dirs
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -210,7 +211,7 @@ fn review_album(
     }
 }
 
-/// Carries out a command. Returns the album to open next, when it asks for one.
+/// Does a command. Returns the album to open next, if the command asks for one.
 fn Session.obey(
     mut x: Session
     mut a: apheresis.album.Album
@@ -237,8 +238,8 @@ fn Session.obey(
     .None
 }
 
-/// A load and an analysis know the photos by their old names: the first has to end before, and the
-/// second starts again.
+/// A load and an analysis use the old names of the photos. Thus the load must end before, and the analysis starts
+/// again.
 fn Session.rename(
     mut x: Session
     mut a: apheresis.album.Album
@@ -258,7 +259,7 @@ fn Session.rename(
     }
 }
 
-/// One short step in the background: the load first, and then the analysis.
+/// One short step of background work: first the load, and then the analysis.
 fn Session.work(
     mut x: Session
     mut a: apheresis.album.Album
@@ -288,7 +289,7 @@ fn Session.work(
     }
 }
 
-/// Starts an analysis; one in progress goes on when the new one cannot start.
+/// Starts an analysis. If the new analysis cannot start, the current analysis continues.
 fn Session.analyse(
     mut x: Session
     mut a: apheresis.album.Album

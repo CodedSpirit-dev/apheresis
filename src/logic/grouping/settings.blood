@@ -1,6 +1,6 @@
 namespace apheresis.grouping
 
-// Grouping settings, stored in each album.
+// The settings of the groups, which each album saves.
 
 pub const DEFAULT_THRESHOLD: i64 = 75
 pub const DEFAULT_WINDOW_SECS: i64 = 300
@@ -10,7 +10,7 @@ fn config(mut db: bsqlite.Database, key: str) -> Option<i64> needs { std.sys.Fs 
     (try std.num.parse_i64(raw)).ok()
 }
 
-/// Album threshold: the stored one, the one seeded at creation, or the default.
+/// The threshold of the album: the saved value, the value from when the album was made, or the default.
 pub fn threshold(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
     for key in ["similarity_threshold", "similarity_pct"] {
         if config(mut db, key)? is .Some(v) && v >= 0 && v <= 100 { return v }

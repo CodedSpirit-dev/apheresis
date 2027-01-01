@@ -1,8 +1,8 @@
 namespace apheresis.app
 
-// Which photos are shown, and moving among them.
+// The visible photos, and the movement between them.
 
-/// The photos shown are others: they start from the first, so the change is seen.
+/// The visible photos are different. The grid goes to the first photo, and thus the user sees the change.
 fn State.show_from_top(mut s: State) {
     let was = s.active_at()
     s.refresh()
@@ -38,7 +38,7 @@ fn State.pick_stars(mut s: State, values: Vec<str>) {
     s.filters_changed()
 }
 
-/// `additive` adds the value to the ones chosen, or takes it out, and leaves the menu open.
+/// If `additive` is true, the value is added to the selected values or removed from them, and the menu stays open.
 fn State.pick_filter(mut s: State, field: apheresis.filters.Field, value: str, additive: bool) {
     s.filters.set(field, apheresis.filters.pick(s.filters.get(field), value, additive))
     if !additive { s.picker = .None }
@@ -78,7 +78,7 @@ fn State.scroll_by(mut s: State, dx: f64, dy: f64, notch: bool) {
 
 fn State.next_group(mut s: State) { if s.next_header() is .Some(top) { s.scroll_to(top) } }
 
-/// Top of the next title below; none when the grid cannot go further down.
+/// The top of the next title below. There is no value if the grid cannot go further down.
 pub fn State.next_header(s: State) -> Option<f64> {
     if s.scroll >= s.span(.Down).max() { return .None }
     for i in 0..s.rows.len() {
@@ -87,7 +87,7 @@ pub fn State.next_header(s: State) -> Option<f64> {
     .None
 }
 
-/// Moves the active photo along the photos shown and keeps it on screen.
+/// Moves to a different active photo in the visible photos and keeps it on screen.
 fn State.step(mut s: State, forward: bool) {
     let shown = s.shown()
     if shown.is_empty() { return }
@@ -96,7 +96,8 @@ fn State.step(mut s: State, forward: bool) {
     s.bring_into_view(next)
 }
 
-/// Position after or before `current` in the list, without leaving it; the first when `current` is not there.
+/// The position after or before `current`, in the limits of the list. If `current` is not in the list, it is the first
+/// position.
 fn neighbour(shown: Vec<u64>, current: Option<u64>, forward: bool) -> u64 {
     let .Some(photo) = current else { return 0 }
     for at in 0..shown.len() {
@@ -107,7 +108,7 @@ fn neighbour(shown: Vec<u64>, current: Option<u64>, forward: bool) -> u64 {
     0
 }
 
-/// Scrolls just enough to see the photo at that position of the ones shown.
+/// Scrolls the minimum distance to show the photo at that position of the visible photos.
 fn State.bring_into_view(mut s: State, position: u64) {
     let first_of_row: u64 = 0
     for i in 0..s.rows.len() {
@@ -123,7 +124,7 @@ fn State.bring_into_view(mut s: State, position: u64) {
     }
 }
 
-/// Brings a column into view when the row is wider than the window.
+/// Moves a column into view when the row is wider than the window.
 fn State.show_column(mut s: State, column: u64) {
     let w = s.card_w()
     let left = PAD + column.to_f64() * (w + GAP)

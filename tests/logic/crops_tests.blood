@@ -8,7 +8,7 @@ test "cuts copies in several ratios with the framing, the stars and the date, an
         let db = apheresis.support.catalog(dir)?
         defer bsqlite.Database.close(move db)
         let pixels: Vec<u8> = Vec.filled(120 * 80 * 4, 255)
-        // Dark on the left half.
+        // The left half is dark.
         for i in 0..120 * 80 { if i % 120 < 60 { for c in 0..3 { pixels[i * 4 + c] = 0 } } }
         let original = image.jpeg_encode(image.Image { w: 120, h: 80, pixels }, 95)?
         std.sys.Fs.write_atomic("$dir/a.jpg", original)?

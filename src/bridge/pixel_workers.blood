@@ -1,15 +1,15 @@
 namespace apheresis.session
 
-// Workers that decode pictures.
+// The workers that decode images.
 
-/// Thumbnails built at the same time when nobody waits for them.
+/// The number of thumbnails to make at the same time when no person waits for them.
 const QUIET: u64 = 3
 
 fn send(out: std.sync.Channel<Event>, r: ThumbRequest, fine: bool, p: Option<apheresis.card.Pixels>) {
     if p is .Some(pixels) { emit(out, Event.Thumb { id: r.id.clone(), fine, pixels: pixels.clone() }) }
 }
 
-/// A picture already kept, and whether it is the thumbnail.
+/// A saved image, and a value that tells if it is the thumbnail.
 fn kept(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     r: ThumbRequest
@@ -26,8 +26,8 @@ fn made(
     .Some(apheresis.card.Pixels { w: img.w, h: img.h, rgba: img.pixels })
 }
 
-/// The photos on screen, the ones among them without a thumbnail, and those of the whole album. Each
-/// list goes with how many of its photos are done.
+/// The photos on screen, the photos on screen without a thumbnail, and the photos of the full album. Each list has the
+/// number of its photos that are complete.
 struct ThumbQueue {
     show: Vec<ThumbRequest> = []
     shown: u64 = 0
@@ -56,7 +56,7 @@ fn ThumbQueue.obey(mut q: ThumbQueue, cmd: ThumbCmd) {
     }
 }
 
-/// Sends the pictures already kept, however small, and notes the thumbnails that are missing.
+/// Sends the saved images, also if they are small, and records the missing thumbnails.
 fn ThumbQueue.show_next(
     mut q: ThumbQueue
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -80,7 +80,7 @@ fn ThumbQueue.build_next(
 ) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.built + std.tasks.Tasks.width(), q.missing.len())
     let batch: Vec<ThumbRequest> = [(q.missing[i].clone()) for i in q.built..to]
-    // A thumbnail that cannot be built leaves its card as it is.
+    // If the worker cannot make a thumbnail, the card does not change.
     let done = std.tasks.par_map(batch, |r| made(store, r))
     for i in 0..batch.len() { send(out, batch[i], true, done[i]) }
     q.built = to
@@ -98,8 +98,8 @@ fn ThumbQueue.fill_next(
     if q.filled == q.fill.len() { emit(out, Event.Filled) }
 }
 
-/// Sends the pictures of the last list asked for: first what is kept, however small, and then the
-/// thumbnails that are missing. In its spare time it builds the thumbnails of the whole album.
+/// Sends the images of the last list. First it sends the saved images, also if they are small, and then the missing
+/// thumbnails. When there is no other work, it makes the thumbnails of the full album.
 pub fn thumbs(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     cmds: std.sync.Channel<ThumbCmd>
@@ -123,7 +123,7 @@ pub fn thumbs(
     }
 }
 
-/// Loads the inspection images of the comparison.
+/// Loads the large images of the comparison.
 pub fn viewer(cmds: std.sync.Channel<LargeRequest>, out: std.sync.Channel<Event>) needs { std.sys.Fs, apheresis.system.Heic } {
     loop {
         let got = try cmds.recv()
@@ -136,7 +136,8 @@ pub fn viewer(cmds: std.sync.Channel<LargeRequest>, out: std.sync.Channel<Event>
     }
 }
 
-/// Writes cut copies, one photo in memory at a time. A photo that fails does not stop the rest.
+/// Writes cropped copies, with one photo in memory at a time. If one photo fails, the worker continues with the other
+/// photos.
 pub fn cropper(
     orders: std.sync.Channel<CropOrder>
     cancel: std.sync.Atomic<bool>

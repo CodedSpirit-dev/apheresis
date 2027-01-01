@@ -1,18 +1,18 @@
 namespace apheresis.decision
 
-// Asks the service the user chose, through the network or through Claude Code.
+// Sends questions to the service that the user selected, through the network or through Claude Code.
 
-/// The version of the Claude API these requests are written for.
+/// These requests are for this version of the Claude API.
 const CLAUDE_VERSION: str = "2026-10-21"
 const ASK_MS: u64 = 60_000
 const CHECK_MS: u64 = 15_000
 
-/// A connection from the environment. `.None` when the URL or the model is missing.
+/// A connection from the environment. `.None` if the URL or the model is missing.
 pub fn config_from_env() -> Option<Config> needs { std.sys.Env } {
     let .Some(url) = apheresis.system.env("APHERESIS_DECISION_BASE_URL") else { return .None }
     let .Some(model) = apheresis.system.env("APHERESIS_DECISION_MODEL") else { return .None }
     let c = config(Connection { service: .Other, address: url, model }, apheresis.system.env("APHERESIS_DECISION_API_KEY"))
-    // This address never had the version.
+    // This address does not include the version.
     .Some(config(Connection { address: "${c.to.address}/v1", ..c.to.clone() }, c.api_key))
 }
 
@@ -34,7 +34,7 @@ fn send(
     } catch { e => fail Refusal { problem: failure(e) } }
 }
 
-/// What an HTTP failure means. It never holds headers, so the key cannot leak into it.
+/// The meaning of an HTTP failure. It does not contain headers, so it cannot show the key.
 pub fn failure(e: http.ClientError) -> Problem {
     if http.ClientError.status(e) is .Some(code) {
         return match code.to_u64() {
@@ -61,22 +61,22 @@ fn ask(c: Config, prompt: str, options: u64) -> Answer needs { http.Client, std.
     parse_reply(c.to.service, reply, options)?
 }
 
-/// Whether the service answers, and the models it offers. It costs nothing.
+/// Makes sure that the service answers, and returns the models that it offers. This has no cost.
 pub fn check(c: Config) -> Vec<str> needs { http.Client, std.sys.Fs, std.sys.Process } fails { Refusal } {
     if c.to.service == .ClaudeCode { return check_claude_code(c.program)? }
-    // OpenRouter lists its models to anybody, so the key is looked at apart.
+    // OpenRouter gives its list of models to all users, so a separate request examines the key.
     if c.to.service == .OpenRouter { let _ = send(c, http.ClientRequest.get("${c.to.address}/key"), CHECK_MS)? }
     let all = if c.to.service == .Claude { "?limit=100" } else { "" }
     try {
         parse_models(send(c, http.ClientRequest.get("${c.to.address}/models$all"), CHECK_MS)?)
     } catch { Refusal { problem } =>
-        // Gemini answers 400 to a bad key. This request has nothing else that can be wrong.
+        // Gemini answers 400 to an incorrect key. No other part of this request can be incorrect.
         fail Refusal { problem: if c.to.service == .Gemini && problem == .Code(400) { .KeyRejected } else { problem } }
     }
 }
 
-/// Asks for 1-5 stars from this photo's known signals. Nothing is written: the user accepts a
-/// suggestion through the normal rating path.
+/// Asks for 1 to 5 stars from the known signals of this photo. It does not write anything. The user accepts a
+/// suggestion in the same way as a usual rating.
 pub fn suggest(
     c: Config
     photo_id: str

@@ -1,6 +1,6 @@
 namespace apheresis.raw
 
-// Where the sensor data of a RAW is and how it was written, read from its TIFF directories.
+// Reads the TIFF directories of a RAW to find the sensor data and the format of that data.
 
 const CFA: u64 = 32803
 const MAX_DIRECTORIES: u64 = 12
@@ -10,7 +10,7 @@ const SUB_DIRECTORIES: u64 = 0x014A
 const EXIF_DIRECTORY: u64 = 0x8769
 const MAKER_NOTE: u64 = 0x927C
 
-/// How the samples were written.
+/// The format of the samples.
 @derive(Copy, Eq)
 pub enum Packing { Plain, LosslessJpeg, Sony, Nikon }
 
@@ -25,7 +25,7 @@ pub struct Tile {
     pub len: u64
 }
 
-/// The sensor data of a file. Lists of four follow the 2 by 2 pattern of the colours, by rows.
+/// The sensor data of a file. Lists of four follow the 2 by 2 pattern of the colors, by rows.
 pub struct Layout {
     pub width: u64
     pub height: u64
@@ -33,19 +33,19 @@ pub struct Layout {
     pub packing: Packing
     pub little: bool
     pub tiles: Vec<Tile>
-    /// 0 red, 1 green, 2 blue.
+    /// 0 is red, 1 is green and 2 is blue.
     pub colours: [u8; 4]
     pub black: [f32; 4]
     pub white: f32
-    /// Left, top, width and height of the photo inside the sensor.
+    /// The left, top, width and height of the photo in the sensor.
     pub crop: [u64; 4]
-    /// What red, green and blue are multiplied by to make grey.
+    /// Multiply red, green and blue by these numbers to get gray.
     pub balance: [f32; 3]
-    /// From XYZ to the colours of the camera, by rows. Only DNG files have it.
+    /// From XYZ to the colors of the camera, by rows. Only DNG files have it.
     pub matrix: Option<[f32; 9]> = .None
-    /// Values that stand for others, by position; empty when the samples are the values.
+    /// The values that replace the samples, by position. Empty if the samples are the values.
     pub curve: Vec<u16> = []
-    /// Where the settings of the compression of Nikon start, and whether their numbers are little endian.
+    /// The start of the settings of the Nikon compression. The second value is true if their numbers are little endian.
     pub nikon: Option<(u64, bool)> = .None
 }
 
@@ -56,7 +56,7 @@ fn entry(tiff: apheresis.exif.Tiff, tag: u64) -> Option<apheresis.exif.Entry> {
     .None
 }
 
-/// The numbers of a tag; a fraction gives its value. Empty when the directory does not have it.
+/// The numbers of a tag. A fraction gives its value. Empty if the directory does not have the tag.
 fn numbers(data: [u8], tiff: apheresis.exif.Tiff, tag: u64) -> Vec<f64> {
     let out: Vec<f64> = []
     let .Some(e) = entry(tiff, tag) else { return out }
@@ -83,7 +83,7 @@ fn whole(data: [u8], tiff: apheresis.exif.Tiff, tag: u64) -> Option<u64> {
     if list.is_empty() || list[0] < 0.0 { .None } else { .Some(list[0].to_u64()) }
 }
 
-/// Every directory of the main chain with the ones inside them.
+/// All the directories of the main chain and the directories in them.
 fn directories(data: [u8]) -> Vec<apheresis.exif.Tiff> {
     let out: Vec<apheresis.exif.Tiff> = []
     if data.len() < 8 || !(data[0..4].eq(b"II*\x00") || data[0..4].eq(b"MM\x00*")) { return out }
@@ -103,7 +103,7 @@ fn directories(data: [u8]) -> Vec<apheresis.exif.Tiff> {
     out
 }
 
-/// The first directory that has the tag.
+/// The values from the first directory that has the tag.
 fn anywhere(data: [u8], lists: Vec<apheresis.exif.Tiff>, tag: u64) -> Vec<f64> {
     for tiff in lists {
         let found = numbers(data, tiff, tag)
@@ -112,7 +112,7 @@ fn anywhere(data: [u8], lists: Vec<apheresis.exif.Tiff>, tag: u64) -> Vec<f64> {
     []
 }
 
-/// The directory of the maker note of Nikon, whose places count from its own start.
+/// The directory of the Nikon maker note. Its positions start at the start of the note.
 fn nikon_note(data: [u8], lists: Vec<apheresis.exif.Tiff>) -> Option<apheresis.exif.Tiff> {
     for tiff in lists {
         let .Some(e) = entry(tiff, MAKER_NOTE) else { continue }
@@ -144,7 +144,7 @@ fn tiles_of(data: [u8], tiff: apheresis.exif.Tiff, width: u64, height: u64) -> V
     out
 }
 
-/// Reads where the sensor data is. Fails when the file was written in a way Apheresis cannot read.
+/// Finds the sensor data. Fails if Apheresis cannot read the format of the file.
 pub fn read_layout(data: [u8]) -> Layout fails { apheresis.Error } {
     let lists = directories(data)
     let best: Option<u64> = .None
@@ -201,7 +201,7 @@ fn read_sony(data: [u8], tiff: apheresis.exif.Tiff, compression: u64, mut layout
         32767 => .Sony
         _ => fail missing("compression $compression of Sony")
     }
-    // The uncompressed files use two whole bytes for each value of 14 bits.
+    // The files without compression use two full bytes for each value of 14 bits.
     if layout.packing == .Plain { layout.bits = 16 }
     layout.white = 16383.0
     let black = numbers(data, tiff, 0x7310)
@@ -212,10 +212,10 @@ fn read_sony(data: [u8], tiff: apheresis.exif.Tiff, compression: u64, mut layout
     if layout.packing == .Sony { layout.curve = sony_curve(numbers(data, tiff, 0x7010)) }
 }
 
-/// Pixels at the left of the older sensors of Nikon that are not in the photo.
+/// The pixels at the left of the older Nikon sensors that are not in the photo.
 const NIKON_LEFT: u64 = 4
 
-/// Older cameras do not say which part is the photo, but their biggest JPEG has its size.
+/// Older cameras do not tell which part is the photo, but their largest JPEG has its size.
 fn crop_as_jpeg(data: [u8], mut layout: Layout) {
     let .Some(found) = apheresis.preview.find_embedded(data) else { return }
     let .Some(c) = apheresis.preview.choose(found, true) else { return }
@@ -233,7 +233,7 @@ fn read_nikon(data: [u8], note: apheresis.exif.Tiff, compression: u64, mut layou
     let black = numbers(data, note, 0x003D)
     for i in 0..std.num.min(black.len(), 4) { layout.black[i] = black[i].to_f32() }
     if compression == 1 { return }
-    // High Efficiency files have no table: they use TicoRAW, a format without an open description.
+    // High Efficiency files have no table. They use TicoRAW, a format without a public description.
     let .Some(table) = entry(note, 0x0096) else { fail missing("High Efficiency compression of Nikon") }
     if compression != 34713 || layout.tiles.len() != 1 { fail missing("compression $compression of Nikon") }
     layout.packing = .Nikon
@@ -257,7 +257,7 @@ fn read_dng(
     let black = numbers(data, tiff, 0xC61A)
     if black.len() == 1 { for i in 0..4 { layout.black[i] = black[0].to_f32() } }
     if black.len() == 4 { for i in 0..4 { layout.black[i] = black[i].to_f32() } }
-    // The crop counts from the part of the sensor that gets light.
+    // The crop starts at the part of the sensor that gets light.
     let active = numbers(data, tiff, 0xC68D)
     let (top, left): (f64, f64) = if active.len() == 4 { (active[0], active[1]) } else { (0.0, 0.0) }
     let at = numbers(data, tiff, 0xC61F)
@@ -266,7 +266,7 @@ fn read_dng(
     if grey.len() == 3 && grey[0] > 0.0 && grey[2] > 0.0 {
         layout.balance = [(grey[1] / grey[0]).to_f32(), 1.0, (grey[1] / grey[2]).to_f32()]
     }
-    // The second matrix is the one of daylight when there are two.
+    // If there are two matrices, the second is for daylight.
     let second = anywhere(data, lists, 0xC622)
     let matrix = if second.len() == 9 { second } else { anywhere(data, lists, 0xC621) }
     if matrix.len() != 9 { return }

@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Metadata editor.
+// The metadata editor.
 
 fn form_text(s: State, f: apheresis.form.Field) -> str {
     match f {

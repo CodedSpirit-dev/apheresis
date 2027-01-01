@@ -1,4 +1,4 @@
-// Decodes HEIC photos with the codec that Windows takes from its store.
+// Decodes HEIC photos with the codec that Windows gets from its store.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,7 +10,7 @@
 #include <string.h>
 #include <wincodec.h>
 
-// The pixels between the two calls below, which one thread makes in a row.
+// The pixels between the two calls below. One thread does the two calls in sequence.
 static _Thread_local uint8_t *held;
 static _Thread_local size_t held_size;
 
@@ -38,8 +38,8 @@ static HRESULT decode(IWICImagingFactory *factory, const uint8_t *data, DWORD le
     return r;
 }
 
-// Decodes a photo and writes its width and height, of 4 bytes each. 1 when it is ready for
-// `apheresis_heic_take`, -1 without a codec, 0 when the photo cannot be read.
+// Decodes a photo and writes its width and its height, of 4 bytes each. Returns 1 when the photo is ready for
+// `apheresis_heic_take`, -1 if there is no codec, and 0 if it cannot read the photo.
 int32_t apheresis_heic_open(const uint8_t *data, uint64_t len, uint8_t *size, uint64_t cap) {
     uint32_t dims[2] = {0, 0};
     IWICImagingFactory *factory = NULL;
@@ -57,12 +57,12 @@ int32_t apheresis_heic_open(const uint8_t *data, uint64_t len, uint8_t *size, ui
     }
     free(held);
     held = NULL;
-    // The second and third answers come when there is the extension of HEIF but not the one of HEVC.
+    // Windows gives the second and third errors if it has the HEIF extension but not the HEVC extension.
     return r == WINCODEC_ERR_COMPONENTNOTFOUND || r == WINCODEC_ERR_COMPONENTINITIALIZEFAILURE
         || r == (HRESULT)0xC00D5212 /* MF_E_TOPO_CODEC_NOT_FOUND */ ? -1 : 0;
 }
 
-// Hands over the pixels: red, green, blue and alpha.
+// Delivers the pixels: red, green, blue and alpha.
 int32_t apheresis_heic_take(uint8_t *out, uint64_t cap) {
     int32_t fits = held && cap == held_size;
     if (fits) memcpy(out, held, held_size);

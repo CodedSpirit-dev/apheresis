@@ -1,18 +1,18 @@
 namespace apheresis.app
 
-// The symbols that Linux has no font for. They are lines and circles in a square of 16 by 16.
+// The symbols for which Linux has no font. They are lines and circles in a square of 16 by 16.
 
 const LINUX: bool = std.os.target() == .Linux
 const ICON_GRID: f32 = 16.0
 const TURN: f32 = 6.2831855
 
-/// Lines as `x0, y0, x1, y1`, and circles as `x, y, radius`.
+/// The lines as `x0, y0, x1, y1`, and the circles as `x, y, radius`.
 struct Drawing {
     lines: Vec<[f32; 4]>
     circles: Vec<[f32; 3]> = []
 }
 
-/// `.None` for the symbols that the text font of Linux already has.
+/// `.None` for the symbols that the text font of Linux has.
 fn drawing(name: str) -> Option<Drawing> {
     let eye: Vec<[f32; 4]> = [
         [1.0, 8.0, 4.5, 4.5], [4.5, 4.5, 8.0, 3.5], [8.0, 3.5, 11.5, 4.5], [11.5, 4.5, 15.0, 8.0],

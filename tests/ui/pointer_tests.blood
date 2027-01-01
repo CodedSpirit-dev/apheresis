@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// The pointer over the real window, without opening one.
+// The pointer over the real window. The test does not open a window.
 
 fn draw_state(s: State, mut v: ui.View<Msg>) { draw(s, mut v) }
 
@@ -30,7 +30,7 @@ test "the workspaces open when the pointer goes over their line of the menu" {
     assert s.workspaces_open && s.menu == .Some(.View)
 }
 
-/// Draws frames until the movement ends and returns how many it took.
+/// Draws frames until the movement stops, and returns the number of frames.
 fn glide_to_end(mut s: State) -> u64 {
     let frames: u64 = 0
     while frames < 1000 && s.glide_on(0.016) { frames += 1 }
@@ -44,7 +44,7 @@ test "a notch of the wheel moves the photos little by little and stops at its pl
     let _ = s.glide_on(0.016)
     let _ = s.glide_on(0.016)
     assert s.scroll > 0.0 && s.scroll < 120.0
-    // A second notch before the end adds to the first.
+    // If there is a second notch before the end, its distance is added to the first.
     s.wheel(.Down, 120.0, true)
     assert glide_to_end(mut s) < 100
     std.test.assert_close("after two notches", s.scroll, 240.0, 0.001)
@@ -64,7 +64,7 @@ test "the wheel never goes past the ends, and a drag or a trackpad ends its move
     assert s.glide.is_none() && s.scroll == 80.0
 }
 
-/// macOS keeps its arrow over what can be clicked.
+/// macOS does not change its arrow over the controls.
 test "what can be clicked shows the hand of the system" {
     let s = album(4)
     let sh = ui.Window.headless(.Dark)

@@ -72,7 +72,7 @@ test "the bars move the grid and stay inside its limits" {
     assert s.scroll == whole.max()
     s.drag_bar(.Down, 0.0 - 500.0, false)
     assert s.scroll == 0.0
-    // Big photos are wider than the window: the horizontal bar has somewhere to go.
+    // Large photos are wider than the window. Thus the horizontal scroll bar can move.
     s.resize_photos(900.0)
     assert s.columns() == 2 && s.span(.Across).max() > 0.0
     s.scroll_bar_to(.Across, 1e9)
@@ -139,7 +139,7 @@ test "a folder imported before asks to open its album or to import it again" {
     assert s.place.must_choose() && s.outbox.is_empty()
     s.import_again()
     assert !s.place.must_choose() && s.place.name == "boda 2"
-    // The folder of an album opens it.
+    // The folder of an album opens the album.
     s.import_folder("/f/boda/boda.apheresis")
     assert !s.place.open && s.outbox.len() == 1 && s.outbox[0] is .Session(.OpenAlbum(_))
     s.receive(.Albums([known.clone(), apheresis.session.AlbumEntry { root: "/x", name: "x", folder: .None }]))
@@ -225,7 +225,7 @@ test "a folder without photos makes no album" {
 test "an album that does not open says why in the language of the window" {
     let s = State {}
     s.receive(.Failed { action: .Open, cause: .AlbumInUse, message: "in use" })
-    assert s.load_error == "Este álbum ya está abierto en otra ventana de Apheresis."
+    assert s.load_error == "Otra ventana de Apheresis tiene abierto este álbum."
     s.receive(.Failed { action: .Open, cause: .Other, message: "disk" })
-    assert s.load_error == "No se pudo cargar la carpeta: disk"
+    assert s.load_error == "Apheresis no puede cargar la carpeta: disk"
 }

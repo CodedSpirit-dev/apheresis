@@ -1,16 +1,17 @@
 namespace apheresis.app
 
-// How many pixels each photo of the grid needs on screen. HD pictures are asked for at that size,
-// never more. The comparison and the crop screen always draw the original.
+// The number of pixels that each photo of the grid uses on screen. The program asks for HD images at that size and not
+// larger. The comparison and the crop screen always draw the original.
 
-/// Up to this size the thumbnail is as sharp as the screen.
+/// Up to this size, the thumbnail is as sharp as the screen.
 const THUMB_ENOUGH: f64 = 704.0
-/// Sizes go up in steps, so a small change of the slider does not ask for every picture again.
+/// The sizes increase in steps. Thus after a small movement of the slider, the program does not ask for all the images
+/// again.
 const EDGE_STEP: f64 = 256.0
 
 fn long_side(z: apheresis.compare.Size) -> f64 { if z.w > z.h { z.w } else { z.h } }
 
-/// Long side of a photo in the grid, in screen pixels, counting what its card cuts off.
+/// The long side of a photo in the grid, in screen pixels. It includes the part that the card hides.
 fn State.card_edge(s: State, id: str) -> f64 {
     let photo = s.image_size(id)
     let box = apheresis.compare.Size { w: s.card_w(), h: s.image_h() }
@@ -25,14 +26,14 @@ fn State.card_edge(s: State, id: str) -> f64 {
     long_side(photo) * more * s.win.scale.to_f64()
 }
 
-/// Long side the HD copy of a photo has.
+/// The long side of the HD copy of a photo.
 fn State.hd_reach(s: State, id: str) -> f64 {
     if !s.prefs.hd { return 0.0 }
     let photo = s.image_size(id)
     s.prefs.size().reach((photo.w + 0.5).to_u64(), (photo.h + 0.5).to_u64()).to_f64()
 }
 
-/// Photos that need more than their thumbnail, and the pixels of their long side.
+/// The photos for which the thumbnail is not sufficient, and the pixels of their long side.
 pub fn State.sharp_photos(s: State) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     if !s.prefs.hd || s.cutting().is_some() || s.comparing { return out }
@@ -48,7 +49,7 @@ pub fn State.sharp_photos(s: State) -> Vec<(u64, u64)> {
     out
 }
 
-/// Asks for the original of the inspected photos, once.
+/// Asks for the originals of the photos in the comparison or the crop screen, one time.
 fn State.look_closer(mut s: State) {
     let ids: Vec<str> = []
     if s.cutting() is .Some(id) {

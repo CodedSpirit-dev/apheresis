@@ -1,25 +1,25 @@
 namespace apheresis.catalog
 
-// Values of `selection`. Discarding never deletes or moves a file.
+// The values of `selection`. Discard does not delete or move a file.
 pub const PENDING: str = "pending"
 pub const SELECTED: str = "selected"
 pub const DISCARDED: str = "discarded"
 
-/// What the user decided about one photo, as opposed to what was read from its file.
+/// The decisions of the user about one photo. The data of its file is not here.
 @derive(Eq)
 pub struct PhotoState {
     pub photo_id: str
-    /// 0-5; 0 = unrated.
+    /// 0 to 5. 0 means no stars.
     pub rating: i64
     pub reviewed: bool
     /// `PENDING`, `SELECTED` or `DISCARDED`.
     pub selection: str
 }
 
-/// XMP has no discarded photos, only rejected ones, so a discard is written as a rejection.
+/// XMP has no discarded photos, only rejected photos. Thus the program writes a discard as a rejection.
 pub fn PhotoState.is_rejected(state: PhotoState) -> bool { state.selection == DISCARDED }
 
-/// Fields to change; `.None` keeps the current value.
+/// The fields to change. `.None` does not change the current value.
 pub struct Patch {
     pub rating: Option<i64> = .None
     pub reviewed: Option<bool> = .None

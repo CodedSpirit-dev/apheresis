@@ -6,7 +6,7 @@ set -eu
 program=$1
 app=$2/Apheresis.app
 here=$(cd "$(dirname "$0")" && pwd)
-# Apple only accepts numbers in a version.
+# Apple accepts only numbers in a version.
 version=$(sed -n 's/^ *version: "\([0-9.]*\).*/\1/p' "$here/../../../package.blood")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

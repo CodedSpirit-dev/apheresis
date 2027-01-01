@@ -2,7 +2,7 @@ namespace apheresis.importer
 
 pub struct FoundFile {
     pub path: str
-    /// Relative to the root, `/` separated, so it is portable across systems.
+    /// The path from the root, with `/`, so that all systems can use it.
     pub rel: str
     pub file_name: str
     pub format: str

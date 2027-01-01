@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Top bar with its menus.
+// The top bar with its menus.
 
 const BRAND_W: f32 = 176.0
 const MENU_W: f32 = 76.0
@@ -8,7 +8,7 @@ const MENU_GAP: f32 = 4.0
 
 const BAR_PAD: f32 = 16.0
 
-/// Left edge of a menu of the bar, counted from the first one.
+/// The left edge of a menu of the bar, measured from the first menu.
 fn menu_x(index: f32) -> f32 { BAR_PAD + BRAND_W + index * (MENU_W + MENU_GAP) }
 
 fn menu_button(mut v: ui.View<Msg>, s: State, key: str, label: str, m: Menu, open: Option<Menu>) {
@@ -117,7 +117,7 @@ fn file_menu(mut v: ui.View<Msg>, s: State) {
         line(mut v, s, "recent-line")
         heading(mut v, s, "recent-head", s.t(.MenuRecentAlbums))
         for i in 0..recent.len() {
-            // Two albums can share a name; the folder of the photos tells them apart.
+            // Two albums can have the same name. The folder of the photos shows which album is which.
             let folder = apheresis.folder_name(recent[i].folder ?? "")
             entry(mut v, s, "recent$i", recent[i].name, folder, true, false, .OpenAlbum(recent[i].root.clone()))
         }
@@ -177,7 +177,7 @@ fn view_menu(mut v: ui.View<Msg>, s: State) {
     entry(mut v, s, "pixels", s.t(.MenuActualPixels), "Ctrl+0", s.comparing, false, .ActualPixels)
 }
 
-/// The open menu, over the rest of the window.
+/// The open menu, above the other parts of the window.
 fn open_menu(mut v: ui.View<Msg>, s: State) {
     let .Some(m) = s.menu else { return }
     let (x, y, w): (f32, f32, f32) = match m {

@@ -1,7 +1,7 @@
 namespace apheresis.app
 
-// The settings window of macOS, made as the one of the system: boxes of rows, with the name of each
-// value on the left and its control on the right.
+// The settings window of macOS, with the same design as the window of the system. It has boxes of rows. Each row has
+// the name of the value on the left and its control on the right.
 
 const ROW_H: f32 = 40.0
 const LIST_W: f32 = 190.0
@@ -63,7 +63,7 @@ fn box_name(mut v: ui.View<Msg>, s: State, key: str, text: str) {
     }
 }
 
-/// What explains a box, under it.
+/// The text that explains a box, below the box.
 fn note(mut v: ui.View<Msg>, s: State, key: str, text: str, color: u32) {
     v.row(key, ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say_in(mut v, "text", text, 11.0, color, ui.FACE_REGULAR, .Hug) }
 }

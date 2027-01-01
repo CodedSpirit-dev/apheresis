@@ -1,11 +1,11 @@
 namespace apheresis.app
 
-// The service that suggests stars: which one, its key and its model. Every change is saved at once.
+// The service that suggests stars: its name, its key and its model. The program saves each change immediately.
 
 fn State.open_link(mut s: State) {
     s.link.open = true
     s.picker = .None
-    // On macOS the settings are another window, which would cover the dialog.
+    // On macOS the settings are in a different window, which can hide the dialog.
     if s.look.mac { s.prefs.open = false }
     if s.link.to.is_some() { s.outbox.push(.Advise(.LookForKey)) }
 }
@@ -53,7 +53,7 @@ fn State.keep_key(mut s: State) {
     s.check_link()
 }
 
-/// What the service said was about the old key.
+/// The last result of the service was for the old key.
 fn State.forget_key(mut s: State) {
     s.link.problem = .None
     s.link.works = false
@@ -67,7 +67,7 @@ fn State.check_link(mut s: State) {
     s.outbox.push(.Advise(.Check))
 }
 
-/// A server with one model needs no choice.
+/// If a server has only one model, the program selects it.
 fn State.link_checked(mut s: State, models: Vec<str>, problem: Option<apheresis.decision.Problem>) {
     s.link.checking = false
     s.link.works = problem.is_none()

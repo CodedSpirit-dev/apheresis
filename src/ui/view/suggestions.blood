@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Star suggestions and model download.
+// The star suggestions and the download of the model.
 
 pub fn megabytes(n: u64) -> str {
     let tenths = (n * 10 + 524_288) / 1_048_576
@@ -55,7 +55,7 @@ fn suggestions(mut v: ui.View<Msg>, s: State) {
     })
 }
 
-/// Who answers, and what leaves this computer.
+/// The service that answers, and the data that goes out of this computer.
 fn service_used(mut v: ui.View<Msg>, s: State) {
     if s.link.to is .Some(to) {
         let place = s.t(if apheresis.decision.is_local(to.address) { .SuggestLocal } else { .SuggestRemote })
@@ -67,7 +67,7 @@ fn service_used(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// The stars and what they come from, or why there are none.
+/// The stars and their source, or the reason why there are no stars.
 fn reason(s: State, x: apheresis.decision.Suggestion) -> str {
     if x.problem is .Some(p) { return "${s.t(.SuggestAbstained)}. ${problem_text(s, p)}" }
     let sure = if x.confidence is .Some(c) { " (p=${apheresis.signals.fixed(c, 2)})" } else { "" }

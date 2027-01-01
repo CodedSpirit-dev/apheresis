@@ -1,7 +1,7 @@
 namespace apheresis.registry
 
-/// Where the albums are, plus app preferences. Photos, stars and groups live only in each
-/// album's own `album.sqlite`. Same `registry.json` as the Rust version.
+/// The locations of the albums and the preferences of the app. Photos, stars and groups are only in the `album.sqlite`
+/// of each album. The Rust version uses the same `registry.json`.
 @derive(std.Json)
 pub struct Registry {
     pub albums: Vec<Entry> = []
@@ -11,24 +11,24 @@ pub struct Registry {
 @derive(std.Json)
 pub struct Entry {
     pub id: str
-    /// Display name; may differ from the folder name.
+    /// The name that the window shows. It can be different from the name of the folder.
     pub name: str
-    /// Album folder, the one with `album.sqlite`.
+    /// The album folder, which contains `album.sqlite`.
     pub path: str
-    /// File with its previews, only for the albums of versions that kept it apart.
+    /// The file with its previews, only for the albums of versions that put it in a different location.
     pub previews: str = ""
 }
 
 @derive(std.Json)
 pub struct Preferences {
-    /// Initial similarity threshold for new albums (0-100).
+    /// The initial threshold of similarity for new albums (0-100).
     pub default_similarity_pct: i64 = 75
     pub dark_theme: bool = true
 }
 
 fn file(dir: str) -> str { std.path.join(dir, "registry.json") }
 
-/// A missing file is an empty registry with default preferences.
+/// If the file is missing, the registry is empty and has the default preferences.
 pub fn load(dir: str) -> Registry needs { std.sys.Fs } fails { apheresis.Error } {
     let path = file(dir)
     try {
@@ -51,14 +51,14 @@ pub fn Registry.save(r: Registry, dir: str) needs { std.sys.Fs } fails { apheres
     } catch { e => fail apheresis.Error.io(e) }
 }
 
-/// The album kept in that folder.
+/// The album in that folder.
 pub fn Registry.at(r: Registry, path: str) -> Option<Entry> {
     for a in r.albums { if a.path == path { return .Some(a.clone()) } }
     .None
 }
 
-/// Puts an album first: the list goes from the last one opened to the oldest. An album that was moved
-/// keeps only its new place.
+/// Puts an album first. The list goes from the last opened album to the oldest. An album that moved has only its new
+/// location.
 pub fn Registry.remember(mut r: Registry, entry: Entry) needs { std.sys.Fs } {
     let albums: Vec<Entry> = [entry.clone()]
     for a in r.albums {
@@ -68,7 +68,7 @@ pub fn Registry.remember(mut r: Registry, entry: Entry) needs { std.sys.Fs } {
     r.albums = albums
 }
 
-/// Forgets an album. Never deletes photos, and says whether it was registered.
+/// Removes an album from the registry and returns true if it was there. It does not delete photos.
 pub fn Registry.remove(mut r: Registry, id: str) -> bool {
     let kept: Vec<Entry> = []
     for a in r.albums { if a.id != id { kept.push(a.clone()) } }
@@ -87,10 +87,10 @@ pub fn Registry.rename(mut r: Registry, id: str, name: str) fails { apheresis.Er
     fail apheresis.Error.Invalid { field: "album", detail: "$id is not in the registry" }
 }
 
-/// Endings of the data folder in earlier versions, the most recent first.
+/// The endings of the data folder in earlier versions. The most recent is first.
 const FORMER_ENDINGS: [str; 2] = [".apheresis", ".frame"]
 
-/// Data folder of an earlier version, beside the current one. Only one with albums counts.
+/// The data folder of an earlier version, adjacent to the current folder. Only a folder with albums is applicable.
 pub fn former_data(current: str) -> Option<str> needs { std.sys.Fs } {
     let .Some(parent) = (try std.path.parent(current)).ok() else { return .None }
     let entries = (try std.sys.Fs.list(parent)).ok() ?? []
@@ -105,13 +105,13 @@ pub fn former_data(current: str) -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-/// Brings the data kept under the former name of the program, albums included, and returns the
-/// folder to use. If it cannot be moved now, it is used where it is and tried again next time.
+/// Moves the data with the former name of the program, albums included, and returns the folder to use. If the move is
+/// not possible now, the program uses the old folder and tries again at the next start.
 pub fn adopt(old: str, new: str) -> str needs { std.sys.Fs } {
     if !((try std.sys.Fs.exists(new)).ok() ?? true) && ((try std.sys.Fs.exists(old)).ok() ?? false) {
         if (try std.sys.Fs.rename(old, new)).is_err() { return old.clone() }
     }
-    // The registry keeps whole paths. An interrupted change is finished at the next start.
+    // The registry has full paths. If an interruption stopped this change, the next start completes it.
     if (try load(new)).ok() is .Some(found) {
         let r = found
         let moved = false

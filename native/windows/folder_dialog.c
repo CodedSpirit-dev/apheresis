@@ -1,5 +1,5 @@
-// Folder chooser of the system. Returns the length of the UTF-8 path written to `out`,
-// 0 when the user cancelled and -1 when the dialog could not be shown or the path does not fit.
+// The folder dialog of the system. Writes the UTF-8 path to `out` and returns its length. Returns 0 if the user
+// canceled the dialog. Returns -1 if the dialog did not open or the path does not fit.
 #include <stddef.h>
 #include <stdint.h>
 

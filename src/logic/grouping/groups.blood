@@ -1,8 +1,8 @@
 namespace apheresis.grouping
 
-// Reading the groups and correcting them by hand.
+// Reads the groups and applies the manual corrections.
 
-/// Sets of present photos whose files are byte for byte the same.
+/// The sets of present photos whose files have exactly the same bytes.
 pub fn exact_duplicate_sets(mut db: bsqlite.Database) -> Vec<Vec<str>> needs { std.sys.Fs } fails { apheresis.Error } {
     let rows = apheresis.db.query(
         mut db,
@@ -29,7 +29,7 @@ pub fn exact_duplicate_sets(mut db: bsqlite.Database) -> Vec<Vec<str>> needs { s
     sets
 }
 
-/// Groups ordered by their first photo.
+/// The groups in the order of their first photo.
 pub fn list_groups(mut db: bsqlite.Database) -> Vec<GroupInfo> needs { std.sys.Fs } fails { apheresis.Error } {
     let rows = apheresis.db.query(
         mut db,
@@ -83,8 +83,8 @@ fn require_photo(mut db: bsqlite.Database, id: str) needs { std.sys.Fs } fails {
     require_row(mut db, "SELECT 1 FROM photos WHERE id = ?1", "photo_id", id)?
 }
 
-/// Takes a photo out of its group and records the correction. A group left with one photo
-/// dissolves; otherwise it gets a new cover if it lost its own.
+/// Removes a photo from its group and records the correction. If only one photo stays, the group is deleted. If the
+/// group lost its cover, it gets a new one.
 fn detach(
     mut db: bsqlite.Database
     photo_id: str
@@ -119,7 +119,7 @@ fn delete_member(mut db: bsqlite.Database, photo_id: str) needs { std.sys.Fs } f
     )?
 }
 
-/// Later analyses read the corrections, so they keep what the user decided.
+/// Later analyses read the corrections, so that the decisions of the user stay.
 fn record_correction(
     mut db: bsqlite.Database
     photo_id: str
@@ -144,7 +144,7 @@ fn dissolve_if_too_small(mut db: bsqlite.Database, group_id: str) needs { std.sy
     )?
 }
 
-/// The new cover is the first photo by capture time. A cover that is still a member stays.
+/// The new cover is the first photo by capture time. If the cover is still a member, it stays.
 fn replace_lost_cover(mut db: bsqlite.Database, group_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(
         mut db,
@@ -163,7 +163,7 @@ fn replace_lost_cover(mut db: bsqlite.Database, group_id: str) needs { std.sys.F
     )?
 }
 
-/// Removes the photo from its group and keeps it out of automatic grouping.
+/// Removes the photo from its group and prevents its automatic grouping.
 pub fn separate(mut db: bsqlite.Database, photo_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
     require_photo(mut db, photo_id)?
     apheresis.db.script(mut db, "begin separate", "BEGIN IMMEDIATE")?
@@ -172,7 +172,7 @@ pub fn separate(mut db: bsqlite.Database, photo_id: str) needs { std.sys.Fs } fa
     apheresis.db.script(mut db, "commit separate", "COMMIT")?
 }
 
-/// Puts a photo in an existing group, leaving its current one. `action` is `join` or `move`.
+/// Puts a photo in a group that exists and removes it from its current group. `action` is `join` or `move`.
 fn attach(
     mut db: bsqlite.Database
     photo_id: str
@@ -203,7 +203,7 @@ pub fn move_to(mut db: bsqlite.Database, photo_id: str, group_id: str) needs { s
     attach(mut db, photo_id, group_id, "move")?
 }
 
-/// Creates a manual group out of two or more photos and returns its id.
+/// Makes a manual group from two or more photos and returns its id.
 pub fn create_group(
     mut db: bsqlite.Database
     photo_ids: Vec<str>

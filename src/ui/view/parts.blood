@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Colours and small pieces shared by the screens.
+// The colors and the small parts that the screens share.
 
 const MAC: bool = std.os.target() == .MacOs
 
@@ -13,13 +13,13 @@ fn words(size: f32, color: u32, face: u8) -> ui.Style {
     ui.Style { font: ui.Font.sized(size, face), color: .Some(ink(color)) }
 }
 
-/// One line of text as wide as itself.
+/// One line of text with the width of its content.
 fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: u32, face: u8) {
     let st = v.style(words(size, color, face))
     v.text(key, text, st)
 }
 
-/// Text that takes the free width; one line high unless `h` says otherwise.
+/// Text that uses the available width. It has one line unless `h` gives a different height.
 fn say_in(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: u32, face: u8, h: ui.Sizing) {
     let st = v.style(words(size, color, face))
     v.text_box(key, text, .Fill, h, st)
@@ -34,13 +34,13 @@ fn line(mut v: ui.View<Msg>, s: State, key: str) {
     v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: st })
 }
 
-/// Sends a message on a click. The hand over what can be clicked is not a custom of macOS.
+/// Sends a message after a click. On macOS, the pointer does not usually change to a hand over a button.
 fn clickable(mut v: ui.View<Msg>, move msg: Msg) {
     v.on_click(move msg)
     if !MAC { v.cursor(.Pointer) }
 }
 
-/// Square button with a symbol; `label` is what a screen reader says.
+/// A square button with a symbol. `label` is the text for a screen reader.
 fn tool(mut v: ui.View<Msg>, s: State, key: str, name: str, label: str, on: bool, enabled: bool, move msg: Msg) {
     let mac = s.look.mac
     let st = v.style(ui.Style {
@@ -60,8 +60,8 @@ fn tool(mut v: ui.View<Msg>, s: State, key: str, name: str, label: str, on: bool
     }
 }
 
-/// Window over everything else, closed with Escape or a click outside. On macOS it is a sheet: it has no
-/// cross, and every dialog has its button to leave.
+/// A window above all the other content. The Escape key or a click outside closes it. On macOS it is a sheet. It has no
+/// cross, and each dialog has a button to close it.
 fn modal(
     mut v: ui.View<Msg>
     s: State
@@ -75,7 +75,8 @@ fn modal(
     modal_with(mut v, s, key, title, width, max_h, 0.0, move on_close, body, |mut _v| {})
 }
 
-/// The same with a row of buttons under what scrolls: they are in sight in a window of any size.
+/// The same window with a row of buttons below the content that scrolls. Thus the buttons are visible in a window of
+/// any size.
 fn modal_with(
     mut v: ui.View<Msg>
     s: State
@@ -126,15 +127,15 @@ fn modal_with(
     }
 }
 
-/// The button that leaves a dialog without one of its own; the other systems have the cross.
+/// The button that closes a dialog without a close button of its own. The other systems have the cross.
 fn leave(mut v: ui.View<Msg>, s: State, move msg: Msg) {
     if s.look.mac { press(mut v, s, "leave", s.t(.DialogClose), .Secondary, true, move msg) }
 }
 
-/// What a dialog leaves free in a Mac window: the toolbar, drawn over it, and as much below.
+/// The space that a dialog leaves free in a Mac window: the toolbar above the dialog, and the same height below.
 const MAC_DIALOG_MARGIN: f32 = 190.0
 
-/// Height of the buttons of a dialog.
+/// The height of the buttons of a dialog.
 const FOOT_H: f32 = 28.0
 
 /// The last row of a dialog.

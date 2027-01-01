@@ -1,6 +1,6 @@
 namespace apheresis.db
 
-/// Catalog schema version of one album. Each album owns an independent `album.sqlite`.
+/// The version of the catalog schema of one album. Each album has its own independent `album.sqlite`.
 pub const SCHEMA_VERSION: i64 = 2
 
 const SCHEMA_V1: str = r#"
@@ -149,8 +149,8 @@ CREATE TABLE pending_writes (
 );
 "#
 
-/// Adds DNG and HEIC to the formats. SQLite cannot change a check, so the table is made again. The
-/// other tables name `photos`, and keep pointing to it.
+/// Adds DNG and HEIC to the formats. SQLite cannot change a check, so the script makes the table again. The other
+/// tables refer to `photos` by name, so they continue to point to it.
 const SCHEMA_V2: str = r#"
 CREATE TABLE photos_v2 (
     id               TEXT PRIMARY KEY,
@@ -213,7 +213,7 @@ pub fn query(
     try { db.query_params(sql, params)? } catch { e => fail apheresis.Error.db(context, e) }
 }
 
-/// Runs one statement and returns how many rows it changed.
+/// Runs one statement and returns the number of rows that it changed.
 pub fn run(
     mut db: bsqlite.Database
     context: str
@@ -233,8 +233,8 @@ pub fn user_version(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails 
     get_int(rows, 0, 0) ?? 0
 }
 
-/// Makes one version of the schema. It is committed together with its number, so a migration that
-/// fails leaves the previous version in place.
+/// Makes one version of the schema. One commit includes the schema and its number, so a migration that fails does not
+/// change the previous version.
 fn upgrade(mut db: bsqlite.Database, schema: str, version: i64) needs { std.sys.Fs } fails { apheresis.Error } {
     script(mut db, "begin migration", "BEGIN IMMEDIATE")?
     errdefer rollback(mut db)
@@ -243,12 +243,12 @@ fn upgrade(mut db: bsqlite.Database, schema: str, version: i64) needs { std.sys.
     script(mut db, "commit migration", "COMMIT")?
 }
 
-/// Applies pending migrations and enables foreign keys and WAL.
+/// Applies the migrations that are not done, and sets the foreign keys and WAL to on.
 pub fn migrate(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
     script(mut db, "enable WAL", "PRAGMA journal_mode = WAL")?
     let version = user_version(mut db)?
     if version > SCHEMA_VERSION { fail apheresis.Error.SchemaUnsupported { version } }
-    // Dropping the old table with them on would delete what belongs to its photos.
+    // If the foreign keys are on, the removal of the old table also deletes the data of its photos.
     script(mut db, "disable foreign keys", "PRAGMA foreign_keys = OFF")?
     if version < 1 { upgrade(mut db, SCHEMA_V1, 1)? }
     if version < 2 { upgrade(mut db, SCHEMA_V2, 2)? }

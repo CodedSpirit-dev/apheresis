@@ -1,8 +1,7 @@
 namespace apheresis.xmp
 
-// Reads and edits XMP packets. Only the properties Apheresis owns are replaced, inserted or removed;
-// everything else in a packet stays as it was. The packet is edited as text because a
-// parse-and-print round trip would rewrite what other programs stored.
+// Reads and edits XMP packets. The program replaces, adds or removes only the properties of Apheresis, and the other
+// data does not change. It edits the packet as text, because a full read and print changes the data of other programs.
 
 fn seek(s: str, needle: str, from: u64) -> Option<u64> { (try s.find_from(needle, from)).ok() }
 
@@ -16,7 +15,7 @@ fn unescape(s: str) -> str {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-/// Offsets of one element. A self-closing one has `body == end`.
+/// The offsets of one element. An element that closes itself has `body == end`.
 @derive(Copy)
 struct Span {
     start: u64
@@ -51,7 +50,7 @@ fn inside_tag(xmp: str, at: u64) -> bool {
     false
 }
 
-/// Finds ` qname="value"`; `start` includes the space before it and `body` is the value.
+/// Finds ` qname="value"`. `start` includes the space before it and `body` is the value.
 fn find_attribute(xmp: str, qname: str) -> Option<Span> {
     for quote in ["\"", "'"] {
         let from: u64 = 0
@@ -67,7 +66,7 @@ fn find_attribute(xmp: str, qname: str) -> Option<Span> {
     .None
 }
 
-/// Text of the first `Rating`, whatever its namespace prefix; element first, then attribute.
+/// The text of the first `Rating`, with any namespace prefix. The element comes before the attribute.
 fn rating_text(xmp: str) -> Option<str> {
     let from: u64 = 0
     while seek(xmp, "<", from) is .Some(lt) {
@@ -84,7 +83,7 @@ fn rating_text(xmp: str) -> Option<str> {
     .Some(cut(xmp, a.body, a.body_end).trim())
 }
 
-/// Rating of a packet as stored (-1 = rejected).
+/// The rating as the packet has it (-1 is a rejection).
 pub fn parse_rating(xmp: str) -> Option<i64> {
     let .Some(raw) = rating_text(xmp) else { return .None }
     (try std.num.parse_i64(raw)).ok()
@@ -95,7 +94,7 @@ fn read_property(xmp: str, f: Field) -> Vec<str> {
     if f.name == "rating" {
         let raw = rating_text(xmp) ?? ""
         if raw.is_empty() { return none }
-        // A rating that is not an integer is kept as text, so it can still raise a conflict.
+        // A rating that is not an integer stays as text, so that it can also cause a conflict.
         return if (try std.num.parse_i64(raw)).ok() is .Some(n) { ["$n"] } else { [raw] }
     }
     if f.shape == .Scalar {
@@ -127,7 +126,7 @@ fn read_property(xmp: str, f: Field) -> Vec<str> {
     items
 }
 
-/// Reads the owned properties from a packet.
+/// Reads the properties of Apheresis from a packet.
 pub fn parse(xmp: str) -> Values {
     let out = Values.new()
     for f in fields() {
@@ -171,7 +170,7 @@ fn set_property(xmp: str, f: Field, values: Vec<str>) -> str fails { apheresis.E
     let base = if f.shape == .Scalar { without_attribute(xmp, f.qname) } else { xmp.clone() }
     if find_element(base, f.qname) is .Some(span) {
         if span.body != span.end { return splice(base, span.body, span.body_end, inner) }
-        // `<dc:title/>` becomes an open and close pair.
+        // `<dc:title/>` becomes an open tag and a close tag.
         let open = cut(base, span.start, span.end - 2).trim()
         return splice(base, span.start, span.end, "$open>$inner</${f.qname}>")
     }
@@ -208,8 +207,8 @@ fn new_packet(element: str) -> str {
     std.text.join(lines, "\n")
 }
 
-/// Sets the given values and removes the fields named in `remove`. An empty `xmp` starts a new
-/// packet; text that is not a packet is refused rather than destroyed.
+/// Sets the given values and removes the fields in `remove`. If `xmp` is empty, makes a new packet. If the text is not
+/// a packet, fails and does not destroy the text.
 pub fn apply(xmp: str, values: Values, remove: Vec<str>) -> str fails { apheresis.Error } {
     let out = xmp.clone()
     for f in fields() {
@@ -222,7 +221,7 @@ pub fn apply(xmp: str, values: Values, remove: Vec<str>) -> str fails { apheresi
     out
 }
 
-/// Checks that a packet carries `values` and lacks the fields in `remove`.
+/// Makes sure that a packet has `values` and does not have the fields in `remove`.
 pub fn verify(packet: str, values: Values, remove: Vec<str>, path: str) fails { apheresis.Error } {
     let got = parse(packet)
     for f in fields() {

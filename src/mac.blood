@@ -1,11 +1,11 @@
 namespace apheresis.mac
 
-// Joins the window with the menu bar, the toolbar and the sidebar of macOS, once per turn.
+// Connects the window with the menu bar, the toolbar and the sidebar of macOS, one time in each turn.
 
-/// Added to the number of an entry chosen with Command held.
+/// The program adds this value to the number of an entry if the user selects it with the Command key.
 const WITH_COMMAND: i32 = 1 << 30
 
-/// What the system shows now; it is written again only when it changes.
+/// The data that the system shows now. The program writes it again only when it changes.
 pub struct Desk {
     dressed: bool = false
     menu_bar: str = ""
@@ -17,7 +17,7 @@ pub struct Desk {
 
 pub fn runs_here() -> bool { std.os.target() == .MacOs }
 
-/// Shows what changed and does what the user chose. `true` when there was something to do.
+/// Shows the changes and does the actions that the user selected. Returns `true` if there was an action.
 pub fn turn(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -34,7 +34,7 @@ pub fn turn(
     let changed = false
     let bar = apheresis.app.menu_bar(s)
     let tools = apheresis.app.toolbar(s)
-    // An answer is about the menus the user saw, so it comes before the new ones.
+    // An answer refers to the menus that the user saw. Thus the program reads it before it writes the new menus.
     for answer in answers() {
         let menu = if answer >= apheresis.app.TOOLBAR_FIRST { tools } else { bar }
         let .Some(msg) = menu.message(answer) else { continue }
@@ -63,7 +63,7 @@ fn send(
     let _ = r.send(mut s, .Photos, move msg, |mut st, move m, mut cmds| apheresis.app.update(mut st, move m, mut cmds))
 }
 
-/// Opens the list a control asked for and waits until the user chooses or closes it.
+/// Opens the list of a control. Waits until the user selects an entry or closes the list.
 fn open_list(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State

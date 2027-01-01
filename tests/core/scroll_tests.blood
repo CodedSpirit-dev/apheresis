@@ -7,7 +7,7 @@ test "the thumb shows the place and dragging it takes there" {
     let held = s.grab(200.0, 10.0)
     assert held == 10.0 && s.dragged(200.0, 85.0, held) == 150.0
     assert s.dragged(200.0, 900.0, held) == 300.0 && s.dragged(200.0, -9.0, held) == 0.0
-    // A press outside the thumb brings its middle to the pointer.
+    // A press out of the thumb moves the middle of the thumb to the pointer.
     assert s.grab(200.0, 180.0) == 25.0
     let small = Span { at: 5.0, view: 100.0, whole: 80.0 }
     assert small.thumb(200.0).1 == 200.0 && small.dragged(200.0, 50.0, 0.0) == 0.0

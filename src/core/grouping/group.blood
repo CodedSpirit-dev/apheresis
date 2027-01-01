@@ -6,6 +6,6 @@ pub struct GroupInfo {
     pub cover_photo_id: Option<str>
     /// `auto` or `manual`.
     pub kind: str
-    /// Ordered by capture time, undated last.
+    /// In order of capture time. Photos without a date are last.
     pub members: Vec<str>
 }

@@ -1,13 +1,14 @@
 namespace apheresis.grouping
 
-// What is compared of each photo: a 64-bit gradient hash plus an 8x8 colour thumbnail.
+// The data that the program compares for each photo: a 64-bit gradient hash and an 8x8 color thumbnail.
 //
-// With h = different hash bits / 64 and c = mean colour difference / 255:
-//   distance = 0.5 * min(1, h / 0.5) + 0.5 * min(1, c / 0.30);  similarity % = 100 * (1 - distance)
-// 100 % means equal at this resolution, not equal files: that is what the content hash is for.
+// With h = different hash bits / 64 and c = mean color difference / 255:
+//   distance = 0.5 * min(1, h / 0.5) + 0.5 * min(1, c / 0.30)
+//   similarity % = 100 * (1 - distance)
+// 100 % means equal photos at this resolution, not equal files. The content hash is for equal files.
 
-/// Names the algorithm and thumbnail scale. The suffix keeps these descriptors apart from the Rust
-/// version's, whose decoder and resampler round differently.
+/// The name of the algorithm and the scale of the thumbnail. The suffix separates these descriptors from those of the
+/// Rust version, because its decoder and its resampler round differently.
 pub const ALGO: str = "dhash64-rgb8x8-t640-blood"
 const VERSION: i64 = 1
 
@@ -15,7 +16,7 @@ const COLOR_LEN: u64 = 192
 
 pub struct Descriptor {
     pub hash: u64
-    /// 8x8 RGB, row by row.
+    /// 8x8 RGB, by rows.
     pub color: Vec<u8>
 }
 
@@ -40,7 +41,7 @@ pub fn describe_image(img: image.Image) -> Descriptor fails { image.Error } {
     Descriptor { hash, color }
 }
 
-/// Similarity 0 to 100 between two descriptors.
+/// The similarity of two descriptors, from 0 to 100.
 pub fn similarity(a: Descriptor, b: Descriptor) -> i64 {
     let h = (a.hash ^ b.hash).popcount().to_f64() / 64.0
     let sum: u64 = 0

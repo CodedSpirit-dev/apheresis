@@ -7,7 +7,7 @@ fn write_five(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     }
 }
 
-/// Loads a folder as the program does and returns the cards.
+/// Loads a folder the same as the program does, and returns the cards.
 fn load(mut db: bsqlite.Database, root: i64, files: Vec<FoundFile>) -> Vec<apheresis.card.Card> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let store = apheresis.card.PreviewFile.none()
     defer apheresis.card.PreviewFile.release(move store)
@@ -39,7 +39,7 @@ test "imports the formats, normalizes JPEG and re-import keeps ratings" {
         assert register_root(mut db, dir)? == root
         assert load(mut db, root, scan(dir, true)?)?.len() == 6 && count(mut db)? == 6
         assert hash != "" && hash_of(mut db, "DSC0844.JPG")? == hash
-        // A changed file refreshes what was read, never what the user decided.
+        // If a file changes, the program reads its data again, but it does not change the decisions of the user.
         std.sys.write_text(std.path.join(dir, "DSC0844.JPG"), "a different and longer content")?
         let _ = load(mut db, root, scan(dir, true)?)?
         assert count(mut db)? == 6 && hash_of(mut db, "DSC0844.JPG")? != hash

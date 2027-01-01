@@ -1,13 +1,13 @@
 namespace apheresis.app
 
-// What only macOS asks for: the sidebar that hides and the contextual menu of a photo.
+// The messages that only macOS sends: to hide the sidebar, and to open the contextual menu of a photo.
 
 fn State.toggle_sidebar(mut s: State) {
     s.side_hidden = !s.side_hidden
     s.lay_out()
 }
 
-/// The menu acts on the photo under the pointer, so that one becomes the active one.
+/// The menu operates on the photo below the pointer. Thus that photo becomes the active photo.
 fn State.open_photo_menu(mut s: State, id: str) {
     s.active = .Some(id.clone())
     s.list = .Some((.Photo, ui.Rect.zero()))

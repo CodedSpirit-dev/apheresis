@@ -1,7 +1,7 @@
 namespace apheresis.naming
 
-// File names from a pattern such as `foto de la boda - {año} {mes largo} {día} - {número}`. Text
-// stays as it is and each piece in braces is filled in for every photo. Nothing here touches files.
+// File names from a pattern such as `foto de la boda - {año} {mes largo} {día} - {número}`. The text does not change,
+// and each part in braces gets its value for each photo. The code here does not use files.
 
 @derive(Copy, Eq)
 pub enum Part { Year, Month, MonthName, Day, Hour, Minute, Second, Number, Name, Album, Camera, Stars }
@@ -23,11 +23,11 @@ pub const PARTS: [Part; 12] = [
 
 pub enum Piece {
     Text(str)
-    /// `digits` is only for the number; 0 lets the amount of photos decide.
+    /// `digits` is only for the number. If it is 0, the quantity of photos gives the number of digits.
     Fill { part: Part, digits: u64 }
 }
 
-/// What is wrong with a pattern.
+/// The error in a pattern.
 @derive(Eq)
 pub enum Wrong {
     Empty
@@ -36,7 +36,7 @@ pub enum Wrong {
     Unknown(str)
 }
 
-/// Name of a piece as it is written between braces.
+/// The name of a part, as the user writes it between braces.
 pub fn Part.word(p: Part, english: bool) -> str {
     let (es, en) = match p {
         .Year => ("año", "year")
@@ -55,7 +55,7 @@ pub fn Part.word(p: Part, english: bool) -> str {
     if english { en } else { es }
 }
 
-/// Accents and case are forgiven; both languages always work.
+/// Accents, uppercase and lowercase make no difference. The names of the two languages are always correct.
 fn plain(word: str) -> str {
     let w = word.trim()
     for (a, b) in [("á", "A"), ("í", "I"), ("ú", "U"), ("ñ", "N"), ("Á", "A"), ("Í", "I"), ("Ú", "U"), ("Ñ", "N")] {
@@ -96,7 +96,7 @@ pub fn parse(pattern: str) -> Vec<Piece> fails { Wrong } {
     out
 }
 
-/// Patterns offered to start with.
+/// The patterns that the program offers at the start.
 pub fn examples(english: bool) -> Vec<str> {
     if english {
         [

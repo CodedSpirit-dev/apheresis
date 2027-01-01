@@ -1,37 +1,37 @@
 namespace apheresis.session
 
-// Background side of the application. Every worker owns its data and talks to the window through
-// channels, so the window never waits for a disk, a decoder or the network:
+// The background part of the program. Each worker owns its data and uses channels to speak to the window. Thus the
+// window does not wait for a disk, a decoder or the network.
 //
-// - `review`: the open album, its catalog, folder load and grouping.
-// - `thumbs` and `viewer`: decoded pixels for the grid and the comparison.
-// - `sharpener`: HD copies of the photos.
-// - `cropper`: cut copies of the photos.
-// - `models` and `advisor`: model downloads and star suggestions.
+// - `review`: the open album, its catalog, the load of the folder and the groups.
+// - `thumbs` and `viewer`: the decoded pixels for the grid and the comparison.
+// - `sharpener`: the HD copies of the photos.
+// - `cropper`: the cropped copies of the photos.
+// - `models` and `advisor`: the download of the models and the star suggestions.
 //
-// Closing a command channel ends its worker. This file holds what travels through the channels.
+// When a command channel closes, its worker stops. This file contains the data that goes through the channels.
 
 pub struct Dirs { pub data: str }
 
-/// `root` is the folder of the album itself, and its name in the messages.
+/// `root` is the folder of the album, and it is the name of the album in the messages.
 pub struct AlbumEntry {
     pub root: str
     pub name: str
-    /// Folder of its photos; `.None` when the album cannot be read.
+    /// The folder of its photos. It is `.None` if the program cannot read the album.
     pub folder: Option<str>
 }
 
-/// What a folder has before it is imported.
+/// The contents of a folder before the import.
 pub struct Look {
     pub folder: str
     pub recursive: bool
     pub photos: u64
     pub bytes: u64
-    /// Albums of this folder that exist already.
+    /// The albums of this folder that exist.
     pub albums: Vec<AlbumEntry>
 }
 
-/// Manual grouping corrections; later analyses keep them.
+/// Manual corrections of the groups. The next analyses do not change them.
 pub enum Correction {
     Separate(Vec<str>)
     Join { photo_id: str, group_id: str }
@@ -42,82 +42,82 @@ pub enum Correction {
 pub enum Cmd {
     ListAlbums
     OpenAlbum(str)
-    /// Looks at a folder before it is imported.
+    /// Examines a folder before the import.
     LookAt { folder: str, recursive: bool }
-    /// Imports a folder into a new album inside `place`.
+    /// Imports a folder into a new album in `place`.
     Create { folder: str, name: str, place: str, recursive: bool }
     CancelLoad
-    /// Builds every preview of the open album again. Stars, edits and corrections stay.
+    /// Makes all the previews of the open album again. The stars, the edits and the corrections do not change.
     RegeneratePreviews
     SetState { ids: Vec<str>, patch: apheresis.catalog.Patch }
     Undo
     Redo
-    /// Preference of the album: `crop_ratio`, `filters` or `rename_pattern`.
+    /// A preference of the album: `crop_ratio`, `filters` or `rename_pattern`.
     Setting { key: str, value: str }
-    /// A newer request replaces the analysis in progress.
+    /// A new request replaces the current analysis.
     Analyze { threshold: i64 }
     Correct(Correction)
     Details(Vec<str>)
     Edit { ids: Vec<str>, patch: apheresis.edit.Patch }
-    /// No ids means every photo with changes.
+    /// An empty list of ids refers to all the photos with changes.
     Save { ids: Vec<str>, destination: apheresis.export.Destination, force: bool }
-    /// Which part of a photo a ratio keeps.
+    /// The part of a photo that stays in a ratio.
     SetFraming(apheresis.framing.Saved)
-    /// Gathers what the cut copies need; they are written by [[cropper]].
+    /// Collects the data for the cropped copies. [[cropper]] writes the copies.
     PrepareCrops { ids: Vec<str>, ratios: Vec<str>, folder: str }
-    /// What a pattern would do; nothing is renamed.
+    /// The result of a pattern. This command renames no file.
     PlanRename { ids: Vec<str>, pattern: str, english: bool }
     Rename { ids: Vec<str>, pattern: str, english: bool }
     UndoRename
 }
 
-/// A photo whose picture is wanted; `key` is its name in the file of previews.
+/// A request for the image of a photo. `key` is the name of the image in the file of previews.
 pub struct ThumbRequest { pub id: str, pub path: str, pub format: str, pub key: str }
 
-/// What the workers need to read the picture of a card.
+/// The data that the workers use to read the image of a card.
 pub fn request(card: apheresis.card.Card) -> ThumbRequest {
     ThumbRequest { id: card.id.clone(), path: card.path.clone(), format: card.format.clone(), key: card.thumb.clone() }
 }
 
 pub enum ThumbCmd {
-    /// The photos on screen. A newer list replaces it.
+    /// The photos on screen. A new list replaces the previous list.
     Show(Vec<ThumbRequest>)
-    /// Photos whose thumbnails are built when nothing else is waiting.
+    /// The photos whose thumbnails the worker makes when it has no other work.
     Fill(Vec<ThumbRequest>)
 }
 
-/// A photo wanted in HD, `edge` screen pixels on its long side.
+/// A request for a photo in HD. `edge` is the long side in screen pixels.
 pub struct SharpRequest { pub photo: ThumbRequest, pub edge: u64 }
 
 pub enum HdCmd {
-    /// Size of the copies, with a percent of zero for none, and how much of the processor building
-    /// them takes, from 0 to 2. It empties both lists.
+    /// The size of the copies and the processor effort to make them, from 0 to 2. If the percent is zero, there are no
+    /// copies. This command makes the two lists empty.
     Setup { size: apheresis.preview.HdSize, effort: u64 }
-    /// The photos on screen. A newer list replaces it.
+    /// The photos on screen. A new list replaces the previous list.
     Show(Vec<SharpRequest>)
-    /// Photos whose copies are built when nothing else is waiting.
+    /// The photos whose copies the worker makes when it has no other work.
     Fill(Vec<ThumbRequest>)
     /// Deletes the copies of the open album.
     Forget
 }
 
-/// `cache` is the folder of temporary files of the album.
+/// The photo that the comparison shows from its original.
 pub struct LargeRequest { pub id: str, pub path: str, pub format: str }
 
-/// Cut copies to write in a folder.
+/// The cropped copies to write in a folder.
 pub struct CropOrder { pub jobs: Vec<apheresis.crops.Job>, pub folder: str }
 
-/// What a folder is asked for.
+/// The purpose of a request for a folder.
 @derive(Copy, Eq)
 pub enum Purpose { Import, Crops, Place }
 
-/// What the adviser does.
+/// The tasks of the adviser.
 pub enum AdviseCmd {
-    /// Another service, address or model.
+    /// A different service, address or model.
     Use(apheresis.decision.Connection)
-    /// Whether the service in use has a key already.
+    /// Asks if there is a key for the current service.
     LookForKey
-    /// Keeps the key of the service in use; an empty one deletes it.
+    /// Saves the key of the current service. An empty key deletes the saved key.
     KeepKey(str)
     Check
     Ask(Vec<ThumbRequest>)
@@ -134,7 +134,7 @@ pub enum Action { Open, State, Setting, Analysis, Details, Edit, Save, Albums, C
 pub enum Event {
     Albums(Vec<AlbumEntry>)
     Looked(Look)
-    /// An album starts loading; everything about the previous one is over.
+    /// The load of an album starts. The data of the previous album is not valid now.
     Opening
     Opened {
         root: str,
@@ -149,7 +149,7 @@ pub enum Event {
     }
     Cards { cards: Vec<apheresis.card.Card>, done: u64, total: u64 }
     Loaded { cancelled: bool }
-    /// Confirmed states, read back from the catalog.
+    /// The confirmed values, which the worker reads from the catalog.
     States { states: Vec<apheresis.catalog.PhotoState>, pending: Vec<str>, can_undo: bool, can_redo: bool }
     Analysing { done: u64, total: u64 }
     Groups { groups: Vec<apheresis.grouping.GroupInfo>, duplicates: Vec<Vec<str>>, failed: u64 }
@@ -161,20 +161,20 @@ pub enum Event {
     CropsDone { files: u64, failed: Vec<str>, folder: str, cancelled: bool }
     RenamePlan(apheresis.rename.Plan)
     Renamed(apheresis.rename.Outcome)
-    /// `.None` when the user chose none.
+    /// `.None` if the user selected no folder.
     Folder { purpose: Purpose, path: Option<str> }
     Failed { action: Action, cause: apheresis.Cause, message: str }
-    /// `fine` when no better picture will come.
+    /// `fine` is true if there will be no better image.
     Thumb { id: str, fine: bool, pixels: apheresis.card.Pixels }
-    /// Every thumbnail of the album is kept.
+    /// The program saved all the thumbnails of the album.
     Filled
-    /// A picture of the HD copy, for a card of that size.
+    /// An image from the HD copy, for a card of that size.
     Sharp { id: str, edge: u64, pixels: apheresis.card.Pixels }
-    /// HD copies ready so far and the disk they take.
+    /// The number of HD copies that are ready, and the disk space that they use.
     HdProgress { done: u64, total: u64, bytes: u64 }
-    /// The copies cannot be written; building them stops.
+    /// The worker cannot write the copies, and it stops.
     HdFailed(str)
-    /// `smaller` holds the same picture at half the size, a quarter and so on.
+    /// `smaller` holds the same image at a half of the size, a quarter of the size, and smaller.
     Large { id: str, origin: str, pixels: apheresis.card.Pixels, smaller: Vec<apheresis.card.Pixels> }
     LargeFailed { id: str, message: str }
     ModelSize(Option<u64>)
@@ -182,7 +182,7 @@ pub enum Event {
     ModelDone { path: str, outcome: apheresis.models.Outcome }
     ModelFailed(str)
     Suggested(Vec<apheresis.decision.Suggestion>)
-    /// `kept` is false when the system has nowhere to keep the key, so it lasts until the program ends.
+    /// `kept` is false if the system has no location to save the key. Then the key stays only until the program stops.
     KeyKnown { known: bool, kept: bool }
     Checked { models: Vec<str>, problem: Option<apheresis.decision.Problem> }
 }
@@ -193,10 +193,10 @@ fn report(out: std.sync.Channel<Event>, action: Action, e: apheresis.Error) {
     emit(out, Event.Failed { action, cause: e.cause(), message: e.message() })
 }
 
-/// What a worker does next.
+/// The next action of a worker.
 enum Next<T> { Command(T), Work, Stop }
 
-/// Waits for a command only when there is no work left. The closed channel ends the worker.
+/// Waits for a command only if there is no more work. When the channel closes, the worker stops.
 fn next_command<T>(cmds: std.sync.Channel<T>, has_work: bool) -> Next<T> {
     if !has_work {
         let got = try cmds.recv()

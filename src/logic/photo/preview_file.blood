@@ -1,9 +1,9 @@
 namespace apheresis.card
 
-// The previews file of the open album, shared by the workers behind a lock. They share one
-// connection because, on Windows, an open writer keeps everybody else out.
+// The file of previews of the open album. The workers use it together through a lock. They use one connection because,
+// on Windows, an open connection that writes prevents access by all others.
 
-/// The open file, or nothing when no album is open: it holds one database at most.
+/// The open file, or nothing if no album is open. It contains a maximum of one database.
 pub linear struct PreviewFile { databases: Vec<bsqlite.Database> }
 
 pub fn PreviewFile.is_open(file: PreviewFile) -> bool { !file.databases.is_empty() }

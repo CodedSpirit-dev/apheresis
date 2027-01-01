@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// The lists macOS opens over the window.
+// The lists that macOS opens over the window.
 
 const LIST_FIRST: u64 = 2000
 
@@ -18,7 +18,7 @@ pub fn native_list(s: State, which: Picker) -> Entries {
     e
 }
 
-/// The message with Command held: one more value for the filter, and not another one instead.
+/// The message with the Command key. It adds one value to the filter and does not replace the other values.
 pub fn adding(move msg: Msg) -> Msg {
     match move msg {
         .PickFilter { field, value, .. } => .PickFilter { field, value, additive: true }

@@ -1,6 +1,6 @@
 namespace apheresis.session
 
-// Workers that use the network.
+// The workers that use the network.
 
 pub fn models(
     dirs: Dirs
@@ -22,7 +22,7 @@ pub fn models(
                     apheresis.system.make_dir(dir)?
                     let dest = std.path.join(dir, file_name)
                     let last: u64 = 0
-                    // One notice per megabyte is enough for a bar.
+                    // One message for each megabyte is sufficient for a progress bar.
                     let outcome = apheresis.models.download(url, dest, .None, |p| {
                         if p.done >= last + 1_048_576 || p.done < last {
                             last = p.done
@@ -37,8 +37,8 @@ pub fn models(
     }
 }
 
-/// The service in use and its key, which is read from the keyring the first time it is needed: the system
-/// can ask the user for a permission.
+/// The current service and its key. The program reads the key from the keyring the first time that it is necessary,
+/// because the system can ask the user for a permission.
 struct Line {
     program: apheresis.decision.Program
     to: Option<apheresis.decision.Connection> = .None
@@ -52,7 +52,7 @@ fn Line.look(mut l: Line) needs { apheresis.system.Keyring } {
     l.looked = true
 }
 
-/// The key stays in memory also when the system cannot keep it.
+/// The key stays in memory, also if the system cannot save it.
 fn Line.keep(mut l: Line, key: str) -> bool needs { apheresis.system.Keyring } {
     let .Some(to) = l.to else { return false }
     l.key = if key == "" { .None } else { .Some(key.clone()) }
@@ -74,8 +74,8 @@ fn Line.config(mut l: Line) -> Option<apheresis.decision.Config> needs { apheres
     .Some(apheresis.decision.Config { program: l.program.clone(), ..apheresis.decision.config(to, l.key) })
 }
 
-/// Talks to the service that suggests stars. Nothing is written: the user accepts them. `key` comes from
-/// the environment.
+/// Speaks to the service that suggests stars. It writes nothing, because the user must accept the stars. `key` comes
+/// from the environment.
 pub fn advisor(
     program: apheresis.decision.Program
     key: Option<str>
@@ -112,8 +112,8 @@ pub fn advisor(
     }
 }
 
-/// Signals of the thumbnail, built now if it is missing; none when it cannot be, and the provider then
-/// abstains.
+/// The signals of the thumbnail. If there is no thumbnail, this function makes it now. If it cannot make the thumbnail,
+/// there are no signals, and the provider gives no stars.
 fn measure(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     p: ThumbRequest

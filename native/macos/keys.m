@@ -1,4 +1,4 @@
-// Keeps the keys of the AI services in the keychain of macOS.
+// Saves the keys of the AI services in the keychain of macOS.
 #import "apheresis_mac.h"
 #import <Security/Security.h>
 
@@ -11,7 +11,7 @@ static NSMutableDictionary *item_of(const uint8_t *name, uint64_t len) {
     } mutableCopy];
 }
 
-// Saves a key, or deletes it when it is empty. 1 when it is done.
+// Saves a key, or deletes it if the new key is empty. Returns 1 when it is complete.
 int32_t apheresis_key_save(const uint8_t *name, uint64_t name_len, const uint8_t *key, uint64_t len) {
     @autoreleasepool {
         NSMutableDictionary *item = item_of(name, name_len);
@@ -22,7 +22,7 @@ int32_t apheresis_key_save(const uint8_t *name, uint64_t name_len, const uint8_t
     }
 }
 
-// Length of a saved key, which goes to `out`; 0 when there is none.
+// Writes a saved key to `out` and returns its length. Returns 0 if there is no key.
 int32_t apheresis_key_read(const uint8_t *name, uint64_t name_len, uint8_t *out, uint64_t cap) {
     @autoreleasepool {
         NSMutableDictionary *item = item_of(name, name_len);

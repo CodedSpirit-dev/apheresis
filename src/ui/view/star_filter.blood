@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Filter by stars, always in sight, and the summary of every filter in use.
+// The filter by stars, which is always visible, and the summary of all the filters in use.
 
 const RATED: [str; 5] = ["1", "2", "3", "4", "5"]
 
@@ -26,14 +26,14 @@ fn star_filter(mut v: ui.View<Msg>, s: State) {
         for n in 1..6u64 {
             let value = "$n"
             let on = !rated && now.contains(value)
-            // The first star chosen replaces the general choices; the next ones add to it.
+            // The first star that the user selects replaces the general values. The next stars are added to it.
             let next = apheresis.filters.pick(now, value, !rated && !now.contains("0"))
             choice_in(mut v, s, "s$n", "$n★ ${s.by_stars[n]}", on, .Fixed { pt: if s.look.mac { 46.0 } else { 50.0 } }, .PickStars(next))
         }
     }
 }
 
-/// What limits the photos shown, in words; empty when nothing does.
+/// The limits on the visible photos, in words. The text is empty when there are no limits.
 fn filter_summary(s: State) -> str {
     let in_use = s.filters_in_use()
     let parts: Vec<str> = []

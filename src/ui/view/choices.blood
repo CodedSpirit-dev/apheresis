@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// What each list offers. The window draws them in place, and macOS opens them as its own menus.
+// The entries of each list. The window draws the lists in their locations, and macOS opens them as its own menus.
 
 struct Choice { pub text: str, pub on: bool, pub msg: Msg }
 
@@ -31,7 +31,7 @@ fn choices(s: State, which: Picker) -> Vec<Choice> {
             Choice { text: s.t(EFFORTS[n]), on: s.prefs.effort == n, msg: .SetEffort(n) } for n in 0..EFFORTS.len()
         ]
         .Service => service_choices(s)
-        // It is not a list of values: see `photo_entries`.
+        // This is not a list of values. Refer to `photo_entries`.
         .Photo => []
     }
 }
@@ -56,7 +56,7 @@ fn theme_text(s: State, t: Theme) -> str {
 
 fn contrast_text(s: State, high: bool) -> str { s.t(if high { .SettingsContrastHigh } else { .SettingsContrastNormal }) }
 
-/// Name of a colour, for who cannot see it.
+/// The name of a color, for a person who cannot see the color.
 fn accent_text(s: State, a: Accent) -> str {
     s.t(match a {
         .Own => if s.desktop.accent != 0 { .AccentSystem } else { .AccentOwn }
@@ -71,7 +71,7 @@ fn accent_text(s: State, a: Accent) -> str {
     })
 }
 
-/// The value of a list that always has one.
+/// The value of a list that always has a selected value.
 fn chosen_text(s: State, which: Picker) -> str {
     for x in choices(s, which) { if x.on { return x.text.clone() } }
     ""
@@ -85,7 +85,7 @@ fn folder_choices(s: State) -> Vec<Choice> {
     out
 }
 
-/// Which filters the panel offers, to add or take out.
+/// The filters that the panel can show. The user can add or remove each filter.
 fn offered_choices(s: State) -> Vec<Choice> {
     let fields: Vec<apheresis.filters.Field> = [f for f in apheresis.filters.FIELDS if f != .Rating]
     [Choice { text: field_text(s, f), on: s.shelf.layout.offers(f), msg: .ToggleOffered(f) } for f in fields]

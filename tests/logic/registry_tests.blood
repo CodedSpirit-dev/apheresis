@@ -45,7 +45,7 @@ test "data of the former name moves with its albums, and only once" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let old = "${tmp.path().replace("\\", "/")}/old"
         let new = "${tmp.path().replace("\\", "/")}/new"
-        // Nothing to bring: nothing is created.
+        // There is no data to bring, and the program makes no folder.
         assert adopt(old, new) == new && !std.sys.Fs.exists(new)?
         let album = "$old/albums/x"
         apheresis.album.Album.close(apheresis.album.create(album, "Boda")?)
@@ -59,7 +59,7 @@ test "data of the former name moves with its albums, and only once" {
         let a = apheresis.album.open(moved[0].path)?
         assert a.name == "Boda"
         apheresis.album.Album.close(move a)
-        // With data under the new name, what is left under the old one is not touched.
+        // If there is data with the new name, the program does not touch the data with the old name.
         Registry {}.save(old)?
         assert adopt(old, new) == new && std.sys.Fs.exists(old)? && load(new)?.albums.len() == 2
     }
@@ -73,7 +73,7 @@ test "data of an earlier version is recognised by its ending and its albums" {
         let current = "$root/apheresis"
         let reg = Registry {}
         reg.albums.push(Entry { id: "a", name: "Boda", path: "$root/x" })
-        // Other programs, and folders without albums, are left alone.
+        // The program does not touch other programs or folders without albums.
         reg.save("$root/com.other.program")?
         Registry {}.save("$root/com.example.apheresis")?
         assert former_data(current) == .None
@@ -81,7 +81,7 @@ test "data of an earlier version is recognised by its ending and its albums" {
         assert former_data(current) == .Some("$root/com.example.frame")
         reg.save("$root/com.example.apheresis")?
         assert former_data(current) == .Some("$root/com.example.apheresis")
-        // The current folder is never taken for an earlier one.
+        // The program does not use the current folder as a previous folder.
         assert adopt(former_data(current) ?? "", current) == current
         assert former_data(current) == .Some("$root/com.example.frame")
     }

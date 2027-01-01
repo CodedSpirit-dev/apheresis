@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/root"
 ditto "$app" "$work/root/Apheresis.app"
 pkgbuild --analyze --root "$work/root" "$work/parts.plist" >/dev/null
-# Without this, the installer replaces any other copy of the program instead of using Applications.
+# Without this line, the installer replaces a different copy of the program and does not use Applications.
 plutil -replace 0.BundleIsRelocatable -bool NO "$work/parts.plist"
 pkgbuild --root "$work/root" --component-plist "$work/parts.plist" --identifier "$id" --version "$version" \
     --install-location /Applications "$work/Apheresis.pkg" >/dev/null

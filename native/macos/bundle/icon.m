@@ -1,5 +1,5 @@
-// Draws the icon of the program: an aperture of six blades. It follows the grid of Apple, a tile of 824
-// points inside 1024. `make_app.sh` runs it; it is not part of the program.
+// Draws the icon of the program: an aperture of six blades. It obeys the grid of Apple, a tile of 824 points in 1024.
+// `make_app.sh` runs this code, which is not part of the program.
 
 #import <AppKit/AppKit.h>
 
@@ -27,7 +27,7 @@ static void draw_tile(void) {
     [[[NSGradient alloc] initWithStartingColor:grey(0.10) endingColor:grey(0.24)] drawInBezierPath:tile angle:90];
 }
 
-/// Each blade goes from the rim to one side of the opening, and covers the next one.
+/// Each blade goes from the rim to one side of the opening, and covers the next blade.
 static void draw_aperture(CGFloat rim, CGFloat opening) {
     NSRect circle = NSMakeRect(CANVAS / 2 - rim, CANVAS / 2 - rim, rim * 2, rim * 2);
     [NSGraphicsContext saveGraphicsState];
@@ -50,7 +50,7 @@ static void draw_aperture(CGFloat rim, CGFloat opening) {
     [NSGraphicsContext restoreGraphicsState];
 }
 
-/// The colour of the stars of the program, seen through the opening.
+/// The color of the stars of the program, visible through the opening.
 static void draw_opening(CGFloat opening) {
     NSBezierPath *hole = [NSBezierPath bezierPath];
     for (int i = 0; i < BLADES; i++) {

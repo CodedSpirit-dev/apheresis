@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Star suggestions, and the download of the model that makes them.
+// The star suggestions, and the download of the model that makes them.
 
 fn State.open_suggest(mut s: State) {
     let ids = s.dialog_targets()
@@ -15,7 +15,7 @@ fn State.set_model_url(mut s: State, url: str, mut cmds: ui.Cmds<Msg>) {
     s.suggest.url = url.clone()
     s.suggest.size = .None
     s.ticket += 1
-    // Typing an address takes longer than moving a slider.
+    // The delay is longer because the user types an address more slowly than they move a slider.
     cmds.after(std.time.millis(SETTLE_MS * 2), .CheckModel(s.ticket))
 }
 

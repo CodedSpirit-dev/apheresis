@@ -49,7 +49,7 @@ test "each service is asked in its own way, and no key goes in the body" {
         let c = config(connection(service), .Some("sk-secret"))
         let body = request_body(c, "q")
         assert !body.contains("sk-secret") && body.contains("\"content\":\"q\"")
-        // Claude and the models that reason refuse these.
+        // Claude and the models that reason do not accept these parameters.
         if service != .Other { assert !body.contains("temperature") && !body.contains("logprobs") }
         assert body.contains("max_tokens") == (service == .Claude || service == .Other)
     }

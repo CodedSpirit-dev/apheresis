@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// The colours of the window: every theme, contrast and accent colour can be read.
+// The colors of the window. The user must be able to read them with each theme, contrast and accent color.
 
 fn looks() -> Vec<Look> {
     let out: Vec<Look> = []

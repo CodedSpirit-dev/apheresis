@@ -1,13 +1,13 @@
 namespace apheresis.app
 
-// The whole window.
+// The full window.
 
 
 /// The screen over the grid, or the grid.
 fn work(mut v: ui.View<Msg>, s: State) {
     let page = v.style(ui.Style { bg: .Some(ink(s.look.page)) })
     v.col("work", ui.Box { w: .Fill, h: .Fill, style: page }) { mut v =>
-        // The toolbar of macOS lies over the window.
+        // The toolbar of macOS is over the window.
         if s.look.mac { v.rect("under-toolbar", ui.Box { h: .Fixed { pt: MAC_TOP_H.to_f32() } }) }
         if s.cutting() is .Some(id) {
             cutter(mut v, s, id)
@@ -48,10 +48,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-/// A dialog is open; the keys belong to it.
+/// If a dialog is open, the keys operate on the dialog.
 fn has_dialog(s: State) -> bool {
     let working = s.editor.open || s.suggest.open || s.link.open || s.renamer.open
-    // On macOS the settings are another window, and this one still works.
+    // On macOS the settings are in a different window, and this window still operates.
     let settings = s.prefs.open && !s.look.mac
     working || s.place.open || settings || s.prefs.welcome || s.naming.is_some()
 }

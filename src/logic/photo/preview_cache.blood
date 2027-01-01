@@ -1,9 +1,9 @@
 namespace apheresis.card
 
-// Builds the previews of the photos. The small pictures and the thumbnails are kept in the file of
-// [[open]]; the original for the comparison is only in memory.
+// Makes the previews of the photos. The program saves the small pictures and the thumbnails in the file of [[open]].
+// The original for the comparison is only in memory.
 
-/// Removes the loose previews that former versions kept beside the catalog.
+/// Deletes the separate preview files that earlier versions put adjacent to the catalog.
 pub fn clear_old(cache: str) needs { std.sys.Fs } {
     for folder in ["thumbs", "large"] { apheresis.system.empty_folder(std.path.join(cache, folder)) }
 }
@@ -16,8 +16,8 @@ fn info_with(meta: apheresis.exif.Meta, p: apheresis.preview.Preview) -> Info {
     info
 }
 
-/// First preview of a photo from what was read of it: the small picture it carries when `head` has
-/// one, or its thumbnail.
+/// The first preview of a photo from the data that the program read: the small picture if `head` has one, or the
+/// thumbnail.
 pub fn first(
     f: apheresis.importer.FoundFile
     source: apheresis.source.Source
@@ -30,7 +30,7 @@ pub fn first(
     (Made { key: key_of(f), info: info_with(meta, p), thumb: .Some(p.thumb_jpeg.clone()) }, p.image.clone())
 }
 
-/// Builds the thumbnail of a photo, reading as little of it as possible.
+/// Makes the thumbnail of a photo and reads the minimum quantity of data for that.
 pub fn thumbnail(
     path: str
     format: str
@@ -48,7 +48,7 @@ pub fn thumbnail(
     apheresis.preview.build(path, format, apheresis.source.read(path, format)?.data)?
 }
 
-/// The thumbnail of a photo, kept or built and kept now.
+/// The thumbnail of a photo. If it is not in the file, the function makes it and saves it.
 pub fn fine(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     k: str
@@ -61,7 +61,7 @@ pub fn fine(
     made.image
 }
 
-/// A picture of the photo to compare it with others: the one kept, or one built and kept now.
+/// A picture of the photo to compare it with others. If it is not in the file, the function makes it and saves it.
 pub fn compared(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     f: apheresis.importer.FoundFile
@@ -72,8 +72,7 @@ pub fn compared(
     img
 }
 
-/// Takes the previews of a photo along to its new path. Returns its new key, or nothing when the
-/// photo cannot be found.
+/// Moves the previews of a photo to its new path. Returns its new key, or nothing if it cannot find the photo.
 pub fn follow(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     before: str
@@ -100,7 +99,7 @@ pub fn pixels(data: [u8], name: str) -> Pixels fails { apheresis.Error } {
     Pixels { w: img.w, h: img.h, rgba: img.pixels }
 }
 
-/// The original of a photo, upright, and where its picture comes from. Nothing is written.
+/// The original of a photo, upright, and the origin of its picture. The function does not write anything.
 pub fn large(path: str, format: str) -> (Pixels, str) needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     let (img, origin) = apheresis.preview.decode_full(path, format, apheresis.source.whole(path, format)?)?
     (Pixels { w: img.w, h: img.h, rgba: img.pixels }, origin)

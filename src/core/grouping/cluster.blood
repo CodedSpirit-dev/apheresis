@@ -1,9 +1,9 @@
 namespace apheresis.grouping
 
-// Dated photos are compared inside a time window; undated ones against every photo. A photo joins a
-// group only when it is similar to all its members, so a chain A~B~C never joins A and C.
+// Compares photos with a date in a window of time, and photos without a date with all photos. A photo goes into a group
+// only if it is similar to all the members. Thus a chain A~B~C does not put A and C together.
 
-/// Hash bits that may differ at most, whatever the threshold.
+/// The maximum number of hash bits that can be different, for all thresholds.
 const NEIGHBOUR_CAP: u64 = 24
 
 pub struct Node {
@@ -26,13 +26,13 @@ fn compare(nodes: [Node], a: u64, b: u64, pct: i64, bits: u64, mut edges: Vec<Ed
     if s >= pct { edges.push(Edge { a: std.num.min(a, b), b: std.num.max(a, b), pct: s }) }
 }
 
-/// Clusters of two or more node indices, each sorted, where every pair reaches `pct`.
+/// The clusters of two or more node indices, in order. Each pair in a cluster has a similarity of `pct` or more.
 pub fn cluster(nodes: [Node], pct: i64, window_ms: i64) -> Vec<Vec<u64>> {
     let edges = similar_pairs(nodes, pct, window_ms)
     let linked = Set.new<u64>()
     for e in edges { let _ = linked.insert(pair_key(e.a, e.b)) }
 
-    // Every photo starts alone; the most similar pairs join their clusters first.
+    // At the start, each photo is alone. The clusters of the most similar pairs join first.
     let owner: Vec<u64> = []
     let members: Vec<Vec<u64>> = []
     for i in 0..nodes.len() {
@@ -61,9 +61,9 @@ pub fn cluster(nodes: [Node], pct: i64, window_ms: i64) -> Vec<Vec<u64>> {
     clusters
 }
 
-/// Pairs of photos that reach `pct`, the most similar first.
+/// The pairs of photos with a similarity of `pct` or more. The most similar pair is first.
 fn similar_pairs(nodes: [Node], pct: i64, window_ms: i64) -> Vec<Edge> {
-    // Below 50 % slack, that share of the 64 hash bits is a necessary condition for a match.
+    // If `100 - pct` is less than 50, a match cannot have more different bits than that percentage of the 64 hash bits.
     let bits = if pct <= 50 { NEIGHBOUR_CAP } else { std.num.min((64 * (100 - pct) / 100).to_u64(), NEIGHBOUR_CAP) }
     let dated: Vec<(i64, u64)> = []
     let undated: Vec<u64> = []

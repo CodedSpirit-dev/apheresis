@@ -1,23 +1,23 @@
 namespace apheresis.decision
 
-// Advisory stars from measured signals. A provider sees text evidence only, never pixels, and
-// every failure ends in an explicit abstention, so manual review is never blocked.
+// Suggests stars from measured signals. A service gets only text, not pixels. Each failure ends in a clear answer
+// without stars, so the user can always rate the photo manually.
 
-/// A connection ready to ask.
+/// A connection that is ready for a question.
 pub struct Config {
     pub to: Connection
     api_key: Option<str>
     pub program: Program = Program {}
 }
 
-/// Where the program of Claude Code can be, and the empty folder it runs in.
+/// The possible locations of the Claude Code program, and the empty folder where it operates.
 pub struct Program { pub paths: Vec<str> = [], pub folder: str = "" }
 
 pub fn Config.key(c: Config) -> Option<str> { c.api_key.clone() }
 
 pub struct Answer {
     pub best: u64
-    /// Probability of `best` among the offered options; not a quality score. Most services do not tell it.
+    /// The probability of `best` among the options. It is not a quality score. Most services do not give it.
     pub confidence: Option<f64>
 }
 
@@ -25,26 +25,26 @@ pub struct Refusal { pub problem: Problem }
 
 pub struct Suggestion {
     pub photo_id: str
-    /// 1-5, or `.None` when there is a problem.
+    /// 1 to 5, or `.None` when there is a problem.
     pub stars: Option<i64>
     pub confidence: Option<f64> = .None
     pub problem: Option<Problem> = .None
-    /// The measured signals the answer comes from.
+    /// The measured signals that the answer comes from.
     pub evidence: str = ""
 }
 
 const STARS_QUESTION: str = "How many stars (1 worst, 5 best) does a photographer give this photo, judging only from the measured signals?"
 
-/// Options offered per question, and the `top_logprobs` asked for.
+/// The maximum number of options in a question, and the value of `top_logprobs` in the request.
 const MAX_OPTIONS: u64 = 20
 
-/// Below this total probability on the offered letters the reply is not trusted.
+/// If the total probability of the letters is less than this, the program does not trust the reply.
 const MIN_LETTER_MASS: f64 = 0.5
 
-/// Room for Claude to think before it answers.
+/// The tokens that Claude can use to think before it answers.
 const CLAUDE_TOKENS: u64 = 4096
 
-/// Whether an address is on this computer.
+/// True if an address is on this computer.
 pub fn is_local(url: str) -> bool {
     for host in ["://127.0.0.1", "://localhost", "://[::1]"] {
         let .Ok(at) = try std.text.find(url, host) else { continue }
@@ -62,7 +62,7 @@ pub fn config(to: Connection, api_key: Option<str>) -> Config {
 
 fn letter(i: u64) -> str { "ABCDEFGHIJKLMNOPQRST"[i..i + 1].clone() }
 
-/// Jev-style prompt: `[State]`, `[Question]`, `[Options]`, answered with one letter.
+/// A prompt in the style of Jev: `[State]`, `[Question]`, `[Options]`. The answer is one letter.
 pub fn build_prompt(facts: Vec<apheresis.signals.Fact>, question: str, options: Vec<str>) -> str {
     let out = "You are a decision function. Read the state, then answer the question by choosing exactly one option.\n\n[State]\n"
     if facts.is_empty() { out = "$out(no measurements)\n" }
@@ -72,8 +72,8 @@ pub fn build_prompt(facts: Vec<apheresis.signals.Fact>, question: str, options: 
     "$out\n[Question]\n$question\n\n[Options]\n${std.text.join(lines, "\n")}\n\nReply with the letter of the option only.\n\nAnswer:"
 }
 
-/// What is sent to the service. Most get no limit of tokens: the models that reason count what they think
-/// in it, and some refuse to have one.
+/// The text that goes to the service. Most services get no token limit. The models that reason include their thoughts
+/// in that limit, and some models refuse a limit.
 pub fn request_body(c: Config, prompt: str) -> str {
     let fields: Vec<str> = [
         "\"model\":${std.json.encode(c.to.model)}",
@@ -85,7 +85,7 @@ pub fn request_body(c: Config, prompt: str) -> str {
             fields.push("\"output_config\":{\"effort\":\"low\"}")
         }
         .DeepSeek => fields.push("\"thinking\":{\"type\":\"disabled\"}")
-        // A server of the user can tell how sure the model is.
+        // A server of the user can tell the probability of the answer.
         .Other => {
             fields.push("\"max_tokens\":8")
             fields.push("\"temperature\":0")

@@ -2,7 +2,7 @@ namespace apheresis.app
 
 // The dialog of the service that suggests stars.
 
-/// Models in sight at once: OpenRouter has hundreds.
+/// The number of models that show at the same time. OpenRouter has hundreds of models.
 const MODELS_SHOWN: u64 = 8
 
 pub fn service_text(s: State, service: apheresis.decision.Service) -> str {
@@ -23,7 +23,7 @@ fn service_choices(s: State) -> Vec<Choice> {
     [Choice { text: service_text(s, x), on: used == .Some(x), msg: .SetService(x) } for x in apheresis.decision.SERVICES]
 }
 
-/// The service and the model in use, in a few words.
+/// The current service and model, in a few words.
 fn link_text(s: State) -> str {
     let .Some(to) = s.link.to else { return s.t(.LinkNone) }
     let name = service_text(s, to.service)
@@ -68,7 +68,7 @@ fn link_dialog(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// A kept key is never shown again.
+/// The program does not show a saved key again.
 fn link_key(mut v: ui.View<Msg>, s: State, service: apheresis.decision.Service) {
     let l = s.link
     say(mut v, "key-name", s.t(.LinkKey), 12.0, s.look.text, ui.FACE_MEDIUM)
@@ -86,7 +86,7 @@ fn link_key(mut v: ui.View<Msg>, s: State, service: apheresis.decision.Service) 
     paragraph(mut v, "goes", s.t(if service.needs_key() { .LinkKeyGoes } else { .LinkKeyOptional }), s.look.muted)
 }
 
-/// The name of the model, and the ones of the service that have those letters.
+/// The name of the model, and the models of the service that contain those letters.
 fn link_model(mut v: ui.View<Msg>, s: State, to: apheresis.decision.Connection) {
     say(mut v, "model-name", s.t(.LinkModel), 12.0, s.look.text, ui.FACE_MEDIUM)
     input(mut v, s, "model", s.t(.LinkModelHint), to.model, false, |move text| .SetAiModel(move text))

@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Scroll bars and the size of the photos.
+// The scroll bars and the size of the photos.
 
 fn drag_msg(bar: Bar, ev: ui.DragEvent) -> Option<Msg> {
     let at = if bar == .Across { ev.x - ev.rect.x } else { ev.y - ev.rect.y }
@@ -18,7 +18,7 @@ fn scroll_bar(mut v: ui.View<Msg>, key: str, s: State, bar: Bar, label: str) {
     let (from, len) = span.thumb(track)
     let thick = ui.Sizing.Fixed { pt: apheresis.scroll.BAR.to_f32() }
     let long = ui.Sizing.Fixed { pt: track.to_f32() }
-    // macOS draws only the thumb, and only when there is something to move.
+    // macOS draws only the thumb, and only when the content can move.
     let moves = span.max() > 0.0
     let back = v.style(ui.Style { bg: .Some(if s.look.mac { ui.Color.clear() } else { ink(s.look.panel) }), clip_children: true })
     let still = if s.look.mac { ui.Color.clear() } else { ink(s.look.hover) }
@@ -47,7 +47,7 @@ fn scroll_bar(mut v: ui.View<Msg>, key: str, s: State, bar: Bar, label: str) {
     }
 }
 
-/// Under the grid: the horizontal bar and the size of the photos.
+/// Below the grid: the horizontal scroll bar and the size of the photos.
 fn bottom_strip(mut v: ui.View<Msg>, s: State) {
     let st = v.style(ui.Style { bg: .Some(ink(if s.look.mac { s.look.page } else { s.look.panel })) })
     v.row("strip", ui.Box { h: .Fixed { pt: STRIP_H.to_f32() }, align: .Center, style: st }) { mut v =>
@@ -74,7 +74,7 @@ fn bottom_strip(mut v: ui.View<Msg>, s: State) {
             )
             symbol(mut v, "big", "photo", 18.0, s.look.muted)
         }
-        // Under the vertical bar.
+        // Below the vertical scroll bar.
         v.rect("corner", ui.Box { w: .Fixed { pt: apheresis.scroll.BAR.to_f32() }, h: .Fill })
     }
 }

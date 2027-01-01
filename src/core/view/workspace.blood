@@ -1,30 +1,30 @@
 namespace apheresis.workspace
 
-// Workspaces: which filters the side panel offers, saved with a name. They say how to work, not
-// which photos to see, so the values chosen in the filters stay with each album.
+// A workspace is the set of filters that the side panel offers, saved with a name. It tells how to work, not which
+// photos to show. Thus the values of the filters stay with each album.
 
-/// Which filters are offered. The stars are always there.
+/// The filters that the panel offers. The stars are always there.
 @derive(std.Json, Eq)
 pub struct Layout {
-    /// Filters in use. Turned off, their values are kept but hide no photo.
+    /// True if the filters operate. If it is false, the values stay, but they hide no photo.
     pub filtering: bool = true
-    /// Names of the filters offered.
+    /// The names of the filters that the panel offers.
     pub fields: Vec<str> = ["camera", "lens", "iso", "aperture", "exposure", "date", "format"]
 }
 
 @derive(std.Json)
 pub struct Named { pub name: str, pub layout: Layout }
 
-/// The workspace in use and the saved ones.
+/// The workspace in use and the saved workspaces.
 @derive(std.Json)
 pub struct Shelf {
     pub layout: Layout = Layout {}
-    /// Empty for the original one.
+    /// Empty for the original workspace.
     pub name: str = ""
     pub saved: Vec<Named> = []
 }
 
-/// Name of a filter in the saved workspaces.
+/// The name of a filter in the saved workspaces.
 fn code(f: apheresis.filters.Field) -> str {
     match f {
         .Camera => "camera"
@@ -40,7 +40,8 @@ fn code(f: apheresis.filters.Field) -> str {
 
 pub fn Layout.offers(l: Layout, f: apheresis.filters.Field) -> bool { f == .Rating || l.fields.contains(code(f)) }
 
-/// Adds a filter to the panel or takes it out. The list keeps one order, so equal panels compare equal.
+/// Adds a filter to the panel or removes it. The list keeps one order, so that two panels with the same filters are
+/// equal.
 pub fn Layout.toggle(mut l: Layout, changed: apheresis.filters.Field) {
     let fields: Vec<str> = []
     for f in apheresis.filters.FIELDS {
@@ -51,7 +52,7 @@ pub fn Layout.toggle(mut l: Layout, changed: apheresis.filters.Field) {
     l.fields = fields
 }
 
-/// The filters that count: one that is not in sight never hides a photo.
+/// The filters that have an effect. A filter that is not on the panel does not hide a photo.
 pub fn Layout.in_use(l: Layout, chosen: apheresis.filters.State) -> apheresis.filters.State {
     let out = chosen.clone()
     for f in apheresis.filters.FIELDS {
@@ -61,10 +62,10 @@ pub fn Layout.in_use(l: Layout, chosen: apheresis.filters.State) -> apheresis.fi
     out
 }
 
-/// Workspaces saved before; unreadable ones are the original one.
+/// The saved workspaces. If the program cannot read them, it uses the original workspace.
 pub fn parse(text: str) -> Shelf { (try std.json.decode<Shelf>(text)).ok() ?? Shelf {} }
 
-/// Keeps the layout in use with a name; one that had the name is replaced.
+/// Saves the current layout with a name. It replaces a workspace with the same name.
 pub fn Shelf.save(mut s: Shelf, name: str) {
     s.forget(name)
     s.saved.push(Named { name: name.clone(), layout: s.layout.clone() })
@@ -80,7 +81,7 @@ pub fn Shelf.pick(mut s: Shelf, name: str) {
     }
 }
 
-/// Goes back to the original workspace. The saved ones stay.
+/// Goes back to the original workspace. The saved workspaces stay.
 pub fn Shelf.revert(mut s: Shelf) {
     s.layout = Layout {}
     s.name = ""
@@ -88,5 +89,5 @@ pub fn Shelf.revert(mut s: Shelf) {
 
 pub fn Shelf.forget(mut s: Shelf, name: str) { s.saved = [(w.clone()) for w in s.saved if w.name != name] }
 
-/// Whether the workspace in use is the original one, without changes.
+/// True if the workspace in use is the original, without changes.
 pub fn Shelf.is_original(s: Shelf) -> bool { s.name == "" && s.layout == Layout {} }

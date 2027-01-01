@@ -14,7 +14,7 @@ test "cuts the pixels asked for" {
 }
 
 test "a copy keeps the date and the colour profile, upright and without the old thumbnail" {
-    // Little endian TIFF: orientation 6 and date in IFD0, then a link to IFD1.
+    // A little-endian TIFF: orientation 6 and the date in IFD0, and then a link to IFD1.
     let exif = std.bytes.Bytes.new()
     exif.push_bytes(b"Exif\x00\x00II*\x00\x08\x00\x00\x00")
     exif.push_u16_le(2)
@@ -38,6 +38,6 @@ test "a copy keeps the date and the colour profile, upright and without the old 
     assert std.text.from_utf8_lossy(copy).contains("ICC_PROFILE")
     let back = image.decode(copy, image.Caps { max_pixels: 1000 })?
     assert back.w == 8 && back.h == 8
-    // A PNG has nothing to copy from here.
+    // A PNG has no data to copy from here.
     assert describe(plain, image.png_encode(numbered(4, 4))?, 16, 16) == plain
 }

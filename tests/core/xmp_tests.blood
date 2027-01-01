@@ -39,7 +39,7 @@ test "all fields round trip and foreign content survives" {
         verify(out, v, [], "memory")?
         std.test.assert_contains("packet", out, "xmlns:photoshop")
         assert start.is_empty() || out.contains("<lr:other>keep</lr:other>")
-        // Writing the same values changes nothing.
+        // If the program writes the same values, the file does not change.
         assert apply(out, v, [])? == out
         let cleared = apply(out, Values.new(), ["title", "keywords"])?
         let got = parse(cleared)
@@ -59,7 +59,7 @@ test "attribute form, self-closing elements and text that is not XMP" {
     let empty_title = FOREIGN.replace("<lr:other>keep</lr:other>", "<dc:title/>")
     assert (parse(apply(empty_title, v, [])?).first("title") ?? "") == "T"
     assert (try apply("not xmp at all", v, [])).is_err()
-    // A rating Apheresis does not understand still counts as a different value.
+    // If Apheresis does not know a rating, the rating is also a different value.
     assert rated("3").conflicts(parse("<xmp:Rating>4.5</xmp:Rating>")).len() == 1
 }
 

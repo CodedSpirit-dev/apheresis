@@ -1,17 +1,17 @@
 namespace apheresis.crop
 
-// Cut copies. The pixels are cut, never resized, and what the original JPEG says about its colours
-// and its shot travels with the copy.
+// Makes cropped copies. It cuts the pixels and does not change their scale. The copy gets the color profile and the
+// shot data of the original JPEG.
 
-/// `4:5` as a file name can say it.
+/// `4:5` in a form that a file name can have.
 pub fn suffix(ratio: str) -> str { ratio.replace(":", "x") }
 
 fn is_segment(data: [u8], at: u64, marker: u8, name: [u8]) -> bool {
     data[at + 1] == marker && at + 4 + name.len() <= data.len() && data[at + 4..at + 4 + name.len()].eq(name)
 }
 
-/// EXIF block and colour profile of a JPEG, as whole segments. The EXIF block is corrected for an
-/// upright copy of `w` by `h` and loses its thumbnail.
+/// The EXIF block and the color profile of a JPEG, as full segments. The function corrects the EXIF block for an
+/// upright copy of `w` by `h` and removes its thumbnail.
 fn described(jpeg: [u8], w: u32, h: u32) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     let at: u64 = 2
@@ -27,7 +27,7 @@ fn described(jpeg: [u8], w: u32, h: u32) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
-/// The JPEG with a TIFF block as its EXIF data, corrected for an upright photo of `w` by `h`.
+/// The JPEG with a TIFF block as its EXIF data. The function corrects the block for an upright photo of `w` by `h`.
 pub fn with_exif(jpeg: Vec<u8>, block: [u8], w: u32, h: u32) -> Vec<u8> {
     let size = block.len() + 8
     let head: Vec<u8> = [0xFF, 0xE1, (size >> 8).to_u8(), (size & 255).to_u8()]
@@ -35,8 +35,8 @@ pub fn with_exif(jpeg: Vec<u8>, block: [u8], w: u32, h: u32) -> Vec<u8> {
     with_segments(jpeg, apheresis.exif.for_copy(block.to_vec(), w, h, head))
 }
 
-/// The copy with the EXIF block and the colour profile of the JPEG it comes from. Any other source
-/// leaves it as it is.
+/// The copy with the EXIF block and the color profile of its source JPEG. If the source is not a JPEG, the copy does
+/// not change.
 pub fn describe(copy: Vec<u8>, source: [u8], w: u32, h: u32) -> Vec<u8> {
     if apheresis.preview.jpeg_dims(source).is_none() || apheresis.preview.jpeg_dims(copy).is_none() {
         return copy.clone()
@@ -44,7 +44,7 @@ pub fn describe(copy: Vec<u8>, source: [u8], w: u32, h: u32) -> Vec<u8> {
     with_segments(copy, described(source, w, h))
 }
 
-/// The JPEG with more segments after its JFIF header, which goes first.
+/// The JPEG with more segments. They go after its JFIF header, which must be first.
 fn with_segments(jpeg: [u8], more: [u8]) -> Vec<u8> {
     let at: u64 = if jpeg[3] == 0xE0 { 4 + (apheresis.uint_at(jpeg, 4, 2, false) ?? 0) } else { 2 }
     let out = std.bytes.Bytes.with_capacity(jpeg.len() + more.len())

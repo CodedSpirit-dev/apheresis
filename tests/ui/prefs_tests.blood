@@ -37,7 +37,7 @@ test "HD is asked for only when a card needs it, and only up to its limit" {
     let list = s.sharp_photos()
     assert !list.is_empty()
     for x in list { assert x.1.to_f64() >= s.card_w() && x.1 < 1500 }
-    // On a dense screen the same card needs more, but never over the limit.
+    // On a dense screen, the same card uses more pixels, but not more than the limit.
     s.win.scale = 3.0
     s.prefs.percent = 50
     for x in s.sharp_photos() { assert x.1 == 960 }

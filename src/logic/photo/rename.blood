@@ -1,11 +1,11 @@
 namespace apheresis.rename
 
-// Renames photos in their folder. This is the only place that renames an original, and only when the
-// user confirms the list. Files never leave their folder, nothing is overwritten, sidecars and the
-// other half of a RAW+JPEG pair go along, and the last renaming can be undone.
+// Renames photos in their folder. Only this file renames an original, and only when the user confirms the list. The
+// files stay in their folder, and the program does not overwrite files. The sidecars and the other half of a RAW+JPEG
+// pair also get the new name. The user can undo the last operation.
 
 pub struct Item {
-    /// File names, for the list the user confirms.
+    /// The file names, for the list that the user confirms.
     pub before: str
     pub after: str
     pub skip: Option<apheresis.naming.Skip>
@@ -13,7 +13,7 @@ pub struct Item {
 
 pub struct Plan {
     pub items: Vec<Item> = []
-    /// Files that change their name.
+    /// The number of files that change their name.
     pub count: u64 = 0
     pub wrong: Option<apheresis.naming.Wrong> = .None
     pub can_undo: bool = false
@@ -30,26 +30,26 @@ struct Photo { id: str, before: str, after: str }
 @derive(std.Json)
 struct Pair { before: str, after: str }
 
-/// One shot changing its name: its photos, by their path in the catalog, and all its files.
+/// One shot that changes its name: its photos, by their path in the catalog, and all its files.
 @derive(std.Json)
 struct Step { photos: Vec<Photo>, files: Vec<Pair> }
 
 const STEPS: str = "rename_steps"
-/// Step in progress; the amount of steps when all of them ended.
+/// The step in progress. After all the steps end, it is the number of steps.
 const AT: str = "rename_at"
 
 struct Member { id: str, rel: str, file: str }
 
 struct Group {
     shot: apheresis.naming.Shot
-    /// Folder inside the root, with its last `/`.
+    /// The folder in the root, with its last `/`.
     dir: str
     order: str
     members: Vec<Member>
 }
 
-/// The photos asked for, with the rest of their shots, by capture time. Also the keys of the photos
-/// that stay, the missing ones among them.
+/// The selected photos, with the other photos of their shots, by capture time. Also the keys of the photos that do not
+/// change, which include the missing photos.
 fn gather(
     mut db: bsqlite.Database
     ids: Vec<str>
@@ -109,7 +109,7 @@ fn group_of(rows: bsqlite.RowSet, i: u64) -> Group {
     let (stem, _) = apheresis.split_name(file)
     let folder = apheresis.slashes(std.path.join(root, dir))
     while folder.ends_with("/") { folder = folder[0..folder.len() - 1].clone() }
-    // The date the user corrected wins over the one of the camera.
+    // The date that the user corrected has priority over the date of the camera.
     let taken: Option<str> = apheresis.db.get_text(rows, i, 5)
     if taken.is_none() && apheresis.db.get_text(rows, i, 3) is .Some(t) {
         taken = .Some(apheresis.naming.iso_date(t))
@@ -124,19 +124,19 @@ fn group_of(rows: bsqlite.RowSet, i: u64) -> Group {
             stars: apheresis.db.get_int(rows, i, 7) ?? 0,
         },
         dir,
-        // Photos without a date go last, by name.
+        // Photos without a date are last, by name.
         order: "${taken ?? "9999"}|${apheresis.db.get_text(rows, i, 4) ?? ""}|$rel",
         members: [Member { id: apheresis.db.get_text(rows, i, 0) ?? "", rel, file }],
     }
 }
 
-/// Extension of a sidecar and the name it goes with, which is a photo (`a.ARW`) or a shot (`a`).
+/// The extension of a sidecar and the name that it belongs to, which is a photo (`a.ARW`) or a shot (`a`).
 fn sidecar_of(name: str) -> Option<(str, str)> {
     let (owner, extension) = apheresis.split_name(name)
     if apheresis.upper(extension) == "XMP" { .Some((owner, extension)) } else { .None }
 }
 
-/// Name of the shot a file belongs to.
+/// The name of the shot that a file belongs to.
 fn stem_of(name: str) -> str {
     let (stem, extension) = apheresis.split_name(name)
     if apheresis.upper(extension) != "XMP" { return if stem.is_empty() { name.clone() } else { stem } }
@@ -144,7 +144,7 @@ fn stem_of(name: str) -> str {
     if apheresis.canonical_format(format).is_some() { inner } else { stem }
 }
 
-/// The files of a folder that go with a group, as current name and new name.
+/// The files of a folder that belong to a group, as current name and new name.
 fn files_of(g: Group, listing: Vec<str>, to: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for m in g.members {
@@ -167,7 +167,7 @@ fn list(folder: str) -> Vec<str> needs { std.sys.Fs } fails { apheresis.Error } 
     [(e.name.clone()) for e in entries]
 }
 
-/// What the user confirms, and the steps that do it.
+/// The list that the user confirms, and the steps that do it.
 fn work_out(
     mut db: bsqlite.Database
     ids: Vec<str>
@@ -198,7 +198,7 @@ fn work_out(
     (items, steps_for(moving, listings))
 }
 
-/// Keys of the files in those folders that belong to none of the groups.
+/// The keys of the files in those folders that are not in a group.
 fn names_of_others(groups: Vec<Group>, listings: Map<str, Vec<str>>) -> Vec<str> {
     let ours = Set.new<str>()
     for g in groups {
@@ -215,8 +215,8 @@ fn names_of_others(groups: Vec<Group>, listings: Map<str, Vec<str>>) -> Vec<str>
     keys
 }
 
-/// One step per group, from its present name to the new one. When two groups swap names, one of them
-/// steps aside first with a provisional name.
+/// One step for each group, from its current name to the new name. If two groups exchange names, one of them first gets
+/// a temporary name.
 fn steps_for(moving: Vec<(Group, str)>, listings: Map<str, Vec<str>>) -> Vec<Step> {
     let before: Vec<str> = []
     let after: Vec<str> = []
@@ -238,7 +238,7 @@ fn steps_for(moving: Vec<(Group, str)>, listings: Map<str, Vec<str>>) -> Vec<Ste
             let from = if was_aside { start[k].1.clone() } else { start[k].0.clone() }
             let to = end[k].1.clone()
             step.files.push(Pair { before: "${g.shot.folder}/$from", after: "${g.shot.folder}/$to" })
-            // The photos come first in the list; the rest are their sidecars.
+            // The photos are first in the list. The other files are their sidecars.
             if k < g.members.len() {
                 step.photos.push(Photo { id: g.members[k].id.clone(), before: "${g.dir}$from", after: "${g.dir}$to" })
             }
@@ -253,7 +253,7 @@ fn stored_steps(mut db: bsqlite.Database) -> Vec<Step> needs { std.sys.Fs } fail
     (try std.json.decode<Vec<Step>>(apheresis.db.setting(mut db, STEPS)? ?? "[]")).ok() ?? []
 }
 
-/// What a pattern would do. Changes nothing.
+/// The result of a pattern. The function does not change anything.
 pub fn plan(
     mut db: bsqlite.Database
     ids: Vec<str>
@@ -269,7 +269,7 @@ pub fn plan(
     Plan { items, count, can_undo }
 }
 
-/// Whether something else already has that name. A change of case only finds the file itself.
+/// True if a different file already has that name. If only uppercase or lowercase changes, the file finds itself.
 fn occupied(p: Pair) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
     if !apheresis.system.exists(p.after)? { return false }
     if apheresis.upper(p.before) != apheresis.upper(p.after) { return true }
@@ -284,7 +284,7 @@ fn move_file(p: Pair) needs { std.sys.Fs } fails { apheresis.Error } {
 
 fn turned(p: Pair) -> Pair { Pair { before: p.after.clone(), after: p.before.clone() } }
 
-/// Writes the new paths of a step and that it ended.
+/// Writes the new paths of a step and records that the step ended.
 fn record(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fails { apheresis.Error } {
     apheresis.db.script(mut db, "begin rename", "BEGIN IMMEDIATE")?
     errdefer apheresis.db.rollback(mut db)
@@ -301,7 +301,7 @@ fn record(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fails
     apheresis.db.script(mut db, "commit rename", "COMMIT")?
 }
 
-/// All the files of a step and its rows in the catalog, or none of them.
+/// Renames all the files of a step and changes its rows in the catalog, or does none of this.
 fn perform(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fails { apheresis.Error } {
     let done: u64 = 0
     try {
@@ -319,7 +319,7 @@ fn perform(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fail
     } }
 }
 
-/// Runs the steps, each on its own: one that fails leaves its shot as it was.
+/// Runs the steps independently. If a step fails, its shot does not change.
 fn run(
     mut db: bsqlite.Database
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -377,7 +377,7 @@ pub fn apply(
     out
 }
 
-/// Gives the photos of the last renaming their previous names back.
+/// Gives the photos of the last operation their previous names.
 pub fn undo(
     mut db: bsqlite.Database
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -386,7 +386,7 @@ pub fn undo(
     let back: Vec<Step> = []
     for i in 0..steps.len() { back.push(turned_step(steps[steps.len() - 1 - i])) }
     let (_, left, out) = run(mut db, store, back)?
-    // What could not go back can be tried again.
+    // The user can try again with the files that did not go back.
     let again: Vec<Step> = []
     for i in 0..left.len() { again.push(turned_step(left[left.len() - 1 - i])) }
     remember(mut db, again)?
@@ -401,8 +401,8 @@ fn turned_step(s: Step) -> Step {
     }
 }
 
-/// Finishes a renaming the last run left halfway, before the folder is looked at: otherwise the
-/// renamed photo would look like a new one, without its stars. Returns whether there was one.
+/// Completes an operation that an interruption stopped, before the program reads the folder. Without this, the renamed
+/// photo looks like a new photo without its stars. Returns true if there was such an operation.
 pub fn recover(mut db: bsqlite.Database) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
     let .Some(at) = (try std.num.parse_u64(apheresis.db.setting(mut db, AT)? ?? "")).ok() else { return false }
     let steps = stored_steps(mut db)?

@@ -1,15 +1,15 @@
 # Test photos
 
-Material for the tests of the project. **The originals of the user are never moved or deleted**: only sample
-copies live here.
+This folder has the material for the tests of the project. **Never move or delete the originals of the user.** Only
+sample copies are here.
 
-- The **bytes of the photos are not versioned** in git (`.gitignore`): they weigh about 30 MB each. This file
-  keeps their hashes.
+- The **bytes of the photos are not versioned** in git (`.gitignore`), because the size of each photo is approximately
+  30 MB. This file holds their hashes.
 - The tests `tests/core/exif_real_tests.blood` and `tests/core/preview_tests.blood` use them. Without the files,
-  those tests are skipped with a notice.
-- Synthetic photos are made by the code of each test.
+  the program skips those tests and shows a notice.
+- The code of each test makes its synthetic photos.
 
-## `nef/nikon-z8/`: real NEF of a NIKON Z 8 (checked 2026-09-23)
+## `nef/nikon-z8/`: real NEF of a NIKON Z 8 (check on 2026-09-23)
 
 | File | SHA-256 |
 | --- | --- |
@@ -17,12 +17,13 @@ copies live here.
 | `sesion-003/PHT_0057.NEF` | `3b011832249cc80bb6a5ebda27d6f6aa30a9e757d56e1a9effb041880447c254` |
 | `sesion-007/PHT_2046.NEF` | `dbec36d6756b4248e1d53282abc02226cc14593932f5154e733745bbda0c443a` |
 
-Camera checked: `NIKON CORPORATION` / `NIKON Z 8`, NEF TIFF/EP of 29 to 30 MB, 5504×8256 depending on the orientation.
+Camera in the check: `NIKON CORPORATION` / `NIKON Z 8`, NEF TIFF/EP of 29 to 30 MB. The size is 5504×8256, and the
+orientation can change it.
 
 ## `arw/<model>/`: real ARW of Sony (raw.pixls.us, 2026-10-27)
 
-Public samples of [raw.pixls.us](https://raw.pixls.us/data/Sony/), published as CC0 (they are not in its list of
-samples with another license).
+These files are public samples of [raw.pixls.us](https://raw.pixls.us/data/Sony/), with the CC0 license. They are not
+in its list of samples with a different license.
 
 | File | Camera | SHA-256 |
 | --- | --- | --- |
@@ -44,9 +45,9 @@ Download: `curl -L -o fixtures/arw/<model>/<file> https://raw.pixls.us/data/Sony
 | `heic/upright.heic` | Made on a Mac | `a2db030b6cb9dc5f8e78d59786d7a06fb358117b51387ecb8cfed6be3846f4a8` |
 | `heic/turned.heic` | Made on a Mac | `361d801eb7bd43af6c8042c13c6d135a44caa948a84e7ae755b1d07e8c64cbde` |
 
-- The two HEIC files come from one public photo of Wikimedia Commons, "Great blue heron (54538679337)", reduced to 3000×2000.
-  The second one carries an orientation, so it must be seen turned.
+- The two HEIC files come from one public photo of Wikimedia Commons, "Great blue heron (54538679337)". Its size was
+  decreased to 3000×2000. The second file contains an orientation. Thus the program must show it turned.
 
 ## Missing
 
-- JPEG files of the camera that go with the NEF, to test RAW and JPEG pairs (T07.5).
+- JPEG files of the camera that are the pairs of the NEF files, to test RAW and JPEG pairs (T07.5).

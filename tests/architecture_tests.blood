@@ -1,6 +1,6 @@
 namespace apheresis.architecture
 
-// The rules of AGENTS.md that a program can check. They read the sources, from the repository root.
+// The rules of AGENTS.md that a program can test. The tests read the sources from the root of the repository.
 
 fn sources(root: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<(str, str)> = []
@@ -18,7 +18,7 @@ fn sources(root: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.Io
     out
 }
 
-/// Files of `root` that contain any of the words.
+/// The files of `root` that contain one or more of the words.
 fn offenders(root: str, words: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out: Vec<str> = []
     for (path, code) in sources(root)? {
@@ -52,7 +52,7 @@ test "tests live in their own folder" {
 
 const MAX_LINE: u64 = 140
 const MAX_FUNCTION: u64 = 60
-/// Flat lists with one entry per line: they are long, but there is nothing to follow in them.
+/// Simple lists with one entry for each line. They are long, but there is no logic to follow in them.
 const TABLES: [str; 5] = ["fn start(", "fn both(", "fn update(", "fn State.receive(", "fn tag_name("]
 
 fn is_table(line: str) -> bool {

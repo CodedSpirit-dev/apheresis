@@ -1,43 +1,43 @@
 namespace apheresis
 
-/// Folder, with its last separator, and file name of a path.
+/// The folder of a path, with its last separator, and the file name.
 pub fn split_path(path: str) -> (str, str) {
     let i = path.len()
     while i > 0 && path.byte(i - 1) != '/' && path.byte(i - 1) != '\\' { i -= 1 }
     (path[0..i].clone(), path[i..].clone())
 }
 
-/// Name before the last dot, and extension without it.
+/// The name before the last dot, and the extension without the dot.
 pub fn split_name(name: str) -> (str, str) {
     let .Some(dot) = (try std.text.rfind(name, ".")).ok() else { return (name.clone(), "") }
     (name[0..dot].clone(), name[dot + 1..].clone())
 }
 
-/// Folder of a path without its last separator.
+/// The folder of a path, without its last separator.
 pub fn parent(path: str) -> str {
     let (folder, _) = split_path(path)
     if folder.is_empty() { folder } else { folder[0..folder.len() - 1].clone() }
 }
 
-/// One spelling per folder, so its album is always the same one.
+/// Gives one spelling to each folder, so that a folder always has the same album.
 pub fn normal_folder(folder: str) -> str {
     let f = folder.trim().replace("\\", "/")
     while f.len() > 1 && f.ends_with("/") && !f.ends_with(":/") { f = f[0..f.len() - 1].clone() }
     f
 }
 
-/// An album is a folder with this ending.
+/// The name of an album folder has this ending.
 pub const ALBUM_ENDING: str = ".apheresis"
 
 pub fn is_album_folder(name: str) -> bool { name.ends_with(ALBUM_ENDING) }
 
-/// Last part of a folder, for display.
+/// The last part of a folder path, to show it.
 pub fn folder_name(folder: str) -> str {
     let (_, name) = split_path(folder)
     if name.is_empty() { folder.clone() } else { name }
 }
 
-/// Only a plain file name, which can never leave its folder.
+/// Accepts only a plain file name, which cannot go out of its folder.
 pub fn plain_name(name: str) -> bool {
     if name.is_empty() || name == "." || name == ".." || name.trim() != name { return false }
     for i in 0..name.len() {
@@ -47,5 +47,5 @@ pub fn plain_name(name: str) -> bool {
     true
 }
 
-/// The path with `/`, as the catalog keeps it on every system.
+/// The path with `/`. The catalog uses this form on all systems.
 pub fn slashes(path: str) -> str { path.replace("\\", "/") }

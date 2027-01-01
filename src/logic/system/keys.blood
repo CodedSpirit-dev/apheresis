@@ -1,7 +1,7 @@
 namespace apheresis.system
 
-// Where each system keeps passwords: the Credential Manager of Windows, the keychain of macOS and the
-// keyring of the Linux desktop. The keys are never in a file of Apheresis.
+// The location where each system holds passwords: the Credential Manager of Windows, the keychain of macOS and the
+// keyring of the Linux desktop. The keys are not in a file of Apheresis.
 
 shareable extern service Keyring {
     fn key_save(name: [u8], key: [u8]) -> i32 = "apheresis_key_save"
@@ -10,7 +10,7 @@ shareable extern service Keyring {
 
 const KEY_ROOM: u64 = 4096
 
-/// Keeps a key under a name; an empty one deletes it. `false` when the system has nowhere to keep it.
+/// Saves a key with a name. An empty key deletes the saved key. `false` if the system has no location for it.
 pub fn save_key(name: str, key: str) -> bool needs { Keyring } {
     Keyring.key_save(std.bytes.of_str(name), std.bytes.of_str(key)) == 1
 }

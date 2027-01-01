@@ -1,13 +1,13 @@
 namespace apheresis.app
 
-// The menu bar of macOS. It has everything the program does, always in the same place: what cannot be
-// done now is dimmed, never hidden.
+// The menu bar of macOS. It has all the actions of the program, always in the same location. If an action is not
+// possible now, the bar shows it dim and does not hide it.
 
 const MENU_BAR_FIRST: u64 = 1
 
 pub fn menu_bar(s: State) -> Entries {
     let e = Entries { first: MENU_BAR_FIRST }
-    // A dialog owns the window until it is closed.
+    // While a dialog is open, it controls the window.
     let free = !has_dialog(s)
     e.menu("Apheresis", "app", "") { mut e => app_entries(mut e, s, free) }
     e.menu(s.title(.MenuFile), "file", "") { mut e => file_entries(mut e, s, free) }
@@ -66,7 +66,7 @@ fn file_entries(mut e: Entries, s: State, free: bool) {
     })
 }
 
-/// The first ones are of the system: in a text they act on the text, and outside it on the photos.
+/// The first entries are of the system. In a text they change the text, and in other locations they change the photos.
 fn edit_entries(mut e: Entries, s: State, free: bool) {
     e.add(Entry { title: s.title(.MenuUndo), role: "undo", key: "⌘z", symbol: "arrow.uturn.backward", enabled: s.can_undo || !free })
     e.add(Entry { title: s.title(.MenuRedo), role: "redo", key: "⇧⌘z", symbol: "arrow.uturn.forward", enabled: s.can_redo || !free })
@@ -133,7 +133,7 @@ fn ratio_entries(mut e: Entries, s: State) {
     })
 }
 
-/// What can be done with the active photo, or with the marked ones. It is also its contextual menu.
+/// The actions for the active photo or for the marked photos. This menu is also the contextual menu of the photo.
 fn photo_entries(mut e: Entries, s: State, free: bool) {
     let browsing = free && !s.comparing && s.cutting().is_none()
     let one = browsing && s.active_at().is_some()

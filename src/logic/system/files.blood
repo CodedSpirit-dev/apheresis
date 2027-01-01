@@ -1,13 +1,13 @@
 namespace apheresis.system
 
-// Files, with domain errors. The rest of the program uses these instead of repeating the
-// conversion of every failure.
+// File operations that give errors of the domain. The other parts of the program use them, so that they do not repeat
+// the conversion of each failure.
 
 pub fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { apheresis.Error } {
     try { std.sys.Fs.read(path)? } catch { e => fail apheresis.Error.io(e) }
 }
 
-/// Replaces the whole file or leaves the old one.
+/// Replaces the full file. After a failure, the old file stays.
 pub fn write(path: str, data: [u8]) needs { std.sys.Fs } fails { apheresis.Error } {
     try { std.sys.Fs.write_atomic(path, data)? } catch { e => fail apheresis.Error.io(e) }
 }
@@ -24,7 +24,7 @@ pub fn stat(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { apheresis.Er
     try { std.sys.Fs.stat(path)? } catch { e => fail apheresis.Error.io(e) }
 }
 
-/// Whether there is a file now; a path that cannot be looked at counts as absent.
+/// True if there is a file now. If the program cannot examine a path, the file is absent.
 pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
     if (try std.sys.Fs.stat(path)).ok() is .Some(s) { s.kind is .File } else { false }
 }
@@ -33,7 +33,7 @@ pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
     if (try std.sys.Fs.stat(path)).ok() is .Some(s) { s.kind is .Dir } else { false }
 }
 
-/// `n` bytes of a file from `at`; they must be there.
+/// `n` bytes of a file from `at`. The file must have them.
 pub fn read_part(path: str, at: u64, n: u64) -> Vec<u8> needs { std.sys.Fs } fails { apheresis.Error } {
     try {
         let fd = std.sys.Fs.open(path, .Read)?
@@ -42,7 +42,7 @@ pub fn read_part(path: str, at: u64, n: u64) -> Vec<u8> needs { std.sys.Fs } fai
     } catch { e => fail apheresis.Error.io(e) }
 }
 
-/// Removes the files of a folder, not its subfolders. What is in use stays.
+/// Deletes the files of a folder, but not its subfolders. Files in use stay.
 pub fn empty_folder(path: str) needs { std.sys.Fs } {
     let .Some(entries) = (try std.sys.Fs.list(path)).ok() else { return }
     for e in entries { if e.kind is .File { let _ = try std.sys.Fs.remove(std.path.join(path, e.name)) } }

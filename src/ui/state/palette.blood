@@ -1,7 +1,7 @@
 namespace apheresis.app
 
-// The colours of the window. The user chooses the theme, the contrast and the accent colour; each
-// system adds its own greys.
+// The colors of the window. The user selects the theme, the contrast and the accent color. Each system adds its own
+// gray colors.
 
 @derive(Copy, Eq)
 pub enum Theme { System, Light, Dark }
@@ -10,7 +10,7 @@ pub const THEMES: [Theme; 3] = [.System, .Light, .Dark]
 
 pub fn Theme.code(t: Theme) -> str { match t { .System => "system", .Light => "light", .Dark => "dark" } }
 
-/// `Own` is the one of the program, or on macOS the one the user prefers for every program.
+/// `Own` is the color of the program. On macOS, it is the color that the user selected for all the programs.
 @derive(Copy, Eq)
 pub enum Accent { Own, Blue, Purple, Pink, Red, Orange, Yellow, Green, Grey }
 
@@ -30,13 +30,13 @@ pub fn Accent.code(a: Accent) -> str {
     }
 }
 
-/// How the system looks now.
+/// The look of the system now.
 @derive(Copy, Eq)
 pub struct Desktop {
     pub mac: bool = false
     pub light: bool = false
     pub contrast: bool = false
-    /// Accent colour of the user; 0 when the system does not say.
+    /// The accent color of the user. It is 0 if the system does not give it.
     pub accent: u32 = 0
 }
 
@@ -48,9 +48,9 @@ pub struct Look {
     pub mac: bool = false
     pub light: bool = false
     pub strong: bool = false
-    /// Colour of what is chosen.
+    /// The color of a selected item.
     pub accent: u32 = AMBER
-    /// Colour of the main button, and of the text over it.
+    /// The color of the primary button, and of the text on it.
     pub main: u32 = 0xDC2626
     pub over_main: u32 = WHITE
     pub over_accent: u32 = 0x0A0A0B
@@ -58,7 +58,8 @@ pub struct Look {
     pub panel: u32 = 0x111114
     pub card: u32 = 0x18181C
     pub line: u32 = 0x34343A
-    /// Fill of the row or the button that is chosen. High contrast darkens the lines, not this.
+    /// The fill color of a selected row or button. High contrast changes the lines, but it does not change this
+    /// color.
     pub chosen: u32 = 0x34343A
     pub hover: u32 = 0x232328
     pub text: u32 = 0xF2F2F4
@@ -67,11 +68,11 @@ pub struct Look {
     pub star: u32 = AMBER
     pub red: u32 = 0xFCA5A5
     pub green: u32 = 0x6EE7B7
-    /// A star that is not given.
+    /// The color of a star that the photo does not have.
     pub star_off: u32 = 0x74747E
     pub thumb: u32 = 0x62626C
     pub thumb_hover: u32 = 0x9A9AA4
-    /// What surrounds a photo that does not fill its place.
+    /// The color around a photo that does not fill its space.
     pub stage: u32 = 0x0D0D0F
 }
 
@@ -113,7 +114,7 @@ const LIGHT: Look = Look {
     stage: 0xDEDEE3
 }
 
-/// The colours of a window. `accent` is the one of the user, or 0 for the one of the program.
+/// The colors of a window. `accent` is the color of the user, or 0 for the color of the program.
 pub fn look_of(desktop: Desktop, light: bool, strong: bool, accent: u32) -> Look {
     let k = if light { LIGHT } else if desktop.mac { MAC_DARK } else { Look {} }
     k.mac = desktop.mac
@@ -133,7 +134,7 @@ pub fn look_of(desktop: Desktop, light: bool, strong: bool, accent: u32) -> Look
     k
 }
 
-/// Borders that can be seen, and no grey text that is hard to read.
+/// Borders that the user can see, and no gray text that is difficult to read.
 fn strengthen(mut k: Look) {
     k.strong = true
     if k.light {
@@ -162,10 +163,10 @@ fn strengthen(mut k: Look) {
     }
 }
 
-/// How much is left of what cannot be used now.
+/// The opacity of an item that is not available now.
 fn Look.dimmed(k: Look) -> f32 { if k.strong || k.light { 0.6 } else { 0.5 } }
 
-/// Each accent colour for a dark window and for a light one.
+/// Each accent color for a dark window and for a light window.
 pub fn Accent.color(a: Accent, light: bool) -> u32 {
     let (dark, bright): (u32, u32) = match a {
         .Own => (0, 0)
@@ -188,16 +189,17 @@ fn channel(rgb: u32, shift: u32) -> f64 {
 
 fn luminance(rgb: u32) -> f64 { 0.2126 * channel(rgb, 16) + 0.7152 * channel(rgb, 8) + 0.0722 * channel(rgb, 0) }
 
-/// From 1, the same, to 21, black on white. The guides ask for 4.5 in a text and 3 in a symbol.
+/// The contrast, from 1 (the same color) to 21 (black on white). The guidelines ask for 4.5 in a text and 3 in a
+/// symbol.
 pub fn contrast_of(a: u32, b: u32) -> f64 {
     let (x, y) = (luminance(a), luminance(b))
     if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
 }
 
-/// White as long as it can be read: it is what both systems put on their buttons.
+/// White, if the user can read it. The two systems put white text on their buttons.
 fn readable_over(back: u32) -> u32 { if contrast_of(WHITE, back) >= 2.8 { WHITE } else { 0x0A0A0B } }
 
-/// Works out the colours again after a change of the preferences or of the system.
+/// Calculates the colors again after a change of the preferences or of the system.
 pub fn State.dress(mut s: State) {
     let p = s.prefs
     let light = p.theme == .Light || p.theme == .System && s.desktop.light
@@ -205,7 +207,7 @@ pub fn State.dress(mut s: State) {
     s.look = look_of(s.desktop, light, p.contrast || s.desktop.contrast, accent)
 }
 
-/// The accent when the user does not choose one.
+/// The accent color when the user does not select one.
 fn State.own_accent(s: State) -> u32 {
     if s.desktop.accent != 0 { s.desktop.accent } else { look_of(s.desktop, s.look.light, false, 0).main }
 }

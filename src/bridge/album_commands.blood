@@ -1,6 +1,6 @@
 namespace apheresis.session
 
-// What each command does to the open album.
+// The effect of each command on the open album.
 
 fn action_of(c: Cmd) -> Action {
     match c {
@@ -75,7 +75,7 @@ fn perform(
         .UndoRename => {
             emit(out, Event.Renamed(apheresis.rename.undo(mut a.db, store)?))
         }
-        // The rest belong to the worker, not to the album.
+        // The other commands are for the worker, not for the album.
         _ => {}
     }
 }
@@ -101,7 +101,8 @@ fn correct(mut db: bsqlite.Database, change: Correction) needs { std.sys.Fs, std
     }
 }
 
-/// Writes the metadata of these photos, or of every photo with unsaved changes when there are none.
+/// Writes the metadata of these photos. If there are no photos in the list, it writes all the photos with changes that
+/// are not saved.
 fn save_files(
     mut a: apheresis.album.Album
     ids: Vec<str>

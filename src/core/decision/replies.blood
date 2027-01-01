@@ -1,11 +1,11 @@
 namespace apheresis.decision
 
-// Reads what each service answers.
+// Reads the answer of each service.
 
 fn is_letter(c: u8) -> bool { (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') }
 
-/// The option a text chooses: `D`, `**D**`, `D. 4` or `The answer is D`. Some models write only the number of
-/// stars, which is also the place of the option.
+/// The option that a text selects: `D`, `**D**`, `D. 4` or `The answer is D`. Some models write only the number of
+/// stars, which is also the position of the option.
 fn option_in(text: str, options: u64) -> Option<u64> {
     if (try std.num.parse_u64(text.trim())).ok() is .Some(n) { return if n >= 1 && n <= options { .Some(n - 1) } else { .None } }
     let first: Option<u64> = .None
@@ -24,11 +24,11 @@ fn option_in(text: str, options: u64) -> Option<u64> {
         last = if i - from == 1 && c >= 'A' && c <= 'Z' && (c - 'A').to_u64() < options { .Some((c - 'A').to_u64()) } else { .None }
         if words == 1 { first = last }
     }
-    // An `A` that starts a sentence is a word.
+    // An `A` at the start of a sentence is a word.
     if words <= 2 && first.is_some() { first } else { last }
 }
 
-/// Turns the reply of a service into an answer over the first `options` letters.
+/// Changes the reply of a service into an answer with one of the first `options` letters.
 pub fn parse_reply(service: Service, text: str, options: u64) -> Answer fails { Refusal } {
     let malformed = Refusal { problem: .Unusable }
     let parsed = try std.json.Doc.parse(text)
@@ -48,7 +48,7 @@ pub fn parse_reply(service: Service, text: str, options: u64) -> Answer fails { 
     Answer { best, confidence: .None }
 }
 
-/// The text of Claude comes after what it thinks.
+/// The text of Claude comes after its thoughts.
 fn claude_text(root: std.json.DocNode) -> Option<str> fails { Refusal } {
     if root.get("stop_reason") is .Some(why) && (why.as_str() ?? "") == "refusal" { fail Refusal { problem: .Declined } }
     let .Some(blocks) = root.get("content") else { return .None }
@@ -60,7 +60,7 @@ fn claude_text(root: std.json.DocNode) -> Option<str> fails { Refusal } {
     .None
 }
 
-/// Claude Code tells a failure as if it was the answer.
+/// Claude Code gives a failure in the same place as an answer.
 fn claude_code_text(root: std.json.DocNode) -> Option<str> fails { Refusal } {
     let .Some(result) = root.get("result") else { return .None }
     let text = result.as_str() ?? ""
@@ -70,7 +70,7 @@ fn claude_code_text(root: std.json.DocNode) -> Option<str> fails { Refusal } {
     .Some(text)
 }
 
-/// The names of the models a service offers.
+/// The names of the models that a service offers.
 pub fn parse_models(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let parsed = try std.json.Doc.parse(text)
@@ -91,12 +91,12 @@ fn is_preamble(token: str) -> bool {
     t.is_empty() || t == "<think>" || t == "</think>"
 }
 
-/// The answer of a server that tells the probability of each letter. Tokens for the same letter add up,
-/// everything else is dropped, and the rest is renormalized.
+/// The answer of a server that gives the probability of each letter. The function adds the tokens of the same letter
+/// and removes all other tokens. Then it scales the probabilities to a total of 1.
 fn by_letters(content: std.json.DocNode, options: u64) -> Answer fails { Refusal } {
     let malformed = Refusal { problem: .Unusable }
     if !content.is_array() || content.len() == 0 { fail malformed }
-    // The answer is the first token that is not reasoning markup or whitespace.
+    // The answer is the first token that is not a reasoning mark or white space.
     let chosen: u64 = 0
     for i in 0..content.len() {
         let .Some(node) = content.at(i) else { continue }

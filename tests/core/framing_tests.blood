@@ -23,6 +23,6 @@ test "the frame in pixels has the ratio and never leaves the photo" {
 test "a placed photo covers its frame" {
     let frame = apheresis.compare.Size { w: 200.0, h: 200.0 }
     let (zoom, ax, _) = placed(Framing { cx: 0.0 }, WIDE, 1.0, frame)
-    // Fitted, the photo is as wide as the frame; its left edge must land on the edge of the frame.
+    // At its fitted size, the photo is as wide as the frame. Its left edge must be at the edge of the frame.
     assert close(zoom, 1.5) && close(ax, 0.0)
 }

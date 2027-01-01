@@ -1,13 +1,13 @@
 namespace apheresis.crops
 
-// Framings the user chose and the cut copies made with them. Originals are only read.
+// The framings that the user selected and the cropped copies. The program only reads the originals.
 
 const QUALITY: u32 = 92
 const PREFIX: str = "crop:"
 
 fn key(photo_id: str, ratio: str) -> str { "$PREFIX$photo_id:$ratio" }
 
-/// Every framing of the album.
+/// All the framings of the album.
 pub fn saved(mut db: bsqlite.Database) -> Vec<apheresis.framing.Saved> needs { std.sys.Fs } fails { apheresis.Error } {
     let rows = apheresis.db.query(
         mut db,
@@ -21,7 +21,7 @@ pub fn saved(mut db: bsqlite.Database) -> Vec<apheresis.framing.Saved> needs { s
         let .Some(framing) = (try std.json.decode<apheresis.framing.Framing>(apheresis.db.get_text(rows, i, 1) ?? "")).ok() else {
             continue
         }
-        // `crop:<photo>:<w>:<h>`; the id has no colon.
+        // `crop:<photo>:<w>:<h>`. The id has no colon.
         let parts = name.split(":")
         if parts.len() == 4 {
             out.push(apheresis.framing.Saved { photo_id: parts[1].clone(), ratio: "${parts[2]}:${parts[3]}", framing })
@@ -30,7 +30,7 @@ pub fn saved(mut db: bsqlite.Database) -> Vec<apheresis.framing.Saved> needs { s
     out
 }
 
-/// Remembers a framing, or forgets it when it is the one every photo starts with.
+/// Saves a framing, or deletes it if it is the initial framing of all photos.
 pub fn save(mut db: bsqlite.Database, s: apheresis.framing.Saved) needs { std.sys.Fs } fails { apheresis.Error } {
     let usual = apheresis.framing.Framing {}
     if s.framing == usual {
@@ -52,12 +52,12 @@ pub fn save(mut db: bsqlite.Database, s: apheresis.framing.Saved) needs { std.sy
 
 pub struct Cut { pub ratio: str, pub framing: apheresis.framing.Framing }
 
-/// Everything needed to cut one photo without the catalog.
+/// All the data that is necessary to crop one photo without the catalog.
 pub struct Job {
     pub path: str
     pub format: str
     pub cuts: Vec<Cut>
-    /// Stars, texts and capture date for the copies.
+    /// The stars, the texts and the capture date for the copies.
     pub values: apheresis.xmp.Values
 }
 
@@ -91,7 +91,7 @@ pub fn prepare(
     out
 }
 
-/// A name that is not used in the folder. Nothing is ever overwritten.
+/// A name that is not in use in the folder. The program does not overwrite files.
 fn free_name(folder: str, name: str) -> str needs { std.sys.Fs } fails { apheresis.Error } {
     let path = std.path.join(folder, "$name.jpg")
     let n: u64 = 2
@@ -102,7 +102,7 @@ fn free_name(folder: str, name: str) -> str needs { std.sys.Fs } fails { apheres
     path
 }
 
-/// Writes one JPEG per ratio at full size and returns the files.
+/// Writes one JPEG at full size for each ratio and returns the files.
 pub fn write(job: Job, folder: str) -> Vec<str> needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     let data = apheresis.source.whole(job.path, job.format)?
     let (img, _) = apheresis.preview.decode_full(job.path, job.format, data)?

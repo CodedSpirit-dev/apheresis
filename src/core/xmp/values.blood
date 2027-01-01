@@ -1,12 +1,12 @@
 namespace apheresis.xmp
 
-// The seven XMP properties Apheresis owns.
+// The seven XMP properties that Apheresis controls.
 
 @derive(Copy, Eq)
 enum Shape { Alt, Bag, Seq, Scalar }
 
 pub struct Field {
-    /// Name stored in the catalog and shown in conflict messages.
+    /// The name in the catalog and in the messages about conflicts.
     pub name: str
     qname: str
     prefix: str
@@ -16,7 +16,7 @@ pub struct Field {
 
 const DC: str = "http://purl.org/dc/elements/1.1/"
 
-/// The properties Apheresis owns.
+/// The properties that Apheresis controls.
 pub fn fields() -> Vec<Field> {
     [
         Field { name: "title", qname: "dc:title", prefix: "dc", uri: DC, shape: .Alt }
@@ -41,8 +41,8 @@ pub fn fields() -> Vec<Field> {
     ]
 }
 
-/// Values of the owned properties by field name; a missing key means absent from the packet. The
-/// rating is `0` to `5`, or `-1` for a rejected photo.
+/// The values of the properties by field name. If a key is missing, the packet does not have the field. The rating is
+/// `0` to `5`, or `-1` for a rejected photo.
 pub struct Values {
     pub of: Map<str, Vec<str>>
 }
@@ -54,7 +54,7 @@ pub fn Values.first(v: Values, name: str) -> Option<str> { v.all(name).get_clone
 pub fn Values.set(mut v: Values, name: str, values: Vec<str>) { v.of.insert(name.clone(), values.clone()) }
 pub fn Values.is_empty(v: Values) -> bool { v.of.len() == 0 }
 
-/// Names of the fields present on both sides with different values.
+/// The names of the fields that the two sides have with different values.
 pub fn Values.conflicts(a: Values, b: Values) -> Vec<str> {
     let out: Vec<str> = []
     for f in fields() {

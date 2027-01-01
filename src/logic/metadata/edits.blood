@@ -28,8 +28,8 @@ pub fn get(mut db: bsqlite.Database, photo_id: str) -> Edits needs { std.sys.Fs 
     }
 }
 
-/// Applies a patch to one photo. The revision grows, and queued exports go back to pending, only
-/// when something changed.
+/// Applies a patch to one photo. Only if the patch changes something, the revision increases and the exports in the
+/// queue go back to pending.
 pub fn apply(
     mut db: bsqlite.Database
     photo_id: str
@@ -83,7 +83,7 @@ fn save(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { aph
     )?
 }
 
-/// An edit waits for its sidecar from the first time, as stars do, so the window shows it as not saved.
+/// From the first edit, the photo waits for its sidecar, as it does for stars. Thus the window shows it as not saved.
 fn queue_sidecar(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(
         mut db,
@@ -94,7 +94,7 @@ fn queue_sidecar(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fa
     )?
 }
 
-/// A row being written is settled when its write finishes; a conflict stays a conflict.
+/// The end of a write in progress sets the state of its row. A conflict stays a conflict.
 fn requeue_writes(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(
         mut db,
@@ -108,7 +108,7 @@ fn requeue_writes(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } f
     )?
 }
 
-/// Applies a patch to many photos and returns the ones that failed; one never stops the others.
+/// Applies a patch to many photos and returns the failures. A failure does not stop the other photos.
 pub fn apply_all(mut db: bsqlite.Database, photo_ids: Vec<str>, patch: Patch) -> Vec<Failure> needs { std.sys.Fs } {
     let failed: Vec<Failure> = []
     for id in photo_ids {

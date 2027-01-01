@@ -1,10 +1,10 @@
 namespace apheresis.app
 
-// The list of workspaces, which opens beside the View menu, and the question for the name of a new one.
+// The list of workspaces, which opens adjacent to the View menu, and the question for the name of a new workspace.
 
 const WORKSPACES_W: f32 = 260.0
 
-/// Line of the View menu that opens the list when the pointer goes over it, or with a click.
+/// The line of the View menu that opens the list. The list opens when the pointer goes over the line, or after a click.
 fn workspaces_entry(mut v: ui.View<Msg>, s: State) {
     let st = v.style(ui.Style {
         radius: 4.0,

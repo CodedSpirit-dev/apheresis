@@ -1,4 +1,4 @@
-// The functions of this folder on the other systems, where nothing calls them.
+// The functions of this folder for the other systems, which do not call them.
 #include <stdint.h>
 
 #ifndef __APPLE__

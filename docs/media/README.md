@@ -1,13 +1,12 @@
 # Demo recordings
 
 The GIF files show the real window of Apheresis, on Windows 11 and on macOS, in the order of the
-[main README](../../README.md). The pointer is drawn by the recorder, and the paths of
-folders are blurred.
+[main README](../../README.md). The recorder draws the pointer, and the paths of folders are blurred.
 
 ## Photos in the recordings
 
-They come from Wikimedia Commons and keep the data of their cameras. Only their file names were shortened. All of
-them are in the public domain or under CC0. The authors do not endorse Apheresis.
+The photos come from Wikimedia Commons and contain the data of their cameras. We made only their file names shorter.
+All the photos are in the public domain or under CC0. The authors do not endorse Apheresis.
 
 | Name in the recordings | Source | Author | Camera | Terms |
 | --- | --- | --- | --- | --- |

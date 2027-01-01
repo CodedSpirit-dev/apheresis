@@ -1,8 +1,8 @@
 namespace apheresis.app
 
-// Workspaces: which filters the panel offers. Every change is saved at once.
+// The workspaces: the filters that the panel shows. The program saves each change immediately.
 
-/// Filters that count now: chosen, turned on and in sight.
+/// The filters in use now. They have a value, they are set to on and the panel shows them.
 pub fn State.filters_in_use(s: State) -> apheresis.filters.State { s.shelf.layout.in_use(s.filters) }
 
 fn State.workspace_changed(mut s: State) {
@@ -32,7 +32,7 @@ fn State.revert_workspace(mut s: State) {
     s.workspace_changed()
 }
 
-/// Forgets the workspace in use and goes back to the original one.
+/// Deletes the current workspace and goes back to the original workspace.
 fn State.delete_workspace(mut s: State) {
     s.shelf.forget(s.shelf.name.clone())
     s.revert_workspace()

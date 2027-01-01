@@ -1,31 +1,31 @@
 namespace apheresis.raw
 
-// From the colours of the camera to the ones of the screen. ARW and NEF files do not say how, but
-// they have a small JPEG made by the camera: the colours are learnt from it, so the photo looks as the
+// Changes the colors of the camera into the colors of the screen. ARW and NEF files do not tell how to do this, but
+// they have a small JPEG from the camera. The program learns the colors from that JPEG, so that the photo looks as the
 // camera shows it. DNG files have a matrix.
 
-/// Squares the photo is divided in to compare it with the JPEG.
+/// The number of squares across the photo, to compare it with the JPEG.
 const ACROSS: u64 = 96
 const DOWN: u64 = 64
 const CELLS: u64 = 6144
-/// Positions of the table of tones.
+/// The number of positions in the table of tones.
 pub const TONES: u64 = 16384
-/// Parts of the curve of tones.
+/// The number of parts in the curve of tones.
 const KNOTS: u64 = 24
 
-/// How the light of the camera becomes a picture.
+/// The data that changes the light of the camera into a picture.
 pub struct Look {
-    /// To red, green and blue, by rows. Each row adds up to 1, so grey stays grey.
+    /// To red, green and blue, by rows. The sum of each row is 1, so that gray stays gray.
     pub mix: [f32; 9]
     pub tones: Vec<u8>
 }
 
-/// Mean light of each square, from 0 to 1.
+/// The mean light of each square, from 0 to 1.
 struct Cells { light: Vec<[f32; 3]> }
 
-/// What a usual camera needs. It decides the colours the photo does not have.
+/// The mix for a typical camera. It gives the colors that the photo does not have.
 const USUAL: [f32; 9] = [1.75, -0.65, -0.10, -0.20, 1.50, -0.30, 0.02, -0.50, 1.48]
-/// How much [[USUAL]] weighs next to the photo.
+/// The weight of [[USUAL]] relative to the photo.
 const TRUST: f64 = 0.002
 
 fn sensor_cells(s: Sensor) -> Cells {
@@ -61,11 +61,11 @@ fn image_cells(img: image.Image) -> Cells {
     out
 }
 
-/// From a value of sRGB to light, and back.
+/// From a value of sRGB to light, and the opposite.
 fn to_light(v: f32) -> f32 { if v <= 0.04045 { v / 12.92 } else { std.f32.pow((v + 0.055) / 1.055, 2.4) } }
 fn to_value(v: f32) -> f32 { if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f32.pow(v, 1.0 / 2.4) - 0.055 } }
 
-/// Order of two amounts of light, to a millionth.
+/// Compares two quantities of light, to one millionth.
 fn by_light(a: f32, b: f32) -> std.Ordering { (a * 1000000.0).to_u32().cmp((b * 1000000.0).to_u32()) }
 
 fn brightness(c: [f32; 3]) -> f32 { c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722 }
@@ -76,10 +76,10 @@ fn mixed(m: [f32; 9], c: [f32; 3]) -> [f32; 3] {
     out
 }
 
-/// The mix that makes the colours of the camera most like the ones of its JPEG, by least squares.
-/// Each square is compared at the same brightness, which leaves the tones for later.
+/// The mix that gives the best match between the colors of the camera and the colors of its JPEG, by least squares. The
+/// function compares each square at the same brightness. The tones come after this step.
 fn learn_mix(camera: Cells, shown: Cells) -> [f32; 9] {
-    // Each row is `green + a (red - green) + b (blue - green)`, with two unknowns.
+    // Each row is `green + a (red - green) + b (blue - green)`, with two unknown values.
     let (aa, ab, bb): (f64, f64, f64) = (0.0, 0.0, 0.0)
     let (ta, tb): ([f64; 3], [f64; 3]) = ([0.0; 3], [0.0; 3])
     let used: f64 = 0.0
@@ -117,7 +117,7 @@ fn learn_mix(camera: Cells, shown: Cells) -> [f32; 9] {
     out
 }
 
-/// The tones that make as many dark and bright squares as the JPEG has.
+/// The tones that give the same number of dark and bright squares as the JPEG.
 fn learn_tones(mix: [f32; 9], camera: Cells, shown: Cells) -> Vec<u8> {
     let (from, to): (Vec<f32>, Vec<f32>) = ([], [])
     for i in 0..CELLS {
@@ -137,8 +137,8 @@ fn learn_tones(mix: [f32; 9], camera: Cells, shown: Cells) -> Vec<u8> {
     tone_table(knots)
 }
 
-/// A table of tones from points of light and value. Between two points the value follows the one of
-/// sRGB, which keeps the shadows smooth.
+/// A table of tones from points of light and value. Between two points, the value follows the curve of sRGB, so that
+/// the shadows stay smooth.
 fn tone_table(knots: Vec<(f32, f32)>) -> Vec<u8> {
     let out: Vec<u8> = Vec.with_capacity(TONES)
     let k: u64 = 0
@@ -167,7 +167,7 @@ fn inverse(m: [f32; 9]) -> Option<[f32; 9]> {
     let out: [f32; 9] = [0.0; 9]
     for r in 0..3 {
         for c in 0..3 {
-            // The cofactor of the place on the other side of the diagonal.
+            // The cofactor of the position on the opposite side of the diagonal.
             let (a, b, p, q) = ((c + 1) % 3, (c + 2) % 3, (r + 1) % 3, (r + 2) % 3)
             out[r * 3 + c] = m[a * 3 + p] * m[b * 3 + q] - m[a * 3 + q] * m[b * 3 + p]
         }
@@ -178,7 +178,7 @@ fn inverse(m: [f32; 9]) -> Option<[f32; 9]> {
     .Some(out)
 }
 
-/// The mix of a camera that says how it sees XYZ.
+/// The mix of a camera that gives its relation to XYZ.
 fn mix_of_matrix(m: [f32; 9]) -> [f32; 9] {
     let sees: [f32; 9] = [0.0; 9]
     for r in 0..3 {

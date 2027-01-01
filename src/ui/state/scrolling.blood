@@ -1,15 +1,15 @@
 namespace apheresis.app
 
-// Scroll bars of the grid and of the side panel. The state holds every position, so a bar can be
-// drawn and dragged.
+// The scroll bars of the grid and of the side panel. The state holds all the positions. Thus the window can draw a bar
+// and the user can drag it.
 
 @derive(Copy, Eq)
 pub enum Bar { Down, Across, Side }
 
-/// Space below the last row, so the floating button never covers it.
+/// The space below the last row. Thus the round button over the grid does not hide the last row.
 const TAIL: f64 = 72.0
 
-/// Width of all the columns with their margins.
+/// The width of all the columns with their margins.
 fn State.grid_whole_w(s: State) -> f64 {
     let (n, w) = s.fit()
     n.to_f64() * (w + GAP) - GAP + PAD * 2.0
@@ -28,7 +28,7 @@ fn State.side_view(s: State) -> f64 {
     if h < 1.0 { 1.0 } else { h }
 }
 
-/// Length of a bar on screen.
+/// The length of a bar on screen.
 pub fn State.track(s: State, bar: Bar) -> f64 {
     match bar {
         .Down => s.grid_h()
@@ -37,13 +37,13 @@ pub fn State.track(s: State, bar: Bar) -> f64 {
     }
 }
 
-/// Moves something to a position and ends the movement the wheel had started.
+/// Moves the content to a position and stops the movement of the wheel.
 pub fn State.scroll_bar_to(mut s: State, bar: Bar, at: f64) {
     if s.glide is .Some(g) && g.bar == bar { s.glide = .None }
     s.place(bar, at)
 }
 
-/// Moves something to a position, kept inside its limits.
+/// Moves the content to a position in its limits.
 fn State.place(mut s: State, bar: Bar, at: f64) {
     let to = s.span(bar).kept(at)
     match bar {
@@ -61,7 +61,7 @@ pub fn State.drag_bar(mut s: State, bar: Bar, pointer: f64, start: bool) {
     s.scroll_bar_to(bar, span.dragged(track, pointer, s.held))
 }
 
-/// The main loop measured the side panel. `true` when it changed.
+/// The main loop measured the side panel. Returns `true` if the height changed.
 pub fn State.side_measured(mut s: State, h: f64) -> bool {
     if (h - s.side_h).abs() < 0.5 { return false }
     s.side_h = h
@@ -69,8 +69,8 @@ pub fn State.side_measured(mut s: State, h: f64) -> bool {
     true
 }
 
-/// First photo on screen and how far its row is from the top; none at the top of the grid, which
-/// stays at the top.
+/// The first photo on screen, and the distance of its row from the top. At the top of the grid there is no photo,
+/// because the grid stays at the top.
 fn State.anchor(s: State) -> Option<(u64, f64)> {
     if s.scroll <= 0.0 { return .None }
     let (first, end) = s.shown_rows()
@@ -84,7 +84,7 @@ fn State.anchor(s: State) -> Option<(u64, f64)> {
     .None
 }
 
-/// Puts a photo back where `anchor` found it.
+/// Puts a photo back in the position that `anchor` found.
 fn State.hold(mut s: State, was: Option<(u64, f64)>) {
     let .Some(a) = was else { return }
     for i in 0..s.rows.len() {
@@ -99,7 +99,7 @@ fn State.hold(mut s: State, was: Option<(u64, f64)>) {
     }
 }
 
-/// Works out the grid again if the background changed it, without moving what is on screen.
+/// If the background workers changed the grid, this function calculates it again. The content on screen does not move.
 pub fn State.settle(mut s: State) {
     if !s.stale { return }
     let was = s.anchor()
@@ -107,7 +107,7 @@ pub fn State.settle(mut s: State) {
     s.hold(was)
 }
 
-/// New size of the photos. The first one on screen stays.
+/// The new size of the photos. The first photo on screen stays in its position.
 pub fn State.resize_photos(mut s: State, wanted: f64) {
     let was = s.anchor()
     s.photo_w = apheresis.scroll.card_width(wanted)

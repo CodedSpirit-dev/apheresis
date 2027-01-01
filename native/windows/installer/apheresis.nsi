@@ -1,5 +1,5 @@
-﻿; The installer of Windows. It works for the user who runs it, so it asks for no administrator.
-; make_installer.sh gives PROGRAM, VERSION, NUMBERS, ROOT, ART, NOTICES and OUT.
+﻿; The installer of Windows. It installs the program only for the current user. Thus it does not ask for an administrator.
+; make_installer.sh gives the values of PROGRAM, VERSION, NUMBERS, ROOT, ART, NOTICES and OUT.
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -37,18 +37,18 @@ BrandingText "Apheresis ${VERSION}"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Spanish"
 
-LangString ABOUT ${LANG_ENGLISH} "Apheresis reviews, rates and groups your photos.$\r$\n$\r$\nIt is installed only for you, without an administrator. Your photos are not touched.$\r$\n$\r$\nClick Next to continue."
-LangString ABOUT ${LANG_SPANISH} "Apheresis revisa, puntúa y agrupa tus fotos.$\r$\n$\r$\nSe instala solo para ti, sin administrador. Tus fotos no se tocan.$\r$\n$\r$\nPulsa Siguiente para continuar."
-LangString KEEPS ${LANG_ENGLISH} "Apheresis will be removed. Your photos, albums and settings stay."
-LangString KEEPS ${LANG_SPANISH} "Se quitará Apheresis. Tus fotos, álbumes y ajustes se quedan."
+LangString ABOUT ${LANG_ENGLISH} "With Apheresis, you can review, rate and group your photos.$\r$\n$\r$\nThis program installs Apheresis only for you. An administrator is not necessary. The installer does not change your photos.$\r$\n$\r$\nTo continue, click Next."
+LangString ABOUT ${LANG_SPANISH} "Apheresis ayuda a revisar, calificar y agrupar las fotos.$\r$\n$\r$\nEste programa instala Apheresis solo para el usuario actual. No es necesario un administrador. El instalador no cambia las fotos.$\r$\n$\r$\nPara continuar, pulsar Siguiente."
+LangString KEEPS ${LANG_ENGLISH} "This program uninstalls Apheresis. Your photos, albums and settings stay on the computer."
+LangString KEEPS ${LANG_SPANISH} "Este programa desinstala Apheresis. Las fotos, los álbumes y los ajustes permanecen en el equipo."
 LangString PROGRAM_NAME ${LANG_ENGLISH} "Apheresis"
 LangString PROGRAM_NAME ${LANG_SPANISH} "Apheresis"
 LangString DESKTOP_NAME ${LANG_ENGLISH} "Shortcut on the desktop"
 LangString DESKTOP_NAME ${LANG_SPANISH} "Acceso directo en el escritorio"
-LangString TOO_OLD ${LANG_ENGLISH} "Apheresis needs Windows 10 or later, of 64 bits."
-LangString TOO_OLD ${LANG_SPANISH} "Apheresis necesita Windows 10 o posterior, de 64 bits."
-LangString IS_OPEN ${LANG_ENGLISH} "Close Apheresis to continue."
-LangString IS_OPEN ${LANG_SPANISH} "Cierra Apheresis para continuar."
+LangString TOO_OLD ${LANG_ENGLISH} "Apheresis operates only on 64-bit Windows 10 or later."
+LangString TOO_OLD ${LANG_SPANISH} "Apheresis funciona solo en Windows 10 o posterior, de 64 bits."
+LangString IS_OPEN ${LANG_ENGLISH} "To continue, close Apheresis."
+LangString IS_OPEN ${LANG_SPANISH} "Para continuar, cerrar Apheresis."
 
 VIProductVersion "${NUMBERS}.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "Apheresis"
@@ -57,7 +57,7 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "CodedSpirit-dev"
 
-; Waits until the program is closed: Windows does not let anybody write on an open one.
+; Waits until the user closes the program. Windows does not let the installer write to the file of an open program.
 !macro WAIT_CLOSED
     ${Do}
         ${IfNot} ${FileExists} "$INSTDIR\apheresis.exe"
@@ -111,7 +111,7 @@ Section "$(DESKTOP_NAME)"
     CreateShortcut "$DESKTOP\Apheresis.lnk" "$INSTDIR\apheresis.exe" "" "$INSTDIR\apheresis.ico"
 SectionEnd
 
-; Only what the installer made: the folder can have files of the user.
+; Deletes only the files that the installer made, because the folder can contain files of the user.
 Section "Uninstall"
     !insertmacro WAIT_CLOSED
     Delete "$INSTDIR\apheresis.exe"

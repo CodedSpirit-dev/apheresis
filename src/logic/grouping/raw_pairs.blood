@@ -1,8 +1,8 @@
 namespace apheresis.grouping
 
-// RAW+JPEG pairs.
+// Finds the RAW+JPEG pairs.
 
-/// Capture-time difference accepted between a RAW and its JPEG companion.
+/// The maximum difference between the capture times of a RAW and its JPEG.
 const PAIR_MAX_DT_MS: i64 = 2000
 
 struct PairCandidate {
@@ -14,7 +14,7 @@ struct PairCandidate {
 
 fn known_size(c: PairCandidate) -> bool { c.width > 0 && c.height > 0 }
 
-/// Aspect ratios within 2 %, whatever the orientation.
+/// True if the aspect ratios are the same to 2 %, for all orientations.
 fn aspect_matches(a: PairCandidate, b: PairCandidate) -> bool {
     let ra = std.num.max(a.width, a.height).to_f64() / std.num.min(a.width, a.height).to_f64()
     let rb = std.num.max(b.width, b.height).to_f64() / std.num.min(b.width, b.height).to_f64()
@@ -22,7 +22,7 @@ fn aspect_matches(a: PairCandidate, b: PairCandidate) -> bool {
     diff / ra <= 0.02
 }
 
-/// Folder and name without extension, case ignored.
+/// The folder and the name without the extension. Uppercase and lowercase are equal.
 fn stem_key(root: i64, rel: str) -> str {
     let end = rel.len()
     let i = rel.len()
@@ -33,8 +33,8 @@ fn stem_key(root: i64, rel: str) -> str {
     "$root:${apheresis.upper(rel[0..end])}"
 }
 
-/// Pairs each RAW with a JPG of the same folder and name, captured within 2 s and with the same
-/// aspect ratio when those are known. The stars stay independent unless `stars_synced` was set.
+/// Joins each RAW with a JPG that has the same folder and name. If the data is known, the capture times must be within
+/// 2 s and the aspect ratios must be the same. The stars stay independent if `stars_synced` is not set.
 fn pair_raw_jpeg(mut db: bsqlite.Database) -> u64 needs { std.sys.Fs } fails { apheresis.Error } {
     let (raws, jpegs) = pair_candidates(mut db)?
     let synced = text_map(apheresis.db.query(
@@ -56,7 +56,7 @@ fn pair_raw_jpeg(mut db: bsqlite.Database) -> u64 needs { std.sys.Fs } fails { a
     found
 }
 
-/// The RAW photos with the key of their shot, and the JPEG ones by that key.
+/// The RAW photos with the key of their shot, and the JPEG photos by that key.
 fn pair_candidates(
     mut db: bsqlite.Database
 ) -> (Vec<(str, PairCandidate)>, Map<str, Vec<PairCandidate>>) needs { std.sys.Fs } fails { apheresis.Error } {
@@ -91,14 +91,15 @@ fn pair_candidates(
     (raws, jpegs)
 }
 
-/// Milliseconds between two captures, when both are known.
+/// The milliseconds between two captures, if the two times are known.
 fn time_apart(a: PairCandidate, b: PairCandidate) -> Option<i64> {
     let .Some(x) = a.epoch_ms else { return .None }
     let .Some(y) = b.epoch_ms else { return .None }
     .Some(if x > y { x - y } else { y - x })
 }
 
-/// The free JPEG captured closest to the RAW. An unknown time counts as the largest one accepted.
+/// The free JPEG with the capture time nearest to that of the RAW. An unknown time has the same value as the maximum
+/// difference.
 fn closest(raw: PairCandidate, options: Vec<PairCandidate>, taken: Set<str>) -> Option<PairCandidate> {
     let best: Option<PairCandidate> = .None
     let best_time: i64 = PAIR_MAX_DT_MS + 1

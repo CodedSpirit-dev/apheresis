@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Keyboard help.
+// The help for the keyboard.
 
 fn shortcuts(mut v: ui.View<Msg>, s: State) {
     let ctrl = ui.Mods { cmd: true }

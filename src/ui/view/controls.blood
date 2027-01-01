@@ -1,26 +1,26 @@
 namespace apheresis.app
 
-// Buttons, sliders, switches and choices. All of them take their colours from the look, and macOS has
-// the sizes and the shapes Apple describes.
+// The buttons, the sliders, the switches and the selectors. All of them use the colors of the look. On macOS they have
+// the sizes and the shapes that Apple specifies.
 
 const BUTTON_H: f32 = 24.0
 
-/// The thumb of a slider of macOS is wider than it is high; on the other systems it is round.
+/// On macOS, the thumb of a slider is wider than it is high. On the other systems it is round.
 fn knob_w(s: State) -> f32 { if s.look.mac { 20.0 } else { 16.0 } }
 fn knob_h(s: State) -> f32 { if s.look.mac { 14.0 } else { 16.0 } }
 
-/// White over what is behind, or black in a light window: how macOS fills its controls. The package mixes
-/// light and not numbers, so a small part is already a clear grey, and black needs more.
+/// White over the background, or black in a light window. This is how macOS fills its controls. The package mixes light
+/// and not numbers. Thus a small part of white is sufficient for a clear gray, and black must have a larger part.
 fn veil(s: State, alpha: f32) -> ui.Color {
     let part = alpha * (if s.look.strong { 1.5 } else { 1.0 })
     if s.look.light { ui.Color.srgb(0u8, 0u8, 0u8, part * 3.4) } else { ui.Color.srgb(255u8, 255u8, 255u8, part) }
 }
 
-/// Fill, border and text of a button.
+/// The fill, the border and the text of a button.
 fn button_colors(s: State, kind: ui.kit.ButtonKind, enabled: bool) -> (ui.Color, ui.Color, u32) {
     let clear = ui.Color.clear()
     let k = s.look
-    // Faded white over a faded colour cannot be read.
+    // The user cannot read dim white on a dim color.
     if kind == .Primary && !enabled { return (ink(k.hover), ink(k.line), k.muted) }
     match kind {
         .Primary => (ink(k.main), clear, k.over_main)
@@ -39,7 +39,7 @@ fn press_sized(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit
     let over = if kind == .Primary { ink(s.look.over_main).with_alpha(0.18) } else { veil(s, 0.03) }
     let st = v.style(ui.Style {
         radius: if mac && big { h / 2.0 } else { 6.0 }
-        // Buttons of macOS have no border unless the user asks for more contrast.
+        // The buttons of macOS have no border unless the user asks for more contrast.
         border_w: if mac && !s.look.strong { 0.0 } else { 1.0 }
         border: .Some(border)
         bg: .Some(fill)
@@ -55,7 +55,7 @@ fn press_sized(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit
         v.row("press", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, style: inner }) { mut v =>
             if enabled { clickable(mut v, move msg) } else { v.describe(ui.DISABLED, "") }
             v.describe_label(label)
-            // The guide of Apple writes the buttons in English with capitals, as the menus.
+            // The guidelines of Apple write the text of buttons in English with capital letters, the same as the menus.
             let name = if mac && s.lang == .En { title_case(label) } else { label.clone() }
             say(mut v, "label", name, size, color, if mac && kind != .Primary { ui.FACE_REGULAR } else { ui.FACE_MEDIUM })
         }
@@ -66,7 +66,7 @@ fn press(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit.Butto
     press_sized(mut v, s, key, label, kind, false, enabled, move msg)
 }
 
-/// The button of a screen, bigger than the ones inside a dialog.
+/// The button of a screen. It is larger than the buttons in a dialog.
 fn press_big(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit.ButtonKind, enabled: bool, move msg: Msg) {
     press_sized(mut v, s, key, label, kind, true, enabled, move msg)
 }
@@ -85,7 +85,7 @@ fn slider(mut v: ui.View<Msg>, s: State, key: str, label: str, value: f32, spec:
         v.row("thumb", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
             let knob = v.style(ui.Style {
                 radius: h / 2.0
-                // A white thumb over a white window needs its edge.
+                // A white thumb on a white window must have a visible edge.
                 border_w: if s.look.light { 1.0 } else { 0.0 }
                 border: .Some(ink(s.look.thumb))
                 bg: .Some(ink(WHITE))
@@ -96,8 +96,8 @@ fn slider(mut v: ui.View<Msg>, s: State, key: str, label: str, value: f32, spec:
             v.rect("before", ui.Box { w: .Fixed { pt: at }, h: .Fixed { pt: 1.0 } })
             v.rect("knob", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: knob })
         }
-        // The slider of the package, which cannot be seen, gives this one its drag, its keys and its
-        // description for a screen reader.
+        // The slider of the package is not visible. It gives the drag, the keys and the description for a screen reader
+        // to this slider.
         let hidden = v.style(ui.Style { opacity: 0.004 })
         v.col("works", ui.Box { w: .Fill, h: .Fill, style: hidden }) { mut v =>
             ui.kit.slider(mut v, "slider", label, value, spec, .Dark, send)
@@ -133,7 +133,7 @@ fn progress_bar(mut v: ui.View<Msg>, s: State, part: f32, width: f32) {
     }
 }
 
-/// One of a few values in sight; the chosen one stands out.
+/// One of a few visible values. The selected value has a different color.
 fn choice(mut v: ui.View<Msg>, s: State, key: str, label: str, on: bool, move msg: Msg) {
     choice_in(mut v, s, key, label, on, .Hug, move msg)
 }
@@ -169,7 +169,8 @@ fn choice_in(mut v: ui.View<Msg>, s: State, key: str, label: str, on: bool, w: u
     }
 }
 
-/// A square that shows a tick while `on`. Over a photo it is dark with a white edge, to be seen on any of them.
+/// A square that shows a tick while `on` is true. On a photo it is dark with a white edge. Thus the user can see it on
+/// all the photos.
 fn tick_box(mut v: ui.View<Msg>, s: State, on: bool, side: f32, over_photo: bool) {
     let (edge, back) = if on {
         (ink(s.look.accent), ink(s.look.accent))
@@ -190,8 +191,8 @@ fn tick_box(mut v: ui.View<Msg>, s: State, on: bool, side: f32, over_photo: bool
     }
 }
 
-/// The accent colours as dots; a ring marks the chosen one. The first one is the colour of the system or
-/// of the program.
+/// The accent colors as dots, with a ring around the selected color. The first dot is the color of the system or of the
+/// program.
 fn accent_dots(mut v: ui.View<Msg>, s: State) {
     v.row("accents", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 4.0 }) { mut v =>
         for a in ACCENTS {
@@ -214,5 +215,5 @@ fn accent_dots(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// The button that leaves a dialog: in macOS all of them have a shape.
+/// The button that closes a dialog. On macOS, all the buttons have a visible shape.
 fn quiet_kind(s: State) -> ui.kit.ButtonKind { if s.look.mac { .Secondary } else { .Ghost } }

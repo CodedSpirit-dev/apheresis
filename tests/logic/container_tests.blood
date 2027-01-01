@@ -18,9 +18,9 @@ test "an album lives beside its photos, is never scanned and moves with them" {
         let root = a.root.clone()
         apheresis.album.Album.close(move a)
         assert root == "$folder/Boda- día 1.apheresis" && albums_in(folder) == [root.clone()]
-        // A second import gets its own folder.
+        // A second import gets a different folder.
         assert free_path(folder, "Boda: día 1") == "$folder/Boda- día 1 2.apheresis"
-        // Pictures inside the album are not photos of the folder.
+        // Images in the album are not photos of the folder.
         std.sys.write_text("$root/cache/copy.JPG", "x")?
         assert apheresis.importer.scan(folder, true)?.len() == 2
 

@@ -1,21 +1,22 @@
 namespace apheresis.app
 
-// What every message does, as a table: one line per message, and the work in a method with a name.
-// The catalog confirms ratings and discards before they show, so those messages only ask for the
-// change; the answer arrives through `State.receive`.
+// The effect of each message, as a table. There is one line for each message, and a method with a name does the work.
+// The catalog confirms the stars and the discarded photos before they show. Thus those messages only ask for the
+// change, and the answer comes through `State.receive`.
 
-/// Pause after the last move of a slider before doing the work it asks for.
+/// The delay after the last movement of a slider, before the program does the work.
 const SETTLE_MS: i64 = 350
 const PAN_STEP: f64 = 40.0
-/// Points an arrow key moves the crop frame.
+/// The distance in points that an arrow key moves the crop frame.
 const NUDGE: f64 = 6.0
 
-/// Messages that leave the open menu as it is: most arrive on their own. The rest close it.
+/// The messages that do not close the open menu. Most of them do not come from the user. All the other messages close
+/// the menu.
 fn is_automatic(msg: Msg) -> bool {
     msg is .Resized(_) | .ShowWorkspaces | .Analyze(_) | .CheckModel(_) | .LoadCut(_) | .KeepFraming(_) | .PlanRename(_) | .KeepPhotoSize(_)
 }
 
-/// A delayed message counts only when nothing newer replaced it: its ticket is still the last one.
+/// A message with a delay is valid only if there is no newer message. Its ticket must be the last ticket.
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let menu = s.menu
     if !is_automatic(msg) {
@@ -72,7 +73,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SetEngine(processor) => s.set_engine(processor)
         .SetEffort(level) => s.set_effort(level)
 
-        // Which photos are shown
+        // The visible photos
         .SetView(view) => s.set_view(view)
         .SetQuick(quick) => s.set_quick(quick)
         .SetFolder(folder) => s.set_folder(folder)
@@ -83,7 +84,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SetSimilarity(percent) => s.set_similarity(percent, mut cmds)
         .Analyze(ticket) => { if ticket == s.ticket && s.album.is_some() && !s.loading { s.start_analysis() } }
 
-        // Moving around the grid
+        // Movement in the grid
         .Scroll { dx, dy, notch } => s.scroll_by(dx, dy, notch)
         .ScrollSide { dy, notch } => s.wheel(.Side, dy, notch)
         .DragBar { bar, at, start } => s.drag_bar(bar, at, start)
@@ -92,7 +93,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SetPhotoSize(width) => s.set_photo_size(width, mut cmds)
         .KeepPhotoSize(ticket) => { if ticket == s.size_ticket { s.save(PHOTO_SIZE, "${s.photo_w.to_i64()}") } }
 
-        // Marking and rating
+        // Marks and stars
         .Activate(id) => s.active = .Some(id)
         .Mark(id) => { if !s.marked.remove(id) { let _ = s.marked.insert(id) } }
         .MarkAll => s.mark_all()
@@ -123,7 +124,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .PaneWheel { pane, x, y, factor } => s.zoom_about(pane, s.shown_view(pane).zoom * factor, x, y)
         .PanActive { dx, dy } => { if s.comparing { s.pan(s.compare.active, dx * PAN_STEP, dy * PAN_STEP) } }
 
-        // Cutting
+        // Crops
         .OpenCutter => s.open_cutter(mut cmds)
         .CloseCutter => s.close_cutter()
         .LoadCut(ticket) => { if ticket == s.ticket { s.look_again() } }
@@ -141,7 +142,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ExportCuts => s.export_cuts()
         .CancelCuts => s.outbox.push(.CancelCrops)
 
-        // Renaming
+        // Names
         .OpenRenamer => s.open_renamer()
         .CloseRenamer => s.renamer.open = false
         .SetPattern(pattern) => s.set_pattern(pattern, mut cmds)
@@ -158,7 +159,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ApplyEdits => s.apply_edits(.None)
         .Save { force } => s.apply_edits(.Some(force))
         .SavePending => s.save_pending(s.editor.destination)
-        // Every change waits for its sidecar, which other programs read.
+        // Each change goes to its sidecar, which other programs read.
         .SaveChanges => s.save_pending(.Sidecar)
 
         // Star suggestions
@@ -172,7 +173,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Accept(id) => s.accept(id)
         .AcceptAll => { for id in s.suggest.ids.clone() { s.accept(id) } }
 
-        // The service that suggests them
+        // The service that suggests stars
         .OpenLink => s.open_link()
         .CloseLink => s.close_link()
         .SetService(service) => s.set_service(service)
@@ -186,7 +187,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if s.comparing { s.look_closer() }
 }
 
-/// Sends a command to the open album; without one there is nobody to answer.
+/// Sends a command to the open album. If there is no open album, no worker can answer.
 fn State.ask(mut s: State, move c: apheresis.session.Cmd) {
     if s.album.is_some() { s.outbox.push(.Session(move c)) }
 }

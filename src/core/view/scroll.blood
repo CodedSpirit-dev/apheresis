@@ -1,15 +1,15 @@
 namespace apheresis.scroll
 
-// Scroll bars and the size of the photos in the grid, in points.
+// The scroll bars and the size of the photos in the grid, in points.
 
 pub const BAR: f64 = 14.0
 const MIN_THUMB: f64 = 36.0
 
-/// Something bigger than its window, and how far it is scrolled.
+/// An object that is larger than its window, and its scroll position.
 @derive(Copy)
 pub struct Span {
     pub at: f64 = 0.0
-    /// What is on screen.
+    /// The length on the screen.
     pub view: f64 = 1.0
     pub whole: f64 = 0.0
 }
@@ -21,7 +21,7 @@ pub fn Span.kept(s: Span, at: f64) -> f64 {
     if at < 0.0 { 0.0 } else if at > max { max } else { at }
 }
 
-/// Start and length of the thumb on a track of that length.
+/// The start and the length of the thumb on a track of that length.
 pub fn Span.thumb(s: Span, track: f64) -> (f64, f64) {
     let max = s.max()
     if max <= 0.0 { return (0.0, track) }
@@ -30,13 +30,13 @@ pub fn Span.thumb(s: Span, track: f64) -> (f64, f64) {
     ((track - len) * s.kept(s.at) / max, len)
 }
 
-/// Where the pointer holds the thumb. Outside it, the thumb comes to the pointer.
+/// The point where the pointer holds the thumb. If the pointer is outside the thumb, the thumb moves to the pointer.
 pub fn Span.grab(s: Span, track: f64, pointer: f64) -> f64 {
     let (from, len) = s.thumb(track)
     if pointer >= from && pointer <= from + len { pointer - from } else { len / 2.0 }
 }
 
-/// Scroll that puts the thumb under the pointer.
+/// The scroll position that puts the thumb below the pointer.
 pub fn Span.dragged(s: Span, track: f64, pointer: f64, held: f64) -> f64 {
     let (_, len) = s.thumb(track)
     if track - len <= 0.0 { return 0.0 }
@@ -44,7 +44,7 @@ pub fn Span.dragged(s: Span, track: f64, pointer: f64, held: f64) -> f64 {
 }
 
 pub const MIN_CARD: f64 = 140.0
-/// Bigger than this and the thumbnails look soft.
+/// If a card is larger than this, the thumbnails are not sharp.
 pub const MAX_CARD: f64 = 900.0
 pub const DEFAULT_CARD: f64 = 320.0
 
@@ -52,8 +52,8 @@ pub fn card_width(wanted: f64) -> f64 {
     if wanted < MIN_CARD { MIN_CARD } else if wanted > MAX_CARD { MAX_CARD } else { wanted }
 }
 
-/// Columns and width of the photos for a wanted width. They stretch to fill the row; when not even
-/// two fit, they keep their width and the row is wider than the window.
+/// The number of columns and the width of the photos, from a preferred width. The photos become wider to fill the row.
+/// If there is no space for two photos, they keep their width and the row is wider than the window.
 pub fn columns(room: f64, gap: f64, wanted: f64) -> (u64, f64) {
     let fit = ((room + gap) / (wanted + gap)).floor()
     if fit < 2.0 { return (2, wanted.floor()) }

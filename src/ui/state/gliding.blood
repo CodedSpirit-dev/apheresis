@@ -1,15 +1,15 @@
 namespace apheresis.app
 
-// Smooth scrolling. Each notch of a wheel sets a place to go, and the main loop moves the photos or
-// the side panel there over a few frames. A trackpad already sends small steps and needs no help.
+// The smooth scroll. Each notch of a wheel sets a target position. The main loop moves the photos or the side panel to
+// that position in some frames. A trackpad sends small steps, and this code does not change them.
 
-/// A longer wait between frames counts as this one, so the movement is never skipped.
+/// The maximum time between frames. If the time is longer, the program uses this value. Thus the movement always shows.
 const LONGEST_FRAME: f64 = 0.05
 
 @derive(Copy)
 pub struct Glide { pub bar: Bar, pub ease: motion.WheelEase }
 
-/// The wheel moved by `by` points over what that bar scrolls.
+/// The wheel moved the content of that scroll bar by `by` points.
 pub fn State.wheel(mut s: State, bar: Bar, by: f64, notch: bool) {
     if by == 0.0 { return }
     let span = s.span(bar)
@@ -26,11 +26,11 @@ pub fn State.wheel(mut s: State, bar: Bar, by: f64, notch: bool) {
     s.glide = if moving { .Some(Glide { bar, ease }) } else { .None }
 }
 
-/// Moves on after `seconds`. `true` when something moved.
+/// Continues the movement after `seconds`. Returns `true` if the position changed.
 pub fn State.glide_on(mut s: State, seconds: f64) -> bool {
     let .Some(g) = s.glide else { return false }
     let ease = g.ease
-    // New photos may have moved what is on screen; the rest of the way is the same.
+    // It is possible that new photos moved the content on screen. The remaining distance is the same.
     ease.follow(s.span(g.bar).at)
     ease.advance(std.num.min(seconds, LONGEST_FRAME), false)
     s.place(g.bar, ease.value())

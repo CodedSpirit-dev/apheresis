@@ -1,4 +1,4 @@
-// Keeps the keys of the AI services in the Credential Manager of Windows.
+// Saves the keys of the AI services in the Credential Manager of Windows.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -8,7 +8,7 @@
 
 enum { NAME_ROOM = 128 };
 
-// `Apheresis/name`, in UTF-16. 0 when it does not fit.
+// Writes `Apheresis/name` in UTF-16. Returns 0 if it does not fit.
 static int target_of(const uint8_t *name, uint64_t len, wchar_t out[NAME_ROOM]) {
     static const wchar_t before[] = L"Apheresis/";
     int start = (int)(sizeof(before) / sizeof(before[0])) - 1;
@@ -18,7 +18,7 @@ static int target_of(const uint8_t *name, uint64_t len, wchar_t out[NAME_ROOM]) 
     return n;
 }
 
-// Saves a key, or deletes it when it is empty. 1 when it is done.
+// Saves a key, or deletes it if the new key is empty. Returns 1 when it is complete.
 int32_t apheresis_key_save(const uint8_t *name, uint64_t name_len, const uint8_t *key, uint64_t len) {
     wchar_t target[NAME_ROOM];
     if (!target_of(name, name_len, target) || len > CRED_MAX_CREDENTIAL_BLOB_SIZE) return 0;
@@ -30,7 +30,7 @@ int32_t apheresis_key_save(const uint8_t *name, uint64_t name_len, const uint8_t
     return CredWriteW(&c, 0) != 0;
 }
 
-// Length of a saved key, which goes to `out`; 0 when there is none.
+// Writes a saved key to `out` and returns its length. Returns 0 if there is no key.
 int32_t apheresis_key_read(const uint8_t *name, uint64_t name_len, uint8_t *out, uint64_t cap) {
     wchar_t target[NAME_ROOM];
     PCREDENTIALW c = NULL;

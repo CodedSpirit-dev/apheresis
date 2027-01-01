@@ -1,7 +1,8 @@
 namespace apheresis.models
 
-// Download of local model files with visible size, progress, cancellation and resume. Bytes go to
-// `<dest>.part`, renamed to `dest` only when complete and, when a hash is given, verified.
+// Downloads local model files. It shows the size and the progress, and it can cancel and continue a download. The bytes
+// go to `<dest>.part`. The file gets the name `dest` only when it is complete and, if there is a hash, the hash is
+// correct.
 
 const READ_BYTES: u64 = 262_144
 const HASH_BYTES: u64 = 1_048_576
@@ -13,7 +14,7 @@ fn content_length(r: http.OpenedResponse) -> Option<u64> {
 
 pub fn part_path(dest: str) -> str { "$dest.part" }
 
-/// Size announced by the server without downloading the file, if any.
+/// The size that the server tells before a download, if it tells one.
 pub fn remote_size(url: str) -> Option<u64> needs { http.Client } fails { apheresis.Error } {
     let req = http.ClientRequest.head(url).with_timeout(http.ClientTimeout { total_ms: 15_000 })
     let r = try {
@@ -27,7 +28,7 @@ pub fn remote_size(url: str) -> Option<u64> needs { http.Client } fails { aphere
 }
 
 fn open_from(url: str, have: u64) -> http.OpenedResponse needs { http.Client } fails { apheresis.Error } {
-    // No limit for the whole download, only for the silences.
+    // There is no limit for the full download, only for the time without data.
     let timeout = http.ClientTimeout { connect_ms: 15_000, headers_ms: 60_000, total_ms: 0, idle_ms: 60_000 }
     let req = http.ClientRequest.get(url).with_timeout(timeout)
     if have > 0 {
@@ -48,7 +49,7 @@ fn part_size(part: str) -> u64 needs { std.sys.Fs } {
     if (try std.sys.Fs.stat(part)).ok() is .Some(s) { s.len } else { 0 }
 }
 
-/// BLAKE3 of a file, read in pieces so its size does not matter.
+/// The BLAKE3 of a file. The function reads the file in parts, so that a large file does not fill the memory.
 fn file_hash(path: str) -> str needs { std.sys.Fs } fails { apheresis.Error } {
     try {
         let fd = std.sys.Fs.open(path, .Read)?
@@ -66,14 +67,14 @@ fn file_hash(path: str) -> str needs { std.sys.Fs } fails { apheresis.Error } {
     } catch { e => fail apheresis.Error.io(e) }
 }
 
-/// Downloads `url` to `dest`, resuming an earlier `.part`. `step` hears the progress after every
-/// piece and returns `false` to cancel.
+/// Downloads `url` to `dest` and continues an earlier `.part`. `step` gets the progress after each part and returns
+/// `false` to cancel.
 pub fn download(url: str, dest: str, expected_blake3: Option<str>, step: |Progress| -> bool) -> Outcome
     needs { http.Client, std.sys.Fs } fails { apheresis.Error } {
     let part = part_path(dest)
     let have = part_size(part)
     let r = open_from(url, have)?
-    // The server refuses the range when nothing is left to send or the file changed: start over.
+    // The server rejects the range if there is no more data to send or if the file changed. Then start again.
     if r.status == 416 && have > 0 {
         r.close_quiet()
         have = 0
@@ -88,7 +89,7 @@ pub fn download(url: str, dest: str, expected_blake3: Option<str>, step: |Progre
         fail apheresis.Error.invalid("model", "the server sent a different part of the file")
     }
     if status != 200 && !resumed { fail apheresis.Error.invalid("model", "the server answered HTTP $status") }
-    // Without a resume the server is sending the whole file again.
+    // If the download does not continue an earlier one, the server sends the full file again.
     let done = if resumed { have } else { 0 }
     let total: Option<u64> = if announced is .Some(n) { .Some(n + done) } else { .None }
     {
@@ -126,7 +127,7 @@ pub fn download(url: str, dest: str, expected_blake3: Option<str>, step: |Progre
     .Completed
 }
 
-/// Short text of an HTTP failure.
+/// A short text for an HTTP failure.
 fn failure(e: http.ClientError) -> str {
     if http.ClientError.status(e) is .Some(code) { return "HTTP $code" }
     match e {

@@ -1,6 +1,6 @@
 namespace apheresis
 
-// System failures as domain errors.
+// Changes the failures of the system into errors of the domain.
 
 pub fn Error.io(e: std.sys.IoError) -> Error {
     Error.Io { path: e.path.clone(), detail: std.sys.IoKind.message(e.kind) }

@@ -1,6 +1,6 @@
 namespace apheresis.system
 
-// The machine and its user: environment, folders, preferences, new ids and the folder chooser.
+// The computer and its user: the environment, the folders, the preferences, new ids and the dialog to select a folder.
 
 extern service Native {
     fn choose_folder(mut out: [u8]) -> i32 = "apheresis_choose_folder"
@@ -21,22 +21,22 @@ extern service Native {
     fn mac_chosen() -> i32 = "apheresis_mac_chosen"
 }
 
-/// What a monitor measures when the system does not say.
+/// The size of a monitor when the system does not tell it.
 const USUAL_SCREEN: u64 = 3840
 
-/// Long side of the biggest monitor, in pixels.
+/// The long side of the largest monitor, in pixels.
 pub fn screen_edge() -> u64 needs { Native } {
     let n = Native.screen_edge()
     if n > 0 { n.to_u64() } else { USUAL_SCREEN }
 }
 
-/// Draws the window with the processor. It only works before the window opens, and on Windows.
+/// Draws the window with the processor. It has an effect only before the window opens, and only on Windows.
 pub fn draw_on_processor() needs { Native } { Native.draw_on_processor() }
 
-/// Asks for a window with a title bar where the desktop gives none. It only works before the window opens.
+/// Asks for a window with a title bar if the desktop does not give one. It has an effect only before the window opens.
 pub fn ask_window_frame() needs { Native } { Native.ask_window_frame() }
 
-/// Language of the system: `es` or `en`.
+/// The language of the system: `es` or `en`.
 pub fn language() -> str needs { Native, std.sys.Env } {
     match Native.system_language() {
         1 => return "es"
@@ -47,16 +47,16 @@ pub fn language() -> str needs { Native, std.sys.Env } {
     if code.starts_with("es") { "es" } else { "en" }
 }
 
-/// `.None` when the variable is missing or blank.
+/// `.None` if the variable is missing or blank.
 pub fn env(name: str) -> Option<str> needs { std.sys.Env } {
     let .Some(v) = std.sys.Env.var(name) else { return .None }
     if v.trim().is_empty() { .None } else { .Some(v.trim()) }
 }
 
-/// Name of the folder of the application data.
+/// The name of the folder of the application data.
 pub const DATA_ID: str = "apheresis"
 
-/// Folder of the application data with that name, with `/` as separator, where each system keeps it.
+/// The folder of the application data with that name, at the usual location of each system. The separator is `/`.
 pub fn data_folder(id: str) -> str needs { std.sys.Env } {
     if env("APPDATA") is .Some(roaming) { return "${roaming.replace("\\", "/")}/$id" }
     let home = env("HOME") ?? ""
@@ -69,17 +69,17 @@ pub fn new_id(field: str) -> str needs { std.sys.Random } fails { apheresis.Erro
     id.text()
 }
 
-/// A preference of the user saved before; empty when there is none.
+/// A saved preference of the user. Empty if there is none.
 pub fn preference(data: str, name: str) -> str needs { std.sys.Fs } {
     ((try std.sys.Fs.read_text(std.path.join(data, name))).ok() ?? "").trim()
 }
 
-/// A preference that cannot be written only lasts for this run.
+/// If the program cannot write a preference, it applies only until the program closes.
 pub fn save_preference(data: str, name: str, value: str) needs { std.sys.Fs } {
     if (try make_dir(data)).is_ok() { let _ = try write(std.path.join(data, name), value) }
 }
 
-/// The folder the user picks with the dialog of Windows or macOS, or `.None` when they cancel.
+/// The folder that the user selects with the dialog of Windows or macOS, or `.None` if the user cancels.
 pub fn choose_folder_native() -> Option<str> needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.choose_folder(mut buf[..])
@@ -87,7 +87,7 @@ pub fn choose_folder_native() -> Option<str> needs { Native } {
     (try str.from_utf8(buf[0..n.to_u64()].to_vec())).ok()
 }
 
-/// The same through a program: zenity or kdialog, on Linux.
+/// The same operation through a program on Linux: zenity or kdialog.
 pub fn choose_folder() -> Option<str> needs { std.sys.Process } fails { apheresis.Error } {
     let zenity = std.sys.command("zenity")
     zenity.args = ["--file-selection", "--directory"]
@@ -101,7 +101,7 @@ pub fn choose_folder() -> Option<str> needs { std.sys.Process } fails { apheresi
     fail apheresis.Error.invalid("folder", "install zenity or kdialog to choose folders")
 }
 
-/// Tells a problem when there is no window, on Linux.
+/// Shows a problem when there is no window, on Linux.
 pub fn show_problem(text: str) needs { std.sys.Process } {
     let zenity = std.sys.command("zenity")
     zenity.args = ["--error", "--title", "Apheresis", "--text", text.clone()]

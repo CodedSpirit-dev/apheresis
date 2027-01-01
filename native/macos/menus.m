@@ -51,7 +51,7 @@ static NSMutableArray<NSNumber *> *chosen;
 
 static NSInteger mac_chosen_count(void) { return (NSInteger)chosen.count; }
 
-// Number of the next entry the user chose; 0 when there is none.
+// The number of the next entry that the user selected. It is 0 if there is no entry.
 int32_t apheresis_mac_chosen(void) {
     if (chosen.count == 0) return 0;
     NSInteger number = chosen.firstObject.integerValue;
@@ -59,7 +59,7 @@ int32_t apheresis_mac_chosen(void) {
     return (int32_t)number;
 }
 
-// What the system does by itself, with the name the Blood side gives it.
+// The actions of the system, with the names that the Blood code gives them.
 static SEL system_action(NSString *role) {
     static NSDictionary<NSString *, NSString *> *actions;
     if (!actions) actions = @{
@@ -72,7 +72,7 @@ static SEL system_action(NSString *role) {
     return name ? NSSelectorFromString(name) : NULL;
 }
 
-// A key is written like in the menus: its modifiers and then the character, as in "⇧⌘Z".
+// The text of a key is the same as in the menus: its modifiers and then the character, as in "⇧⌘Z".
 static void set_key(NSMenuItem *item, NSString *key) {
     if (key.length == 0) return;
     NSEventModifierFlags mods = 0;
@@ -129,7 +129,7 @@ NSUInteger mac_fill_menu(NSMenu *menu, NSArray<MacEntry *> *entries, NSUInteger 
     return at;
 }
 
-// The ui package made the Edit menu and the Close item, and looks at both for its keys: they stay.
+// The ui package made the Edit menu and the Close item, and it reads their keys. Thus this code does not replace them.
 static NSMenu *edit_menu(void) {
     static NSMenu *edit;
     if (edit) return edit;
@@ -147,7 +147,7 @@ static NSMenuItem *close_item(void) {
     return close;
 }
 
-// Replaces the whole menu bar.
+// Replaces the full menu bar.
 void apheresis_mac_menu_bar(const uint8_t *text, uint64_t len) {
     NSArray<MacEntry *> *entries = mac_entries(text, len);
     NSMenu *edit = edit_menu(), *bar = NSApp.mainMenu;
@@ -177,7 +177,7 @@ void apheresis_mac_menu_bar(const uint8_t *text, uint64_t len) {
     }
 }
 
-// A menu keeps the release of the button that opened it; the window still waits for it.
+// A menu takes the release of the button that opened it, but the window waits for that release.
 static void release_button(NSWindow *window, bool right) {
     NSEvent *up = [NSEvent mouseEventWithType:right ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp
                                      location:window.mouseLocationOutsideOfEventStream modifierFlags:0
@@ -186,9 +186,10 @@ static void release_button(NSWindow *window, bool right) {
     [NSApp postEvent:up atStart:NO];
 }
 
-// Opens a menu over a control of the window and waits for it. The rectangle is the control, counted from
-// the top of the window; without width it is a contextual menu, which opens at the pointer.
-// Returns the number of the chosen entry, with 1 << 30 added while Command is held; 0 for none.
+// Opens a menu over a control of the window and waits for it. The rectangle is the control, measured from the top of
+// the window. Without a width, it is a contextual menu, which opens at the pointer.
+// Returns the number of the selected entry. It adds 1 << 30 if the user holds the Command key. Returns 0 if there is no
+// selection.
 int32_t apheresis_mac_pop_up(uint64_t host, const uint8_t *text, uint64_t len, float x, float y, float w, float h) {
     NSWindow *window = (__bridge NSWindow *)blood_mac_nswindow(host);
     if (!window) return 0;
@@ -200,7 +201,7 @@ int32_t apheresis_mac_pop_up(uint64_t host, const uint8_t *text, uint64_t len, f
     for (NSMenuItem *item in menu.itemArray) if (!now && item.state == NSControlStateValueOn) now = item;
     NSView *root = window.contentView;
     CGFloat top = root.isFlipped ? y : root.bounds.size.height - y;
-    // The chosen entry lies over the control, as in the pop-up buttons of the system.
+    // The selected entry is over the control, as in the pop-up buttons of the system.
     NSPoint at = contextual ? window.mouseLocationOutsideOfEventStream : NSMakePoint(x - 14, now ? top : top - h);
     NSInteger before = mac_chosen_count();
     [menu popUpMenuPositioningItem:contextual ? nil : now atLocation:at inView:root];

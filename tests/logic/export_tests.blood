@@ -4,7 +4,7 @@ fn titled(title: str, rating: i64) -> apheresis.edit.Patch {
     apheresis.edit.Patch { title: .Replace(title.clone()), keywords: .Replace(["gato", "sol"]), author: .Replace("Ana"), rating: .Some(rating) }
 }
 
-/// Queues and writes one photo.
+/// Puts one photo in the queue and writes it.
 fn export(mut db: bsqlite.Database, meta: str, id: str, to: Destination) -> Report needs { std.sys.Fs } fails { apheresis.Error, std.NotFound } {
     enqueue(mut db, id, to)?
     process(mut db, meta, Options { photo_ids: [id.clone()], destination: .Some(to) })?.get(0)?
@@ -30,7 +30,7 @@ test "edits: batch modes, revision, rejection and dates" {
         assert (p1.title ?? "") == "Trip 2024" && p1.keywords == ["gato", "sol", "mar"] && p1.author.is_none() && p1.rating == 4
         let p2 = apheresis.edit.get(mut db, "p2")?
         assert (p2.title ?? "") == "2024" && p2.copyright.is_none() && p2.rating == 0
-        // A rejection hides the stars without losing them.
+        // A rejection hides the stars but does not delete them.
         let rejected = apheresis.edit.apply(mut db, "p1", apheresis.edit.Patch { rating: .Some(-1) })?
         assert rejected.rejected && rejected.rating == 4 && (values_of(rejected).first("rating") ?? "") == "-1"
         let lifted = apheresis.edit.apply(mut db, "p1", apheresis.edit.Patch { rating: .Some(3) })?
@@ -73,7 +73,7 @@ test "each destination round trips and a RAW is never modified" {
             assert after != item.3 && apheresis.xmp.other_content(after)? == apheresis.xmp.other_content(item.3)?
             assert (apheresis.xmp.parse(apheresis.xmp.embedded_packet(after)?).first("title") ?? "") == "Playa ${item.0}"
             assert image.decode(after, image.Caps.default())?.pixels == image.decode(item.3, image.Caps.default())?.pixels
-            // The catalog follows the file Apheresis changed.
+            // The catalog contains the data of the file that Apheresis changed.
             let stamp = apheresis.db.query(mut db, "stamp", "SELECT file_size, content_hash FROM photos WHERE id = ?1", [apheresis.db.text(item.0)])?
             assert (apheresis.db.get_int(stamp, 0, 0) ?? 0) == after.len().to_i64() && (apheresis.db.get_text(stamp, 0, 1) ?? "") == apheresis.content_hash(after)
         }
@@ -98,7 +98,7 @@ test "external changes and other albums are conflicts until the user forces them
         assert export(mut a, "unused", "r", .Sidecar)?.state == "saved"
         assert export(mut b, "unused", "rb", .Sidecar)?.state == "conflict"
         assert title_in(side)? == "From A" && queue(mut b)?[0].state == "conflict"
-        // A conflict is not retried on its own.
+        // The program does not try a conflict again automatically.
         assert process(mut b, "unused", Options {})?.is_empty()
         assert process(mut b, "unused", Options { force: true })?[0].state == "saved"
         assert title_in(side)? == "From B"
@@ -141,7 +141,7 @@ test "edits during a write, interruptions and missing originals" {
         apheresis.support.add_photo(mut db, "r", "IMG_1.ARW", "ARW", .None)?
         apheresis.support.add_photo(mut db, "plain", "IMG_2.ARW", "ARW", .None)?
         for id in ["gone", "r"] { let _ = apheresis.edit.apply(mut db, id, titled("First", 1))? }
-        // Albums of earlier versions have edits that were never queued.
+        // The albums of previous versions have edits that were not in the queue.
         apheresis.db.script(mut db, "forget queue", "DELETE FROM pending_writes")?
         assert enqueue_edited(mut db, .Sidecar)? == 2 && enqueue_edited(mut db, .Sidecar)? == 0
         let job = begin(mut db, "r", .Sidecar)?
@@ -151,16 +151,16 @@ test "edits during a write, interruptions and missing originals" {
         let outcome = perform(mut db, "unused", job, false)
         let report = finish(mut db, job, outcome)?
         assert report.state == "pending" && report.revision == second.revision && title_in(side)? == "First"
-        // The missing original fails alone and stays visible; the other one is written.
+        // The photo without its original fails, and its error stays visible. The program writes the other photo.
         let reports = process(mut db, "unused", Options {})?
         assert reports.len() == 2 && reports[0].state == "error" && (reports[0].message ?? "").contains("original missing")
         assert reports[1].state == "saved" && title_in(side)? == "Second"
-        // Interrupted before writing.
+        // An interruption before the write operation.
         let _ = apheresis.edit.apply(mut db, "r", titled("Third", 2))?
         let _ = begin(mut db, "r", .Sidecar)?
         assert recover_interrupted(mut db)? == 1
         assert export(mut db, "unused", "r", .Sidecar)?.state == "saved"
-        // Interrupted after the file was replaced: the stored hash is old, the next one is right.
+        // An interruption after the program replaced the file. The stored hash is old, and the next hash is correct.
         let .Some(w) = load_written(mut db, state_key("r", .Sidecar))? else { fail std.NotFound {} }
         w.next_hash = .Some(w.hash.clone())
         w.hash = "stale"

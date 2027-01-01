@@ -12,7 +12,7 @@
 # System
 .DS_Store
 
-# Test photos: described in fixtures/README.md, their bytes are not versioned
+# Test photos. Refer to fixtures/README.md. The repository does not include these files
 fixtures/**/*.NEF
 fixtures/**/*.nef
 fixtures/**/*.ARW

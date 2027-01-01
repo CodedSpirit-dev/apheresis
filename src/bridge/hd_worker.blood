@@ -1,19 +1,20 @@
 namespace apheresis.session
 
-// The worker of the HD copies. It is apart from the thumbnails because each copy takes about a
-// second, and the thumbnails cannot wait for it.
+// The worker of the HD copies. It is not the worker of the thumbnails, because each copy takes approximately one
+// second. The thumbnails cannot wait for that time.
 
-/// Whole photos in memory at the same time.
+/// The maximum number of full photos in memory at the same time.
 const SHARP_TOGETHER: u64 = 3
-/// The same when nobody waits for them, for each effort of the processor.
+/// The same maximum when no person waits for the photos, for each level of processor effort.
 const HD_QUIET: [u64; 3] = [1, 2, 5]
-/// Copies made before are only counted, this many at a time.
+/// For copies that exist, the program only counts them. This is the number of copies that it counts in one step.
 const COUNTED_TOGETHER: u64 = 64
 
-/// What came of one copy.
+/// The result of one copy.
 enum Copied { Kept(u64), BadPhoto, NoRoom(str) }
 
-/// The HD copy of a photo, kept or built now. A copy that cannot be written still shows.
+/// The HD copy of a photo: the saved copy, or a copy that it makes now. If it cannot write the copy, the copy still
+/// shows.
 fn hd_jpeg(
     folder: str
     size: apheresis.preview.HdSize
@@ -46,7 +47,7 @@ fn copy(folder: str, size: apheresis.preview.HdSize, r: ThumbRequest) -> Copied 
     }
 }
 
-/// What the worker has to do: the pictures on screen first, and then the copies of the whole album.
+/// The work of the worker: first the images on screen, and then the copies of the full album.
 struct HdQueue {
     size: apheresis.preview.HdSize = apheresis.preview.HdSize { percent: 0, screen: 0 }
     effort: u64 = 1
@@ -55,13 +56,13 @@ struct HdQueue {
     shown: u64 = 0
     fill: Vec<ThumbRequest> = []
     filled: u64 = 0
-    /// Disk the copies counted so far take.
+    /// The disk space of the copies that the worker counted.
     bytes: u64 = 0
 }
 
 fn HdQueue.has_work(q: HdQueue) -> bool { q.shown < q.show.len() || q.filled < q.fill.len() }
 
-/// Without a folder or with HD off there are no copies.
+/// Without a folder, or when HD is off, there are no copies.
 fn HdQueue.is_on(q: HdQueue) -> bool { q.folder != "" && q.size.percent > 0 }
 
 fn HdQueue.show_these(mut q: HdQueue, photos: Vec<SharpRequest>) {
@@ -89,7 +90,7 @@ fn HdQueue.obey(mut q: HdQueue, cmd: HdCmd) needs { std.sys.Fs } {
     }
 }
 
-/// Sends the next pictures of the screen.
+/// Sends the next images of the screen.
 fn HdQueue.show_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.shown + SHARP_TOGETHER, q.show.len())
     let batch: Vec<SharpRequest> = [(q.show[i].clone()) for i in q.shown..to]
@@ -104,7 +105,7 @@ fn HdQueue.show_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.s
     q.shown = to
 }
 
-/// Passes over the copies that already exist, or builds the next ones.
+/// Goes past the copies that exist, or makes the next copies.
 fn HdQueue.fill_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let limit = std.num.min(q.filled + COUNTED_TOGETHER, q.fill.len())
     while q.filled < limit && apheresis.card.hd_size(q.folder, q.size, q.fill[q.filled].key) is .Some(n) {
@@ -120,11 +121,11 @@ fn HdQueue.fill_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.s
         }
     }
     emit(out, Event.HdProgress { done: q.filled, total: q.fill.len(), bytes: q.bytes })
-    // The copies of another size go once these are complete.
+    // When these copies are complete, the program deletes the copies of a different size.
     if q.filled == q.fill.len() { apheresis.card.forget_hd(q.folder, .Some(q.size)) }
 }
 
-/// Builds a few copies. Returns why they cannot be written, or nothing.
+/// Makes some copies. Returns the reason if it cannot write them, or an empty text.
 fn HdQueue.build_next(mut q: HdQueue) -> str needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.filled + HD_QUIET[q.effort], q.fill.len())
     let batch: Vec<ThumbRequest> = [(q.fill[i].clone()) for i in q.filled..to]
@@ -152,7 +153,7 @@ pub fn sharpener(
         match next_command(cmds, queue.has_work()) {
             .Stop => return
             .Command(cmd) => {
-                // The album may have changed since the last one.
+                // It is possible that the album changed after the last command.
                 queue.folder = apheresis.card.hd_folder(store)
                 queue.obey(cmd)
             }

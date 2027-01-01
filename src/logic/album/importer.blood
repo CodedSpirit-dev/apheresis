@@ -1,12 +1,12 @@
 namespace apheresis.importer
 
-// Import indexes photos in place: originals are never moved, copied or written.
+// The import indexes the photos in their location. It does not move, copy or write the originals.
 
 
-/// Lists the supported files of a folder, sorted by relative path. Links are not followed, and
-/// an unreadable subfolder is skipped; an unreadable root fails. The library of Apple Photos is not
-/// looked into: its files belong to that program, and changing one would damage it.
-/// Neither are the albums of this program, which hold copies of the photos.
+/// Lists the supported files of a folder, in order of relative path. It does not follow links. It ignores a subfolder
+/// that it cannot read, but it fails if it cannot read the root. It does not look in the library of Apple Photos,
+/// because its files belong to that program and a change can damage it. It also does not look in the albums of this
+/// program, which contain copies of the photos.
 pub fn scan(root: str, recursive: bool) -> Vec<FoundFile> needs { std.sys.Fs } fails { apheresis.Error } {
     let found: Vec<FoundFile> = []
     let dirs: Vec<str> = [""]
@@ -46,7 +46,7 @@ pub fn scan(root: str, recursive: bool) -> Vec<FoundFile> needs { std.sys.Fs } f
     found.sorted_by_key(|f| f.rel.clone())
 }
 
-/// Registers (or resumes) an imported root and returns its id.
+/// Registers an imported root, or uses it again, and returns its id.
 pub fn register_root(mut db: bsqlite.Database, path: str) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
     let key = apheresis.db.text(apheresis.slashes(path))
     let _ = apheresis.db.run(
@@ -62,9 +62,9 @@ pub fn register_root(mut db: bsqlite.Database, path: str) -> i64 needs { std.sys
     id
 }
 
-/// What the catalog keeps of the contents of a file.
+/// The data that the catalog saves about the contents of a file.
 pub struct Reading {
-    /// `.None` when only the start of the file was read; the analysis completes it if it matters.
+    /// `.None` if the program read only the start of the file. The analysis adds the hash if it is necessary.
     hash: Option<str>
     meta: apheresis.exif.Meta
     raw: str
@@ -78,7 +78,7 @@ pub fn describe(source: apheresis.source.Source) -> Reading {
     }
 }
 
-/// Whether a file is in the catalog and did not change since. If so it is marked as present.
+/// True if a file is in the catalog and did not change after that. Then the function also marks the file as present.
 pub fn is_known(
     mut db: bsqlite.Database
     root_id: i64
@@ -98,8 +98,8 @@ pub fn is_known(
     )? > 0
 }
 
-/// Adds a photo to the catalog, or refreshes what was read from a changed one. Its rows belong
-/// together, so it runs inside a transaction of the caller.
+/// Adds a photo to the catalog, or updates the data of a changed photo. Its rows must stay together, so the function
+/// operates in a transaction of the caller.
 pub fn store(
     mut db: bsqlite.Database
     root_id: i64
@@ -124,7 +124,7 @@ pub fn store(
     )?
 }
 
-/// The same file keeps its identity: what was read is refreshed, never what the user edited.
+/// The same file keeps its identity. The function updates the data of the file, but not the edits of the user.
 fn store_photo(
     mut db: bsqlite.Database
     id: str
@@ -217,7 +217,7 @@ fn store_meta(
     )?
 }
 
-/// Marks files that disappeared from a root as `missing`; stars, edits and groups stay.
+/// Marks the files that are not in a root now as `missing`. The stars, the edits and the groups stay.
 pub fn mark_missing(
     mut db: bsqlite.Database
     root_id: i64
@@ -245,7 +245,7 @@ pub fn mark_missing(
     missing
 }
 
-/// Marks a whole root as disconnected; its photos keep their history.
+/// Marks a full root as disconnected. Its photos keep their history.
 pub fn mark_root_missing(mut db: bsqlite.Database, root_id: i64) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(
         mut db,
@@ -261,7 +261,7 @@ pub fn mark_root_missing(mut db: bsqlite.Database, root_id: i64) needs { std.sys
     )?
 }
 
-/// Links a registered folder to its new location; photo identities do not change.
+/// Links a registered folder to its new location. The identities of the photos do not change.
 pub fn rebind_root(mut db: bsqlite.Database, root_id: i64, path: str) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(
         mut db,

@@ -1,10 +1,10 @@
 namespace apheresis.app
 
-// The settings dialog. Every change is saved at once.
+// The settings dialog. The program saves each change immediately.
 
 fn State.choose_language(mut s: State, l: LangChoice) {
     s.set_language(l)
-    // After the first question comes the first album.
+    // After the first question, the program asks for the first album.
     if s.prefs.welcome && !s.place.open { s.place = Place { open: true } }
     s.prefs.welcome = false
     s.save(LANG, l.code())
@@ -23,7 +23,7 @@ fn State.set_hd_limit(mut s: State, percent: u64) {
     s.save(HD_LIMIT, "$percent")
 }
 
-/// The copies start again with the new settings.
+/// The program starts the copies again with the new settings.
 fn State.forget_hd_progress(mut s: State) {
     s.prefs.progress = .None
     s.prefs.error = ""

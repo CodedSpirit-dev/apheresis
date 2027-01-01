@@ -1,15 +1,15 @@
 namespace apheresis.card
 
-// HD copies of the photos, in a folder beside the file of previews: `hd/card-1920/`.
-// They take gigabytes, so they are plain files: deleting them frees the disk at once.
+// The HD copies of the photos, in a folder adjacent to the file of previews: `hd/card-1920/`. They use gigabytes, so
+// they are plain files. If the user deletes them, the disk gets the space immediately.
 
-/// Earlier versions kept the previews apart, and their copies in a folder with the same name.
+/// Earlier versions put the previews in a different location, and their copies in a folder with the same name.
 fn hd_beside(previews: str) -> str {
     let (folder, name) = apheresis.split_path(previews)
     if name == PREVIEWS_NAME { "${folder}hd" } else { "$previews-hd" }
 }
 
-/// Folder of the copies of the open album; empty when there is none.
+/// The folder of the copies of the open album. Empty if there is no open album.
 pub fn hd_folder(store: std.sync.Mutex<PreviewFile>) -> str needs { std.sys.Fs } {
     let folder = ""
     let _ = try {
@@ -34,7 +34,7 @@ pub fn hd_file(folder: str, size: apheresis.preview.HdSize, k: str) -> str {
     std.path.join(std.path.join(folder, hd_name(size)), "$k.jpg")
 }
 
-/// The folders of each size there are.
+/// The folder of each size that exists.
 fn hd_sizes(folder: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     if folder == "" { return out }
@@ -42,14 +42,14 @@ fn hd_sizes(folder: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-/// Bytes of a copy already made.
+/// The number of bytes of a copy that exists.
 pub fn hd_size(folder: str, size: apheresis.preview.HdSize, k: str) -> Option<u64> needs { std.sys.Fs } {
     if folder == "" { return .None }
     let .Some(s) = (try std.sys.Fs.stat(hd_file(folder, size, k))).ok() else { return .None }
     if s.kind is .File { .Some(s.len) } else { .None }
 }
 
-/// Builds the copy of a photo; it is not written yet.
+/// Makes the copy of a photo, but does not write it.
 pub fn hd_copy(
     path: str
     format: str
@@ -69,7 +69,7 @@ pub fn keep_hd(
     apheresis.system.write(hd_file(folder, size, k), jpeg)?
 }
 
-/// Deletes the copies of every size, or of every other size.
+/// Deletes the copies of all sizes, or of all sizes but one.
 pub fn forget_hd(folder: str, except: Option<apheresis.preview.HdSize>) needs { std.sys.Fs } {
     for name in hd_sizes(folder) {
         if except is .Some(size) && hd_name(size) == name { continue }

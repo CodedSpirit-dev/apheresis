@@ -1,17 +1,18 @@
 namespace apheresis.session
 
-// Background work of the album worker, in steps short enough to answer commands in between.
+// The background work of the album worker. The steps are short, and the worker answers commands between them.
 
-/// Photos worked on at the same time: one file in memory per worker.
+/// The number of photos that the workers process at the same time. Each worker holds one file in memory.
 const BATCH: u64 = 24
-/// Photos loaded before the first groups show; later ones wait for a quarter more.
+/// The number of photos to load before the first groups show. The program makes the next groups after a quarter more
+/// photos.
 const FIRST_GROUPS: u64 = 48
 
 struct Load {
     root_id: i64
     files: Vec<apheresis.importer.FoundFile>
     at: u64 = 0
-    /// Where the photos read so far are grouped again.
+    /// The number of loaded photos at which the program makes the groups again.
     groups_at: u64 = FIRST_GROUPS
 }
 
@@ -21,7 +22,7 @@ struct Analysis {
     report: apheresis.grouping.Report = apheresis.grouping.Report {}
 }
 
-/// Does a little of the load; `false` when it is finished.
+/// Does a small part of the load. Returns `false` when the load is complete.
 fn step_load(
     mut a: apheresis.album.Album
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -32,7 +33,7 @@ fn step_load(
     let total = l.files.len()
     if l.at == 0 { let _ = apheresis.importer.mark_missing(mut a.db, l.root_id, l.files)? }
     let to = std.num.min(l.at + BATCH, total)
-    // Each batch goes all the way to its cards, so a big folder shows photos from the start.
+    // Each batch goes through all the steps to its cards. Thus a large folder shows photos from the start.
     let files: Vec<apheresis.importer.FoundFile> = [(l.files[i].clone()) for i in l.at..to]
     let cards = apheresis.ingest.load(mut a.db, l.root_id, store, files)?
     emit(out, Event.Cards { cards, done: to, total })
@@ -41,7 +42,7 @@ fn step_load(
         apheresis.card.prune(store, [(apheresis.card.key_of(f)) for f in l.files])?
         return false
     }
-    // The photos group as they arrive; the analysis after the load has the last word.
+    // The program makes groups during the load. The analysis after the load gives the final groups.
     if to >= l.groups_at {
         let report = apheresis.grouping.Report {}
         apheresis.grouping.regroup(mut a.db, mut report)?
@@ -59,7 +60,7 @@ fn start_analysis(
     Analysis { photos: apheresis.grouping.photos(mut a.db)? }
 }
 
-/// Describes a few photos, or groups them all after the last one; `false` when finished.
+/// Describes some photos. After the last photo, it makes all the groups. Returns `false` when it is complete.
 fn step_analysis(
     mut a: apheresis.album.Album
     store: std.sync.Mutex<apheresis.card.PreviewFile>

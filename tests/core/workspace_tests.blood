@@ -8,7 +8,7 @@ test "a filter that is off or out of sight hides nothing, and the stars always c
     assert l.in_use(chosen).iso.is_empty() && l.in_use(chosen).camera == ["A7"]
     l.filtering = false
     assert l.in_use(chosen).camera.is_empty() && l.in_use(chosen).rating == ["5"]
-    // Taking a filter out and putting it back is the same workspace.
+    // If the user removes a filter and then adds it again, the workspace is the same.
     l.filtering = true
     l.toggle(.Iso)
     assert l == Layout {}
@@ -25,7 +25,7 @@ test "workspaces are saved, picked, reverted and survive a restart" {
     let again = parse(std.json.encode(s))
     again.pick("Boda")
     assert !again.layout.offers(.Lens) && again.name == "Boda"
-    // The same name replaces; forgetting it leaves none.
+    // The same name replaces the workspace. If the user deletes it, there are no workspaces.
     again.layout.toggle(.Date)
     again.save("Boda")
     assert again.saved.len() == 1 && !again.saved[0].layout.offers(.Date)

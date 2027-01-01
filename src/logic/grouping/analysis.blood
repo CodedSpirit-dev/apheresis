@@ -1,15 +1,15 @@
 namespace apheresis.grouping
 
-// Analysis. It runs in steps so the interface can show progress and stop between two photos:
-// `photos`, then `describe` for a few at a time, then `regroup`. Descriptors already stored are kept.
-// Stars and selection are neither read nor written here.
+// The analysis operates in steps, so that the window can show the progress and stop between two photos. The steps are
+// `photos`, then `describe` for some photos at a time, then `regroup`. The saved descriptors stay. The analysis does
+// not read or write the stars and the selection.
 
 pub struct PhotoRow {
     pub id: str
     pub file: apheresis.importer.FoundFile
-    /// Another photo could be an exact copy of it and its contents were not hashed yet.
+    /// A different photo can be an exact copy of this one, and the program did not calculate the hash of its contents.
     pub needs_hash: bool
-    /// The file is present and can be analysed now.
+    /// The file is present and the program can analyze it now.
     pub analyzable: bool
     pub epoch_ms: Option<i64>
 }
@@ -74,7 +74,7 @@ pub fn photos(mut db: bsqlite.Database) -> Vec<PhotoRow> needs { std.sys.Fs } fa
     out
 }
 
-/// Descriptors that match the current file of each photo.
+/// The descriptors that agree with the current file of each photo.
 fn stored_descriptors(mut db: bsqlite.Database) -> Map<str, Descriptor> needs { std.sys.Fs } fails { apheresis.Error } {
     let rows = apheresis.db.query(
         mut db,
@@ -104,7 +104,7 @@ struct Described {
     error: str = ""
 }
 
-/// The descriptor comes from the preview of the photo, never from the original.
+/// The descriptor comes from the preview of the photo, not from the original.
 fn compute(store: std.sync.Mutex<apheresis.card.PreviewFile>, job: Job) -> Described needs { std.sys.Fs, apheresis.system.Heic } {
     let f = job.photo.file
     let out = Described {}
@@ -123,8 +123,8 @@ fn compute(store: std.sync.Mutex<apheresis.card.PreviewFile>, job: Job) -> Descr
     out
 }
 
-/// Makes sure a few photos have a current descriptor, and a content hash when they may have a copy;
-/// counts them in the report. A file that cannot be analysed is reported and does not stop the album.
+/// Makes sure that some photos have a current descriptor, and a content hash if they can have a copy. It counts them in
+/// the report. If the program cannot analyze a file, the report tells this and the analysis continues.
 pub fn describe(
     mut db: bsqlite.Database
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -169,7 +169,7 @@ pub fn describe(
     }
 }
 
-/// Keeps what a photo is compared with, for its file as it is now.
+/// Saves the data that the program compares for a photo, for the current file.
 pub fn store_descriptor(
     mut db: bsqlite.Database
     photo_id: str
@@ -193,12 +193,12 @@ pub fn store_descriptor(
     )?
 }
 
-/// Forgets every descriptor; the next analysis works them out again. Groups and corrections stay.
+/// Deletes all the descriptors. The next analysis calculates them again. The groups and the corrections stay.
 pub fn forget_descriptors(mut db: bsqlite.Database) needs { std.sys.Fs } fails { apheresis.Error } {
     let _ = apheresis.db.run(mut db, "forget descriptors", "DELETE FROM descriptors", [])?
 }
 
-/// Runs the whole analysis without stopping.
+/// Runs the full analysis without a stop.
 pub fn analyze(
     mut db: bsqlite.Database
     store: std.sync.Mutex<apheresis.card.PreviewFile>
@@ -223,9 +223,9 @@ struct Overlap {
     group: str
 }
 
-/// Rebuilds groups and RAW+JPEG pairs from the stored descriptors, in one transaction. Manual
-/// corrections win, photos that cannot be analysed now stay where they were, and a group keeps its
-/// id when most of its photos are still together.
+/// Makes the groups and the RAW+JPEG pairs again from the saved descriptors, in one transaction. Manual corrections
+/// have priority. Photos that the program cannot analyze now stay in their group. A group keeps its id when most of its
+/// photos stay together.
 pub fn regroup(
     mut db: bsqlite.Database
     mut report: Report
@@ -246,7 +246,7 @@ pub fn regroup(
             free.push(p.id.clone())
             nodes.push(Node { epoch_ms: p.epoch_ms, descriptor: d.clone() })
         } else if old_group.lookup(p.id) is .Some(g) {
-            // A photo that cannot be compared now stays where it was.
+            // A photo that the program cannot compare now stays in its group.
             pinned.insert(p.id.clone(), g.clone())
         }
     }
@@ -272,7 +272,7 @@ pub fn regroup(
     report.exact_duplicate_sets = exact_duplicate_sets(mut db)?.len()
 }
 
-/// The group the user chose for each corrected photo; empty for a photo separated from all.
+/// The group that the user selected for each corrected photo. Empty for a photo that the user separated from all.
 fn pinned_photos(
     mut db: bsqlite.Database
     covers: Map<str, str>
@@ -298,7 +298,8 @@ fn pinned_photos(
     pinned
 }
 
-/// Each cluster inherits the old group it shares most photos with, and each group has one heir.
+/// Each cluster gets the id of the old group with which it has the most photos in common. Each old group gives its id
+/// to only one cluster.
 fn inherited_groups(clusters: Vec<Vec<str>>, old_group: Map<str, str>) -> Map<u64, str> {
     let overlaps: Vec<Overlap> = []
     for k in 0..clusters.len() {
@@ -329,7 +330,7 @@ fn inherited_groups(clusters: Vec<Vec<str>>, old_group: Map<str, str>) -> Map<u6
     inherited
 }
 
-/// Members of every group by capture time, so the first one is the default cover.
+/// The members of each group by capture time, so that the first photo is the default cover.
 fn members_by_time(all: Vec<PhotoRow>, assigned: Map<str, str>) -> Map<str, Vec<str>> {
     let ordered: Vec<(i64, str)> = []
     for p in all { ordered.push((p.epoch_ms ?? std.i64.MAX, p.id.clone())) }
@@ -344,7 +345,7 @@ fn members_by_time(all: Vec<PhotoRow>, assigned: Map<str, str>) -> Map<str, Vec<
     groups
 }
 
-/// Replaces the stored groups, all or nothing. A group keeps its cover while the photo is in it.
+/// Replaces all the saved groups or none of them. A group keeps its cover while the photo is in it.
 fn store_groups(
     mut db: bsqlite.Database
     groups: Map<str, Vec<str>>

@@ -1,8 +1,8 @@
 namespace apheresis.app
 
-// Renaming dialog.
+// The dialog that renames the photos.
 
-/// Names listed at once; the rest are counted.
+/// The maximum number of names in the list. For the other names, the list shows only their number.
 const LISTED: u64 = 100
 
 fn wrong_text(s: State, w: apheresis.naming.Wrong) -> str {
@@ -23,7 +23,7 @@ fn skip_text(s: State, k: apheresis.naming.Skip) -> str {
     })
 }
 
-/// Small button with a text of its own size.
+/// A small button with a different text size.
 fn chip(mut v: ui.View<Msg>, s: State, ix: u64, text: str, move msg: Msg) {
     let st = v.style(ui.Style {
         radius: 5.0,

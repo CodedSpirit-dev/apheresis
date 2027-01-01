@@ -1,11 +1,11 @@
 namespace apheresis.app
 
-// What the user chooses in the settings. Each value is a preference of the program with its own name.
+// The values that the user selects in the settings. Each value is a preference of the program with its own name.
 
 pub const LANG: str = "lang"
 pub const PHOTO_SIZE: str = "photo_size"
 pub const HD: str = "hd"
-/// Former versions kept a percent of the original with another name.
+/// The previous versions saved a percent of the original with a different name.
 pub const HD_LIMIT: str = "hd_card"
 pub const EFFORT: str = "effort"
 pub const ENGINE: str = "engine"
@@ -36,15 +36,15 @@ pub struct Prefs {
     pub contrast: bool = false
     pub accent: Accent = .Own
     pub hd: bool = true
-    /// Size of the copies, in percent of the biggest card.
+    /// The size of the copies, as a percent of the largest card.
     pub percent: u64 = apheresis.preview.HD_DEFAULT
-    /// Long side of the biggest monitor, in pixels.
+    /// The long side of the largest monitor, in pixels.
     pub screen: u64 = 3840
-    /// Processor for the HD copies: 0 little, 1 normal, 2 a lot.
+    /// The processor effort for the HD copies: 0 is low, 1 is normal and 2 is high.
     pub effort: u64 = 1
-    /// The window is drawn by the processor, from the next start on.
+    /// The processor draws the window after the next start of the program.
     pub by_processor: bool = false
-    /// How it is drawn now.
+    /// The processor draws the window now.
     pub drawn_by_processor: bool = false
     pub progress: Option<HdCount> = .None
     pub error: str = ""
@@ -53,15 +53,15 @@ pub struct Prefs {
 @derive(Copy)
 pub struct HdCount { pub done: u64, pub total: u64, pub bytes: u64 }
 
-/// Size of the HD copies wanted now; zero percent for none.
+/// The size of the HD copies now. If the percent is zero, there are no copies.
 pub fn Prefs.size(p: Prefs) -> apheresis.preview.HdSize {
     apheresis.preview.HdSize { percent: if p.hd { p.percent } else { 0 }, screen: p.screen }
 }
 
-/// Pixels of the 100 %.
+/// The number of pixels at 100 %.
 pub fn Prefs.full_card(p: Prefs) -> u64 { apheresis.preview.HdSize { percent: 100, screen: p.screen }.card() }
 
-/// Reads the preferences saved before. `known` tells whether the program was used already.
+/// Reads the saved preferences. `known` is true if the user used the program before.
 pub fn State.adopt(mut s: State, saved: Map<str, str>, system_lang: str, known: bool) {
     s.prefs.system_lang = apheresis.texts.parse_lang(system_lang)
     s.adopt_language(saved.lookup(LANG) ?? "", known)
@@ -87,7 +87,8 @@ pub fn State.adopt(mut s: State, saved: Map<str, str>, system_lang: str, known: 
     }
 }
 
-/// Versions without this preference were in Spanish: whoever used one keeps it, a new user is asked.
+/// The versions without this preference were in Spanish. If a user had one of them, the language stays Spanish. The
+/// program asks a new user.
 fn State.adopt_language(mut s: State, saved: str, known: bool) {
     match saved {
         "es" => s.set_language(.Es)

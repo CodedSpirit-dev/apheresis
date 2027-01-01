@@ -1,18 +1,18 @@
 namespace apheresis.system
 
-// The HEIC decoder of each system: Windows with the extensions of its store, macOS, and libheif on Linux.
-// Each thread has its own photo in the C code, so several can decode at once.
+// The HEIC decoder of each system: the extensions of the store on Windows, the system decoder on macOS, and libheif on
+// Linux. Each thread has its own photo in the C code, so many threads can decode at the same time.
 
 shareable extern service Heic {
     fn heic_open(data: [u8], mut size: [u8]) -> i32 = "apheresis_heic_open"
     fn heic_take(mut out: [u8]) -> i32 = "apheresis_heic_take"
 }
 
-/// Answers of `heic_open`.
+/// The results of `heic_open`.
 const HEIC_DECODED: i32 = 1
 const HEIC_NO_DECODER: i32 = -1
 
-/// What to install when the system cannot decode HEIC.
+/// The software to install when the system cannot decode HEIC.
 fn heic_advice() -> str {
     match std.os.target() {
         .Windows => "install HEIF Image Extensions and HEVC Video Extensions from the Microsoft Store to see HEIC photos"

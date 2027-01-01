@@ -1,18 +1,18 @@
 namespace apheresis.naming
 
-/// What a name can say about one shot. A RAW and its JPEG are the same shot and share the name.
+/// The data of one shot that a name can include. A RAW and its JPEG are the same shot and have the same name.
 pub struct Shot {
     pub folder: str
-    /// Current name without extension.
+    /// The current name, without the extension.
     pub stem: str
-    /// Capture date, `YYYY-MM-DD` with an optional time. Never the date of the file.
+    /// The capture date, `YYYY-MM-DD` with an optional time. It is not the date of the file.
     pub taken: Option<str> = .None
     pub album: str = ""
     pub camera: Option<str> = .None
     pub stars: i64 = 0
 }
 
-/// Why a shot keeps its name.
+/// The reason why the name of a shot does not change.
 @derive(Copy, Eq)
 pub enum Skip { NoDate, NoTime, NoCamera, TooLong, Nothing }
 
@@ -70,7 +70,7 @@ const RESERVED: [str; 22] = [
     "LPT8",
     "LPT9",
 ]
-/// Room for the extension, a sidecar and a repeat number under the 255 every system allows.
+/// All systems accept 255 bytes. The difference is for the extension, a sidecar and a repeat number.
 const MAX_BYTES: u64 = 200
 
 /// `2024:05:01 12:34:56` from EXIF as `2024-05-01T12:34:56`.
@@ -80,7 +80,7 @@ pub fn iso_date(exif: str) -> str {
     "${halves[0].replace(":", "-")}T${halves[1]}"
 }
 
-/// A name every system accepts.
+/// A name that all systems accept.
 pub fn safe(name: str) -> str {
     let out = std.bytes.Bytes.with_capacity(name.len())
     for i in 0..name.len() {
@@ -147,11 +147,11 @@ fn render(pieces: Vec<Piece>, s: Shot, number: u64, digits: u64, english: bool) 
     name
 }
 
-/// How two names are compared: some systems see `A` and `a` as the same file.
+/// The form that the program uses to compare two names. Some systems read `A` and `a` as the same file.
 pub fn key(folder: str, stem: str) -> str { "$folder/${apheresis.upper(stem)}" }
 
-/// New names, in the order of the shots, which is also the order of the numbers. `busy` holds the
-/// keys of the files that do not move; a name already used gets ` (2)`, ` (3)`…
+/// The new names, in the order of the shots, which is also the order of the numbers. `busy` has the keys of the files
+/// that do not move. If a name is already in use, the new one gets ` (2)`, ` (3)`…
 pub fn names(pieces: Vec<Piece>, shots: Vec<Shot>, busy: Set<str>, english: bool) -> Vec<Named> {
     let used = Set.new<str>()
     for k in busy.items_view() { let _ = used.insert(k.clone()) }
@@ -186,12 +186,12 @@ pub fn names(pieces: Vec<Piece>, shots: Vec<Shot>, busy: Set<str>, english: bool
     out
 }
 
-/// One renaming in the order it can be done; `aside` leaves the shot under a provisional name.
+/// One step of a rename, in an order that is possible. `aside` gives the shot a temporary name.
 @derive(Copy, Eq)
 pub struct Turn { pub at: u64, pub aside: bool }
 
-/// Order in which every shot finds its new name free, from the keys before and after. Shots that
-/// swap their names go through a provisional one.
+/// The order in which the new name of each shot is free, from the keys before and after. Shots that exchange their
+/// names use a temporary name.
 pub fn turns(before: Vec<str>, after: Vec<str>) -> Vec<Turn> {
     let holder = Map.new<str, u64>()
     let wanted = Map.new<str, u64>()
@@ -207,7 +207,7 @@ pub fn turns(before: Vec<str>, after: Vec<str>) -> Vec<Turn> {
             if done[i] { continue }
             let next: Option<u64> = .Some(i)
             if holder.lookup(after[i]) is .Some(h) && h != i && !gone[h] {
-                // Somebody still has that name; after the first pass only circles are left.
+                // A different shot has that name. After the first pass, only circles remain.
                 if pass == 0 { continue }
                 out.push(Turn { at: i, aside: true })
                 gone[i] = true

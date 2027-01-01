@@ -2,10 +2,10 @@ namespace apheresis.main
 
 // The program: one window, the background workers, and the messages between them.
 
-/// Reports applied before drawing again; it keeps the window answering during a big load.
+/// The maximum number of reports before the window draws again. Thus the window responds during a large load.
 const EVENTS_PER_TURN: u64 = 64
 
-/// How long the window sleeps between turns, in milliseconds: little while things happen.
+/// The time that the window sleeps between turns, in milliseconds. It is short while there is activity.
 const BUSY_WAIT_MS: u64 = 15
 const IDLE_WAIT_MS: u64 = 80
 const TURNS_TO_IDLE: u64 = 20
@@ -13,7 +13,7 @@ const TURNS_TO_IDLE: u64 = 20
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, apheresis.system.Native, apheresis.system.Heic, apheresis.system.Keyring } {
         provide { http.DnsLookup, tls.awslc.Sys, tls.awslc.Live } {
-            // The user types these addresses: a model server at home has no certificate.
+            // The user types these addresses. A model server at home has no certificate.
             provide { http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }) } {
                 provide { http.Client.Redirects(http.RedirectConfig {}) } { start() }
             }
@@ -22,7 +22,7 @@ pub fn main() -> u8 {
     0
 }
 
-/// How the system looks now.
+/// The look of the system now.
 fn desktop(s: apheresis.app.State) -> apheresis.app.Desktop needs { apheresis.system.Native } {
     let mac = apheresis.mac.runs_here()
     let bits = apheresis.system.Native.system_look()
@@ -30,7 +30,7 @@ fn desktop(s: apheresis.app.State) -> apheresis.app.Desktop needs { apheresis.sy
     apheresis.app.Desktop { mac, light: bits & 1 != 0, contrast: bits & 2 != 0, accent: accent.to_u32() }
 }
 
-/// Follows the system while the window is open, and tells it how the window looks.
+/// Follows the look of the system while the window is open, and tells the system the look of the window.
 fn follow_look(
     mut s: apheresis.app.State
     mut told: Option<apheresis.app.Look>
@@ -47,7 +47,7 @@ fn follow_look(
     true
 }
 
-/// The window as the user left it.
+/// The window in the state in which the user closed it.
 fn first_state(
     dirs: apheresis.session.Dirs
     config: Option<apheresis.decision.Config>
@@ -59,13 +59,13 @@ fn first_state(
     let used_before = apheresis.system.is_file(std.path.join(dirs.data, "registry.json"))
     s.adopt(saved, apheresis.system.language(), used_before)
     s.prefs.screen = apheresis.system.screen_edge()
-    // What the user set up in the window goes before the environment.
+    // The settings of the user in the window have priority over the environment.
     if s.link.to.is_none() && config is .Some(c) { s.link.to = .Some(c.to.clone()) }
     if s.link.to is .Some(to) { s.outbox.push(.Advise(.Use(to.clone()))) }
     s
 }
 
-/// Applies what the workers reported since the last turn. `true` when there was something.
+/// Applies the reports of the workers since the last turn. Returns `true` if there was a report.
 fn receive_events(
     mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
@@ -81,7 +81,7 @@ fn receive_events(
         let loaded = event is .Loaded { .. }
         let filled = event is .Filled
         if opening {
-            // Nothing of the previous album is wanted any more.
+            // The window does not use the data of the previous album now.
             let _ = thumbs.try_send(.Show([]))
             let _ = thumbs.try_send(.Fill([]))
             let _ = hd.try_send(.Show([]))
@@ -94,7 +94,7 @@ fn receive_events(
     true
 }
 
-/// Height of what the side panel holds, as it was drawn.
+/// The height of the content of the side panel, as the window drew it.
 fn side_height(mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>) -> Option<f64> {
     let .Some(at) = r.find_slot(.Photos) else { return .None }
     let .Some(slot) = r.take_slot(at) else { return .None }
@@ -105,7 +105,7 @@ fn side_height(mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>) -> Op
     if rect is .Some(x) { .Some(x.h.to_f64()) } else { .None }
 }
 
-/// Delivers what the window asked for.
+/// Delivers the requests of the window.
 fn deliver(
     mut s: apheresis.app.State
     dirs: apheresis.session.Dirs
@@ -136,7 +136,7 @@ fn deliver(
             }
             .CancelCrops => cancel_crops.store(true, .Release)
             .ChooseFolder(purpose) => {
-                // Windows and macOS want their dialog on the thread of the window.
+                // On Windows and macOS, the dialog must open on the thread of the window.
                 if std.os.target() != .Linux {
                     s.folder_chosen(purpose, apheresis.system.choose_folder_native())
                 } else {
@@ -148,9 +148,9 @@ fn deliver(
     }
 }
 
-// A thread cannot share a structure that holds channels, so they go one by one.
+// A thread cannot share a structure that holds channels. Thus each channel is a different parameter.
 
-/// Starts the workers, shows the window and stays until it is closed.
+/// Starts the workers, shows the window and stays until the window closes.
 fn start() needs {
     std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.tasks.Tasks
     http.Client, ui.WindowHost, apheresis.system.Native, apheresis.system.Heic, apheresis.system.Keyring
@@ -162,7 +162,7 @@ fn start() needs {
     let s = first_state(dirs, config)
     let program = apheresis.decision.claude_code(dirs.data)
     let key = if config is .Some(c) && s.link.to == .Some(c.to.clone()) { c.key() } else { Option<str>.None }
-    // The window takes the engine when it opens.
+    // The window reads the drawing engine when it opens.
     apheresis.system.ask_window_frame()
     if s.prefs.by_processor { apheresis.system.draw_on_processor() }
 
@@ -205,7 +205,7 @@ fn start() needs {
         defer {
             cancel_crops.store(true, .Release)
             cancel_download.store(true, .Release)
-            // A worker ends when its channel closes.
+            // A worker stops when its channel closes.
             std.sync.Channel.close(review)
             std.sync.Channel.close(thumbs)
             std.sync.Channel.close(large)
@@ -231,9 +231,9 @@ fn start() needs {
     }
 }
 
-/// The windows there are now.
+/// The windows that are open now.
 fn windows(s: apheresis.app.State, mut shell: ui.app.Shell<apheresis.app.Win, apheresis.app.Msg>) {
-    // The whole window fits on a small monitor: 1152 by 640 on one of 1280 by 800.
+    // The full window fits on a small monitor: 1152 by 640 on a monitor of 1280 by 800.
     let edge = s.prefs.screen.to_f32()
     let toolbar: ui.app.Toolbar = if s.look.mac { .Unified { sidebar_w: 0.0 } } else { .None }
     shell.window_with(.Photos, s.window_title(), ui.app.WindowSpec {
@@ -250,8 +250,8 @@ fn windows(s: apheresis.app.State, mut shell: ui.app.Shell<apheresis.app.Win, ap
     }
 }
 
-/// Opens the window and moves pictures and messages between it and the workers, once per turn. False
-/// when the system gives no window to draw on.
+/// Opens the window. Moves images and messages between the window and the workers, one time in each turn. Returns
+/// `false` if the system gives no window to draw on.
 fn show_window(
     mut s: apheresis.app.State
     dirs: apheresis.session.Dirs

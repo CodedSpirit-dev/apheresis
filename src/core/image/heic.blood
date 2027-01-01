@@ -1,17 +1,17 @@
 namespace apheresis.preview
 
-// HEIC photos. The system decodes them, because their compression has patents. The rest of the
-// program works with a JPEG made in memory, with the EXIF block of the original.
+// HEIC photos. The system decodes them, because patents protect their compression. The other parts of the program use a
+// JPEG in memory, which has the EXIF block of the original.
 
-/// Starts the error of a system without a HEIC decoder, so the window can say what is missing.
+/// The first words of the error when a system has no HEIC decoder. With them, the window can tell what is missing.
 pub const NO_HEIC_DECODER: str = "no HEIC decoder"
 
 const HEIC_QUALITY: u32 = 95
-/// A JPEG segment holds 65535 bytes at most. The EXIF block of a phone is much smaller.
+/// A JPEG segment has a maximum of 65535 bytes. The EXIF block of a telephone is much smaller.
 const EXIF_ROOM: u64 = 60_000
 
-/// The JPEG that stands for a HEIC photo. `decoded` is usually upright. A camera held on its side gives
-/// a tall photo, so a wide one means that the system did not turn it.
+/// The JPEG that replaces a HEIC photo. `decoded` is usually upright. If the user held the camera on its side, the
+/// photo is tall. Thus a wide image means that the system did not turn it.
 pub fn heic_as_jpeg(decoded: image.Image, original: [u8]) -> Vec<u8> fails { apheresis.Error } {
     let orientation = apheresis.exif.read_meta(original).orientation ?? 1
     let img = if orientation >= 5 && decoded.w > decoded.h { orient(decoded, orientation) } else { decoded.clone() }

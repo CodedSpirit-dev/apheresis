@@ -2,11 +2,11 @@ namespace apheresis.export
 
 @derive(Copy, Eq)
 pub enum Destination {
-    /// `<album>/meta/<photo id>.xmp`, private to the album.
+    /// `<album>/meta/<photo id>.xmp`, which only the album uses.
     AlbumMeta
-    /// Next to the photo; the original is not touched.
+    /// Adjacent to the photo. The original does not change.
     Sidecar
-    /// Inside a JPEG, PNG or WEBP. RAW files are never written.
+    /// In a JPEG, PNG or WEBP. The program does not write to RAW files.
     Embedded
 }
 
@@ -35,7 +35,7 @@ pub struct Entry {
     pub last_error: Option<str>
 }
 
-/// A claimed write with the edits it exports.
+/// One write from the queue, with the edits that it exports.
 pub struct Job {
     pub photo_id: str
     pub destination: Destination
@@ -43,7 +43,7 @@ pub struct Job {
 }
 
 pub enum Outcome {
-    /// Path written; empty when there was nothing to write.
+    /// The path of the file. Empty if there was nothing to write.
     Saved(str)
     Conflict(str)
     Failed(str)
@@ -52,7 +52,7 @@ pub enum Outcome {
 pub struct Report {
     pub photo_id: str
     pub destination: Destination
-    /// Queue state after the write; `pending` when the photo was edited meanwhile.
+    /// The state in the queue after the write. `pending` if the user edited the photo during the write.
     pub state: str
     pub revision: i64
     pub path: str
@@ -60,9 +60,9 @@ pub struct Report {
 }
 
 pub struct Options {
-    /// Only these photos; empty means the whole queue.
+    /// Only these photos. An empty list means the full queue.
     pub photo_ids: Vec<str> = []
     pub destination: Option<Destination> = .None
-    /// The user chose to overwrite what others wrote.
+    /// The user decided to overwrite the data that other programs wrote.
     pub force: bool = false
 }

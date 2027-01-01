@@ -1,8 +1,8 @@
 namespace apheresis.raw
 
-// Bits read from the highest to the lowest, and the Huffman codes written with them.
+// Reads bits from the highest to the lowest, and the Huffman codes that they contain.
 
-/// Reads past the end give zeros, so a cut file ends in black instead of an error.
+/// A read after the end gives zeros. Thus an incomplete file ends in black and not in an error.
 struct Bits {
     at: u64
     end: u64
@@ -10,10 +10,10 @@ struct Bits {
     count: u64 = 0
 }
 
-/// Codes up to 16 bits, by the 16 bits that come next: `length << 8 | value`.
+/// Codes of a maximum of 16 bits, by the next 16 bits: `length << 8 | value`.
 struct Codes { table: Vec<u16> }
 
-/// `counts` has how many codes there are of each length, from 1 to 16 bits.
+/// `counts` has the number of codes of each length, from 1 to 16 bits.
 fn make_codes(counts: [u8], values: [u8]) -> Codes {
     let table: Vec<u16> = Vec.filled(65536, 0)
     let (code, next): (u64, u64) = (0, 0)
@@ -32,7 +32,7 @@ fn make_codes(counts: [u8], values: [u8]) -> Codes {
     Codes { table }
 }
 
-/// Keeps at least 32 bits ready.
+/// Keeps a minimum of 32 bits ready.
 fn Bits.fill(mut b: Bits, data: [u8]) {
     while b.count <= 48 {
         b.held = b.held << 8 | (if b.at < b.end { data[b.at].to_u64() } else { 0 })
@@ -41,7 +41,7 @@ fn Bits.fill(mut b: Bits, data: [u8]) {
     }
 }
 
-/// The next `n` bits, at most 16, after [[Bits.fill]].
+/// The next `n` bits, a maximum of 16, after [[Bits.fill]].
 fn Bits.take(mut b: Bits, n: u64) -> u64 {
     b.count -= n
     (b.held >> b.count) & ((1u64 << n) - 1)
@@ -49,7 +49,7 @@ fn Bits.take(mut b: Bits, n: u64) -> u64 {
 
 fn Bits.code(mut b: Bits, codes: Codes) -> u64 {
     let word = codes.table[(b.held >> (b.count - 16)) & 0xFFFF].to_u64()
-    // A code that does not exist still moves forward, so a damaged file ends.
+    // An unknown code also moves forward, so that a damaged file ends.
     b.count -= if word == 0 { 16 } else { word >> 8 }
     word & 0xFF
 }

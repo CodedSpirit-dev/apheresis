@@ -1,17 +1,17 @@
 namespace apheresis.app
 
-// Settings, and the question about the language of the first run.
+// The settings, and the question about the language in the first run.
 
 fn topic(mut v: ui.View<Msg>, s: State, key: str, text: str) { say(mut v, key, text, 13.0, s.look.text, ui.FACE_SEMIBOLD) }
 
-/// Bytes as megabytes or gigabytes, with one decimal.
+/// The bytes as megabytes or gigabytes, with one decimal.
 pub fn size_text(bytes: u64) -> str {
     let (unit, name): (u64, str) = if bytes >= 1_000_000_000 { (1_000_000_000, "GB") } else { (1_000_000, "MB") }
     let tenths = (bytes * 10 + unit / 2) / unit
     "${tenths / 10}.${tenths % 10} $name"
 }
 
-/// How far the HD copies are and the disk they take.
+/// The progress of the HD copies and the disk space that they use.
 fn hd_state(s: State) -> str {
     if s.prefs.error != "" { return s.t1(.SettingsHdError, "error", s.prefs.error) }
     if !s.prefs.hd { return s.t(.SettingsHdOff) }
@@ -55,7 +55,7 @@ fn settings_body(mut v: ui.View<Msg>, s: State) {
     effort_settings(mut v, s)
 }
 
-/// Theme, colour and contrast: a name and its choices on each line.
+/// The theme, the color and the contrast. Each line has a name and its values.
 fn look_settings(mut v: ui.View<Msg>, s: State) {
     named_row(mut v, s, "theme", s.t(.SettingsTheme)) { mut v =>
         for t in THEMES { choice(mut v, s, t.code(), theme_text(s, t), s.prefs.theme == t, .SetTheme(t)) }
@@ -125,7 +125,8 @@ fn effort_settings(mut v: ui.View<Msg>, s: State) {
     paragraph(mut v, "effort-about", s.t(.SettingsEffortAbout), s.look.muted)
 }
 
-/// In both languages: nobody has chosen one yet. Closing it keeps the language of the system.
+/// The text is in the two languages, because the user did not select a language. If the user closes the question, the
+/// language of the system stays.
 fn welcome(mut v: ui.View<Msg>, s: State) {
     modal(mut v, s, "welcome", "Idioma · Language", 460.0, s.win.h - 120.0, .SetLanguage(.System)) { mut v =>
         paragraph(mut v, "about", "Elige el idioma de Apheresis. Puedes cambiarlo en Ajustes.", s.look.text)

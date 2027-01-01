@@ -1,6 +1,6 @@
 namespace apheresis.edit
 
-// Descriptive metadata the user edits, kept apart from what was read from the original file.
+// The descriptive metadata that the user edits. It is separate from the data of the original file.
 
 @derive(Eq)
 pub struct Edits {
@@ -10,20 +10,20 @@ pub struct Edits {
     pub keywords: Vec<str>
     pub author: Option<str>
     pub copyright: Option<str>
-    /// Correction of the capture time: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS`.
+    /// The correction of the capture time: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS`.
     pub captured_at_override: Option<str>
-    /// 0-5, kept while the photo is rejected.
+    /// 0 to 5. It does not change when the user rejects the photo.
     pub rating: i64
     pub rejected: bool
-    /// Grows with every effective change.
+    /// Increases with each change that has an effect.
     pub revision: i64
 }
 
-/// What to do with a text field of one or many photos.
+/// The operation on a text field of one or many photos.
 pub enum TextOp {
     Keep
     Replace(str)
-    /// Added after a space.
+    /// Adds the text after a space.
     Append(str)
     Clear
 }
@@ -31,12 +31,12 @@ pub enum TextOp {
 pub enum ListOp {
     Keep
     Replace(Vec<str>)
-    /// Union, ignoring case.
+    /// Joins the two lists. Uppercase and lowercase are equal.
     Append(Vec<str>)
     Clear
 }
 
-/// A change for one or many photos; what is not mentioned stays as it is.
+/// A change for one or many photos. A field that is not in the patch does not change.
 pub struct Patch {
     pub title: TextOp = .Keep
     pub description: TextOp = .Keep
@@ -44,7 +44,7 @@ pub struct Patch {
     pub author: TextOp = .Keep
     pub copyright: TextOp = .Keep
     pub captured_at_override: TextOp = .Keep
-    /// -1 rejects and keeps the stars; 0 to 5 sets them and lifts the rejection.
+    /// -1 rejects the photo and does not change the stars. 0 to 5 sets the stars and removes the rejection.
     pub rating: Option<i64> = .None
 }
 
@@ -58,7 +58,7 @@ fn text(v: str) -> Option<str> {
     if t.is_empty() { .None } else { .Some(t) }
 }
 
-/// Trims, drops empty keywords and repeated ones (ignoring case).
+/// Removes the spaces at the ends, the empty keywords and the repeated ones. Uppercase and lowercase are equal.
 fn clean(list: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     let seen = Set.new<str>()
@@ -93,7 +93,7 @@ pub fn valid_date(s: str) -> bool {
     true
 }
 
-/// The edits that result from a patch, without touching the database.
+/// The edits after a patch. The function does not change the database.
 pub fn merge(current: Edits, patch: Patch) -> Edits fails { apheresis.Error } {
     let next = current.clone()
     next.title = apply_text(patch.title, current.title)

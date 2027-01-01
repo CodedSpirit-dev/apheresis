@@ -1,24 +1,24 @@
 namespace apheresis.container
 
-// An album is a folder that ends in `.apheresis`, usually inside the folder of its photos. It holds
-// the catalog, the previews and the HD copies, so the work travels with the photos.
+// An album is a folder that ends in `.apheresis`, usually inside the folder of its photos. It contains the catalog, the
+// previews and the HD copies, so that the work moves with the photos.
 
-/// Earlier versions kept the HD copies apart, in a folder with this ending.
+/// Earlier versions put the HD copies in a separate folder with this ending.
 const FORMER_HD_ENDING: str = ".apheresis-hd"
 
-/// Settings of the album about its photos.
+/// The settings of the album about its photos.
 const SUBFOLDERS: str = "subfolders"
 const BESIDE_PHOTOS: str = "beside_photos"
 
-/// Where the photos of an album are.
+/// The location of the photos of an album.
 pub struct Source { pub folder: str, pub recursive: bool }
 
-/// Folders of this program, which are never looked into for photos.
+/// The folders of this program. The program does not look for photos in them.
 pub fn is_own_folder(name: str) -> bool { apheresis.is_album_folder(name) || name.ends_with(FORMER_HD_ENDING) }
 
 fn has_catalog(root: str) -> bool needs { std.sys.Fs } { apheresis.system.is_file(apheresis.album.db_file(root)) }
 
-/// The albums kept in a folder.
+/// The albums in a folder.
 pub fn albums_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
     for e in (try std.sys.Fs.list(folder)).ok() ?? [] {
@@ -29,7 +29,8 @@ pub fn albums_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-/// A folder for a new album with that name. Whatever has the name already is left alone and a number is added.
+/// A folder for a new album with that name. If a file or a folder already has the name, it does not change, and the new
+/// name gets a number.
 pub fn free_path(place: str, name: str) -> str needs { std.sys.Fs } {
     let plain = apheresis.naming.safe(name)
     let base = "$place/${if plain.is_empty() { "Album" } else { plain }}"
@@ -42,7 +43,7 @@ pub fn free_path(place: str, name: str) -> str needs { std.sys.Fs } {
     path
 }
 
-/// Creates the album of a folder of photos inside `place`.
+/// Makes the album of a folder of photos in `place`.
 pub fn create(
     source: Source
     name: str
@@ -59,7 +60,7 @@ pub fn create(
     a
 }
 
-/// Where the photos are now. An album kept beside them moves with them, even to another computer.
+/// The current location of the photos. An album that is adjacent to them moves with them, also to a different computer.
 pub fn source(mut a: apheresis.album.Album) -> Source needs { std.sys.Fs } fails { apheresis.Error } {
     let rows = apheresis.db.query(mut a.db, "photos folder", "SELECT id, path FROM roots ORDER BY id LIMIT 1", [])?
     let (.Some(id), .Some(folder)) = (apheresis.db.get_int(rows, 0, 0), apheresis.db.get_text(rows, 0, 1)) else {
@@ -74,7 +75,7 @@ pub fn source(mut a: apheresis.album.Album) -> Source needs { std.sys.Fs } fails
     }
 }
 
-/// File of previews of an album. Earlier versions kept it where the user chose, and it stays there.
+/// The file of previews of an album. In earlier versions, the user selected its location, and the file stays there.
 pub fn previews_file(entry: apheresis.registry.Entry) -> str needs { std.sys.Fs } {
     if entry.previews != "" && apheresis.system.is_file(entry.previews) { return entry.previews.clone() }
     "${entry.path}/${apheresis.card.PREVIEWS_NAME}"

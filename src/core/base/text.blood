@@ -1,6 +1,6 @@
 namespace apheresis
 
-/// ASCII upper case.
+/// Uppercase, only for ASCII.
 pub fn upper(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len())
     for i in 0..s.len() {
@@ -10,8 +10,8 @@ pub fn upper(s: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// Normalizes a file extension to the canonical catalog format. `JPG` and `JPEG` are one
-/// filter option, with the catalog value `JPG`, and so are the names of `HEIC`.
+/// Changes a file extension to the format in the catalog. `JPG` and `JPEG` are one option of the filter, with the value
+/// `JPG`. The names of `HEIC` are also one option.
 pub fn canonical_format(extension: str) -> Option<str> {
     let trimmed = extension.trim()
     let bare = if trimmed.starts_with(".") { trimmed[1..].clone() } else { trimmed.clone() }
@@ -27,5 +27,5 @@ pub fn canonical_format(extension: str) -> Option<str> {
     }
 }
 
-/// Whether a catalog format is a camera RAW.
+/// True if the format in the catalog is a camera RAW.
 pub fn is_raw(format: str) -> bool { format == "ARW" || format == "NEF" || format == "DNG" }

@@ -25,7 +25,8 @@ test "copies follow their photo, are pruned and can be deleted" {
     }
 }
 
-/// The camera files live in `fixtures/` and are not versioned, so absence skips it.
+/// The camera files are in `fixtures/`, and the repository does not include them. Thus if there is no file, the test
+/// skips it.
 test "the biggest picture of a RAW is found without reading the whole file" {
     provide { std.sys.Host, apheresis.system.Heic } {
         let seen: u64 = 0

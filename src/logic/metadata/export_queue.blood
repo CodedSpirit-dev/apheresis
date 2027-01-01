@@ -1,8 +1,8 @@
 namespace apheresis.export
 
-// Edited metadata waits in a persistent queue with one row per photo and destination.
+// The edited metadata waits in a permanent queue, with one row for each photo and destination.
 
-/// Queues a photo at its current revision; a finished row is queued again.
+/// Puts a photo in the queue at its current revision. A completed row goes into the queue again.
 pub fn enqueue(
     mut db: bsqlite.Database
     photo_id: str
@@ -24,7 +24,7 @@ pub fn enqueue(
     )?
 }
 
-/// Queues every edited photo that has no row for the destination yet; returns how many.
+/// Puts in the queue each edited photo that has no row for the destination. Returns the number of photos.
 pub fn enqueue_edited(mut db: bsqlite.Database, to: Destination) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
     apheresis.db.run(
         mut db,
@@ -61,7 +61,7 @@ pub fn queue(mut db: bsqlite.Database) -> Vec<Entry> needs { std.sys.Fs } fails 
     out
 }
 
-/// Rows left in `writing` by an interruption go back to pending. Called when an album opens.
+/// If an interruption left rows in `writing`, they go back to pending. The program calls this when it opens an album.
 pub fn recover_interrupted(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
     apheresis.db.run(
         mut db,
@@ -72,8 +72,8 @@ pub fn recover_interrupted(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs }
     )?
 }
 
-/// Writes the pending and failed rows, and the conflicts too with `force`. One failure never stops
-/// the rest; calling it again retries.
+/// Writes the pending rows and the failed rows, and also the conflicts with `force`. A failure does not stop the other
+/// rows. A second call tries them again.
 pub fn process(
     mut db: bsqlite.Database
     meta_dir: str
@@ -91,7 +91,7 @@ pub fn process(
     reports
 }
 
-/// Claims a queued row and takes the snapshot to export.
+/// Takes a row from the queue and gets the snapshot to export.
 pub fn begin(
     mut db: bsqlite.Database
     photo_id: str
@@ -118,7 +118,7 @@ pub fn begin(
     Job { photo_id: photo_id.clone(), destination: to, edits }
 }
 
-/// Records how a write ended.
+/// Records the result of a write.
 pub fn finish(
     mut db: bsqlite.Database
     job: Job
@@ -146,7 +146,7 @@ pub fn finish(
     report
 }
 
-/// A photo edited while it was being written stays pending: its file already misses that edit.
+/// If the user edits a photo during its write, the photo stays pending, because the file does not have that edit.
 fn report_of(job: Job, outcome: Outcome, current_revision: i64) -> Report {
     let written = job.edits.revision
     let report = Report {

@@ -1,6 +1,7 @@
 namespace apheresis.exif
 
-/// Reads a real camera file from `fixtures/`; the bytes are not versioned, so absence skips.
+/// Reads a file of a real camera from `fixtures/`. The repository does not include the file. Thus if there is no file,
+/// the test skips it.
 fn fixture(rel: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let path = std.path.join("fixtures", rel)
     if std.sys.Fs.exists(path)? { return .Some(std.sys.Fs.read(path)?) }

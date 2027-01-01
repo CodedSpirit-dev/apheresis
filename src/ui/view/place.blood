@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// The card that imports a folder: from where, which photos, the name of the album and where it is kept.
+// The card that imports a folder: the source folder, the photos to import, the name of the album and its location.
 
 fn place(mut v: ui.View<Msg>, s: State) {
     let p = s.place
@@ -46,7 +46,7 @@ fn found_text(s: State) -> str {
     s.t1(.PlaceFound, "n", "${look.photos}").replace("{size}", size_text(look.bytes))
 }
 
-/// The folder was imported before: open one of its albums, or import it again.
+/// There was an import of this folder before. The user can open one of its albums or import the folder again.
 fn albums_found(mut v: ui.View<Msg>, s: State) {
     let .Some(look) = s.place.look else { return }
     line(mut v, s, "l1")

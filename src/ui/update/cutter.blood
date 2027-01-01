@@ -1,8 +1,9 @@
 namespace apheresis.app
 
-// Crop screen.
+// The crop screen.
 
-/// Pause before the big picture is asked for, so passing photos quickly does not load them all.
+/// The delay before the request for the large image. Thus if the user goes quickly through the photos, the program does
+/// not load all of them.
 const LOAD_MS: i64 = 200
 
 fn State.open_cutter(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -36,7 +37,7 @@ fn State.cut_step(mut s: State, forward: bool, mut cmds: ui.Cmds<Msg>) {
     s.load_cut(mut cmds)
 }
 
-/// Sends the framing on screen to the catalog.
+/// Sends the crop frame on screen to the catalog.
 fn State.keep_framing(mut s: State) {
     if !s.cutter.dirty { return }
     s.cutter.dirty = false
@@ -58,7 +59,7 @@ fn State.reframe(mut s: State, f: apheresis.framing.Framing, mut cmds: ui.Cmds<M
     cmds.after(std.time.millis(SETTLE_MS), .KeepFraming(s.frame_ticket))
 }
 
-/// Moves the frame by points of the screen.
+/// Moves the crop frame by a distance in screen points.
 fn State.move_frame(mut s: State, dx: f64, dy: f64, mut cmds: ui.Cmds<Msg>) {
     let .Some(id) = s.cutting() else { return }
     let p = s.cut_photo(id)
@@ -101,7 +102,7 @@ fn State.close_cutter(mut s: State) {
     s.cutter.open = false
 }
 
-/// Asks for the big picture again, also when it was asked for before.
+/// Asks for the large image again, also if there was a request before.
 fn State.look_again(mut s: State) {
     s.asked_large = Set.new<str>()
     s.look_closer()

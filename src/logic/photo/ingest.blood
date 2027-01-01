@@ -1,14 +1,14 @@
 namespace apheresis.ingest
 
-// Takes a batch of files to their cards. A photo in the catalog that did not change and has its
-// previews is not read at all; of the others only the start is read, when it carries a small
-// picture. That picture is also what the photo is compared with to group it.
+// Makes the cards of a batch of files. If a photo in the catalog did not change and has its previews, the program does
+// not read it. For the other photos, it reads only the start if the start has a small picture. The program also
+// compares the photo by that picture to group it.
 
 struct Job {
     file: apheresis.importer.FoundFile
-    /// Already in the catalog and unchanged.
+    /// The photo is already in the catalog and did not change.
     known: bool
-    /// What its card shows, when the previews are ready.
+    /// The data that its card shows, when the previews are ready.
     info: Option<apheresis.card.Info>
 }
 
@@ -60,7 +60,8 @@ pub fn load(
 ) -> Vec<apheresis.card.Card>
     needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let infos = apheresis.card.infos(store, [(apheresis.card.key_of(f)) for f in files])?
-    // One transaction for the whole batch: waiting for the disk once instead of once per photo.
+    // There is one transaction for the full batch. Thus the program waits for the disk one time, not one time for each
+    // photo.
     apheresis.db.script(mut db, "begin batch", "BEGIN IMMEDIATE")?
     errdefer apheresis.db.rollback(mut db)
     let jobs: Vec<Job> = []
@@ -81,7 +82,7 @@ pub fn load(
         if taken[i].reading is .Some(r) { apheresis.importer.store(mut db, root_id, files[i], r)? }
         let card = taken[i].card.clone()
         if apheresis.catalog.photo_id_by_rel(mut db, root_id, files[i].rel)? is .Some(id) {
-            // Photos nobody edited inherit the stars their XMP already has.
+            // Photos that the user did not edit get the stars that their XMP already has.
             if taken[i].stars > 0 { let _ = apheresis.catalog.seed_rating(mut db, id, taken[i].stars)? }
             if taken[i].descriptor is .Some(d) {
                 apheresis.grouping.store_descriptor(mut db, id, files[i].mtime_ns, d)?

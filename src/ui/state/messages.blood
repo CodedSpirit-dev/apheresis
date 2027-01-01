@@ -1,8 +1,8 @@
 namespace apheresis.app
 
-// What the window asks for and what the user does.
+// The requests of the window and the actions of the user.
 
-/// Work for the main loop.
+/// The work for the main loop.
 pub enum Out {
     Session(apheresis.session.Cmd)
     Large(apheresis.session.LargeRequest)
@@ -60,17 +60,17 @@ pub enum Msg {
     SetQuick(Quick)
     SetFolder(str)
     SetSimilarity(i64)
-    /// Sent a moment after the last move of the slider.
+    /// The program sends this message a short time after the last movement of the slider.
     Analyze(u64)
     PickFilter { field: apheresis.filters.Field, value: str, additive: bool }
     ClearFilter(apheresis.filters.Field)
     ClearFilters
-    /// `notch` is a step of a wheel, and false for the small steps of a trackpad.
+    /// `notch` is true for a step of a wheel, and false for the small steps of a trackpad.
     Scroll { dx: f64, dy: f64, notch: bool }
     ScrollSide { dy: f64, notch: bool }
     DragBar { bar: Bar, at: f64, start: bool }
     SetPhotoSize(f64)
-    /// Sent a moment after the last move of its slider.
+    /// The program sends this message a short time after the last movement of its slider.
     KeepPhotoSize(u64)
     SetAlbumName(str)
     ChoosePlace
@@ -114,7 +114,7 @@ pub enum Msg {
     OpenRenamer
     CloseRenamer
     SetPattern(str)
-    /// Sent a moment after the last change of the pattern.
+    /// The program sends this message a short time after the last change of the pattern.
     PlanRename(u64)
     Rename
     UndoRename

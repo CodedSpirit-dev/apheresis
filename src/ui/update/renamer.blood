@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Renaming dialog.
+// The dialog that renames the photos.
 
 fn State.open_renamer(mut s: State) {
     if !s.can_rename() { return }

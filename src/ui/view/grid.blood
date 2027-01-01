@@ -17,7 +17,7 @@ fn progress(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// On macOS the title and its buttons are in the toolbar; here is only what is happening.
+/// On macOS the title and its buttons are in the toolbar. This row shows only the current activity.
 fn grid_state(mut v: ui.View<Msg>, s: State) {
     let st = v.style(ui.Style { pad: ui.Insets.xy(PAD.to_f32(), 0.0), clip_children: true })
     v.row("head", ui.Box { h: .Fixed { pt: s.head_h().to_f32() }, align: .Center, gap: 10.0, style: st }) { mut v =>
@@ -78,7 +78,7 @@ fn grid_head(mut v: ui.View<Msg>, s: State) {
                 save_button(mut v, s)
                 press_big(mut v, s, "compare", s.t1(.MainCompare, "n", "$n"), .Primary, n >= 2 && n <= 4, .Compare)
             }
-            // The line keeps its place, so the button under it does not move while marking.
+            // The line always uses its space. Thus the button below it does not move while the user marks photos.
             small(mut v, s, "need", if n < 2 || n > 4 { s.t(.CompareNeedTwo) } else { " " })
             v.row("ratio", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
                 if s.crop != "none" { small(mut v, s, "now", s.crop) }
@@ -88,14 +88,14 @@ fn grid_head(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// Shown only while there are changes that are not in the files of the photos.
+/// Shows only while there are changes that are not in the files of the photos.
 fn save_button(mut v: ui.View<Msg>, s: State) {
     let n = s.unsaved()
     if n == 0 { return }
     press_big(mut v, s, "save", s.t1(.MainSave, "n", "$n"), .Secondary, !s.editor.busy, .SaveChanges)
 }
 
-/// A picture that covers its box, cut at the edges like the original `object-cover`.
+/// An image that fills its box. The box hides the edges of the image, the same as the original `object-cover`.
 fn cover(mut v: ui.View<Msg>, p: Picture, w: f64, h: f64, label: str) {
     let box = apheresis.compare.Size { w, h }
     let photo = apheresis.compare.Size { w: p.w, h: p.h }
@@ -108,7 +108,7 @@ fn cover(mut v: ui.View<Msg>, p: Picture, w: f64, h: f64, label: str) {
     }
 }
 
-/// The part of a picture its framing keeps, as big as the box allows.
+/// The part of an image that is in its crop frame, as large as the box permits.
 fn framed(mut v: ui.View<Msg>, p: Picture, w: f64, h: f64, ratio: f64, f: apheresis.framing.Framing, label: str) {
     let at = apheresis.compare.largest(apheresis.compare.Size { w, h }, ratio)
     let frame = apheresis.compare.Size { w: at.w, h: at.h }
@@ -146,7 +146,7 @@ fn check(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
 }
 
 fn stars(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
-    // Five stars and the bin have to fit in the smallest photos.
+    // The smallest photos must have space for five stars and the bin.
     let tight = s.card_w() < 180.0
     v.row("stars", ui.Box { align: .Center, gap: 2.0 }) { mut v =>
         for k in 1..6u64 {
@@ -161,7 +161,7 @@ fn stars(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
                     justify: .Center,
                 },
             ) { mut v =>
-                // The star of the current rating clears it.
+                // A click on the star of the current value removes the stars.
                 clickable(mut v, .Rate { id: c.id.clone(), stars: if c.rating == i { 0 } else { i } })
                 v.describe_label(s.t1(.PhotoRate, "n", "$i"))
                 symbol(
@@ -278,7 +278,7 @@ fn grid(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// With Alt (Option on a Mac) the wheel moves the photos sideways.
+/// With the Alt key (Option on a Mac), the wheel moves the photos to the left or to the right.
 fn wheel_msg(dx: f64, dy: f64, sideways: bool, notch: bool) -> Msg {
     if sideways { .Scroll { dx: dx + dy, dy: 0.0, notch } } else { .Scroll { dx, dy, notch } }
 }
@@ -293,8 +293,8 @@ fn grid_row(mut v: ui.View<Msg>, s: State, i: u64) {
             }
         }
         .Photos { section, from, to } => {
-            // Aligned to its right edge, a row wider than its box sticks out on the left: that is the
-            // horizontal scroll.
+            // The row aligns with the right edge of its box. If the row is wider than the box, it extends past the left
+            // edge. This makes the horizontal scroll.
             let right = PAD - s.scroll_x + (to - from).to_f64() * (s.card_w() + GAP) - GAP
             let cards = ui.Box { w: .Fixed { pt: right.to_f32() }, h: .Fill, gap: GAP.to_f32(), justify: .End }
             v.row_ix(i, ui.Box { h: height }) { mut v =>
@@ -308,7 +308,7 @@ fn grid_row(mut v: ui.View<Msg>, s: State, i: u64) {
     }
 }
 
-/// Round button that floats over the grid while there is another group below.
+/// The round button over the grid. It shows while there is one more group below.
 fn next_group_button(mut v: ui.View<Msg>, s: State) {
     if s.next_header().is_none() { return }
     let floating = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 16.0 } }
@@ -345,7 +345,7 @@ fn empty(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// Why a card has no picture.
+/// The reason why a card has no image.
 fn photo_problem(error: str) -> apheresis.texts.Key {
     if !error.contains(apheresis.preview.NO_HEIC_DECODER) { return .PhotoError }
     if std.os.target() is .Windows { .PhotoNeedsExtensions } else { .PhotoNeedsLibheif }

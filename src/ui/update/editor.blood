@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Metadata editor.
+// The metadata editor.
 
 fn State.open_editor(mut s: State) {
     let ids = s.dialog_targets()
@@ -9,7 +9,7 @@ fn State.open_editor(mut s: State) {
     if ids.len() == 1 { s.ask(.Details(ids)) }
 }
 
-/// Edits the catalog; `then_save` also writes the files afterwards.
+/// Edits the catalog. If there is a value in `then_save`, the program also writes the files.
 fn State.apply_edits(mut s: State, then_save: Option<bool>) {
     if s.editor.busy { return }
     if !s.editor.date_ok() {
@@ -43,7 +43,7 @@ fn State.set_destination(mut s: State, destination: apheresis.export.Destination
     s.picker = .None
 }
 
-/// Writes the files of every photo that still has changes to save.
+/// Writes the files of all the photos with changes that are not saved.
 fn State.save_pending(mut s: State, destination: apheresis.export.Destination) {
     if s.editor.busy || s.album.is_none() { return }
     s.editor.busy = true
@@ -51,7 +51,8 @@ fn State.save_pending(mut s: State, destination: apheresis.export.Destination) {
     s.ask(.Save { ids: [], destination, force: false })
 }
 
-/// What came of a save. With the editor closed, only what was not saved is worth telling.
+/// The result of a save operation. If the editor is closed, the program tells the user only about the photos that it
+/// did not save.
 fn State.saved(mut s: State, reports: Vec<apheresis.export.Report>) {
     s.editor.busy = false
     s.editor.reports = reports.clone()
@@ -64,7 +65,7 @@ fn State.saved(mut s: State, reports: Vec<apheresis.export.Report>) {
     }
 }
 
-/// Photos with changes that are not in their files yet.
+/// The photos with changes that are not in their files.
 pub fn State.unsaved(s: State) -> u64 {
     let n: u64 = 0
     for c in s.cards { if c.pending_metadata { n += 1 } }

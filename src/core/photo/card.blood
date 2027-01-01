@@ -1,6 +1,6 @@
 namespace apheresis.card
 
-/// What was read from the file. Stored as JSON beside the thumbnail.
+/// The data of the file. The program saves it as JSON with the thumbnail.
 @derive(std.Json)
 pub struct Info {
     /// `embedded-jpeg`, `native` or `unknown`.
@@ -19,23 +19,23 @@ pub struct Info {
 }
 
 pub struct Card {
-    /// Catalog id, or the file signature when the file could not be indexed.
+    /// The id in the catalog, or the signature of the file if the program could not index it.
     pub id: str
     pub path: str
     pub file: str
     pub format: str
-    /// Its key in the file of previews; empty when it has no picture.
+    /// The key of the card in the file of previews. Empty if it has no picture.
     pub thumb: str = ""
     pub info: Info = Info {}
     pub rating: i64 = 0
     pub selection: str = apheresis.catalog.PENDING
     pub reviewed: bool = false
     pub pending_metadata: bool = false
-    /// Problem of this file only; the rest of the folder is shown anyway.
+    /// A problem of this file only. The window continues to show the other photos of the folder.
     pub error: Option<str> = .None
 }
 
-/// The visible metadata of a photo, before its preview is known.
+/// The metadata of a photo that the window shows, before its preview is known.
 pub fn info_of(m: apheresis.exif.Meta) -> Info {
     Info {
         camera: m.camera_model.clone()
@@ -50,7 +50,7 @@ pub fn info_of(m: apheresis.exif.Meta) -> Info {
     }
 }
 
-/// Card of a file nothing is known about yet; its id is provisional.
+/// The card of a file without known data. Its id is temporary.
 pub fn blank(f: apheresis.importer.FoundFile) -> Card {
     Card { id: f.path.clone(), path: f.path.clone(), file: f.file_name.clone(), format: f.format.clone() }
 }

@@ -27,13 +27,13 @@ test "with the previews ready the originals are not read, neither to open nor to
         let files = apheresis.importer.scan(dir, true)?
         let first = load(mut db, root, store, files)?
         assert first[0].thumb != "" && first[1].thumb != "" && first[0].error.is_none()
-        // The originals disappear: whatever still works did not need them.
+        // The test deletes the originals. The functions that operate after this do not use them.
         for f in files { std.sys.Fs.remove(f.path)? }
         let again = load(mut db, root, store, files)?
         assert again.len() == 2 && again[0].error.is_none() && again[0].thumb == first[0].thumb && (again[0].info.width ?? 0) == 60
         let report = apheresis.grouping.analyze(mut db, store)?
         assert report.failed.is_empty() && report.reused == 2 && report.described == 0 && report.groups == 1
-        // Asking for new previews does need them, and says so without losing the photo.
+        // New previews use the originals. The program reports the error and does not lose the photo.
         apheresis.card.forget_all(store)
         let fresh = load(mut db, root, store, files)?
         assert fresh.len() == 2 && fresh[0].id == first[0].id && fresh[0].error.is_some()
@@ -86,7 +86,8 @@ test "a file of previews keeps its pictures and forgets what is gone" {
     }
 }
 
-/// The small picture of a camera file has to group like its big one, or loading fast would group worse.
+/// The small image of a camera file must go into the same group as its large image. If not, a fast load makes incorrect
+/// groups.
 test "the small picture of a real photo is described like its thumbnail" {
     provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let seen: u64 = 0
@@ -107,7 +108,8 @@ test "the small picture of a real photo is described like its thumbnail" {
     }
 }
 
-/// The camera files live in `fixtures/` and are not versioned, so absence skips it.
+/// The camera files are in `fixtures/`, and the repository does not include them. Thus if there is no file, the test
+/// skips it.
 test "a RAW is hashed only when it may have a copy" {
     provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let fixture = "fixtures/nef/nikon-z8/sesion-003/PHT_0002.NEF"

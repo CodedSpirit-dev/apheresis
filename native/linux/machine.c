@@ -1,4 +1,4 @@
-// What only the system knows, on Linux.
+// The data that only the system knows, on Linux.
 #include <stdint.h>
 
 #ifdef __linux__
@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The first mode of each monitor is its own resolution, written as `3840x2160`.
+// The first mode of each monitor is its own resolution, in the format `3840x2160`.
 int32_t apheresis_screen_edge(void) {
     int32_t edge = 0;
     glob_t found;
@@ -26,8 +26,8 @@ int32_t apheresis_screen_edge(void) {
     return edge;
 }
 
-// GNOME draws no title bar around the windows of Wayland, and the ui package draws none of its own. Through
-// X11 the window gets the title bar of GNOME. Call this before the first window opens.
+// GNOME draws no title bar around the windows of Wayland, and the ui package does not draw one. Through X11 the window
+// gets the title bar of GNOME. Call this function before the first window opens.
 void apheresis_ask_window_frame(void) {
     const char *desktop = getenv("XDG_CURRENT_DESKTOP"), *x11 = getenv("DISPLAY");
     if (desktop && strstr(desktop, "GNOME") && x11 && x11[0]) unsetenv("WAYLAND_DISPLAY");

@@ -1,6 +1,6 @@
 namespace apheresis.session
 
-/// Asks for folders where the system has no dialog of its own, so the window never waits for it.
+/// Asks for folders on systems that have no dialog of their own. Thus the window does not wait for the dialog.
 pub fn chooser(asks: std.sync.Channel<Purpose>, out: std.sync.Channel<Event>) needs { std.sys.Process } {
     loop {
         let got = try asks.recv()

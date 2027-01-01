@@ -4,7 +4,7 @@ fn shot(stem: str, move taken: Option<str>) -> Shot { Shot { folder: "/f", stem:
 
 fn stems(list: Vec<Named>) -> Vec<str> { [(n.stem.clone()) for n in list] }
 
-/// Does the turns on a set of names and returns who ended where; fails if a name was not free.
+/// Applies the turns to a set of names. True if each name was free and the final names are correct.
 fn replay(before: Vec<str>, after: Vec<str>) -> bool {
     let now: Vec<str> = before.clone()
     for t in turns(before, after) {
@@ -46,7 +46,7 @@ test "repeated and busy names get a number, whatever their case" {
     let _ = busy.insert(key("/f", "BODA"))
     let shots: Vec<Shot> = [shot("x", .None), shot("y", .None), shot("z", .None)]
     assert stems(names(parse("boda")?, shots, busy, false)) == ["boda (2)", "boda (3)", "boda (4)"]
-    // The name a skipped shot keeps is busy too.
+    // The name of a skipped shot is also not available.
     let mixed: Vec<Shot> = [shot("2026", .None), shot("y", .Some("2026-01-01"))]
     assert names(parse("{año}")?, mixed, Set.new<str>(), false)[1].stem == "2026 (2)"
 }

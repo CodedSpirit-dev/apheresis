@@ -2,7 +2,7 @@ namespace apheresis.app
 
 // The crop screen.
 
-/// A ratio: its tick says whether it is exported, its name shows its frame.
+/// A ratio. Its tick tells if the program exports the ratio. Its name shows the crop frame.
 fn ratio_choice(mut v: ui.View<Msg>, s: State, ratio: str) {
     let shown = s.cutter.ratio == ratio
     let on = s.cutter.picked.contains(ratio)
@@ -100,7 +100,7 @@ fn cut_export(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// On macOS the title, the way out and the next photo are in the toolbar.
+/// On macOS the title, the button to close and the next photo are in the toolbar.
 fn cut_head(mut v: ui.View<Msg>, s: State, id: str) {
     let c = s.cutter
     v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0 }) { mut v =>

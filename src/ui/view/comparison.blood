@@ -2,7 +2,7 @@ namespace apheresis.app
 
 // The comparison of 2 to 4 photos.
 
-/// Darkens what a frame leaves out and draws its thirds.
+/// Makes the area out of a crop frame darker, and draws the lines of the thirds.
 fn crop_marks(mut v: ui.View<Msg>, pane: apheresis.compare.Size, f: apheresis.compare.Rect, label: str) {
     let (x, y, w, h) = (f.x.to_f32(), f.y.to_f32(), f.w.to_f32(), f.h.to_f32())
     let (pw, ph) = (pane.w.to_f32(), pane.h.to_f32())
@@ -27,8 +27,8 @@ fn crop_marks(mut v: ui.View<Msg>, pane: apheresis.compare.Size, f: apheresis.co
     }
 }
 
-/// The picture at its view. Layout centres it fitted to the pane; the scale and its anchor move
-/// the wanted point to the centre, and `clamp_view` keeps that anchor inside the picture.
+/// The image at its view. The layout puts the full image at the center of the pane. The scale and its anchor move the
+/// selected point to the center, and `clamp_view` holds that anchor in the image.
 fn inspected(mut v: ui.View<Msg>, s: State, ix: u64) {
     let id = s.compare.panes[ix].id
     let fit = apheresis.compare.rendered(s.image_size(id), s.pane(), apheresis.compare.View {})
@@ -74,7 +74,7 @@ fn pane(mut v: ui.View<Msg>, s: State, ix: u64) {
                 .Move => if dragging { .Send(Msg.PaneMove { pane: ix, x, y }) } else { .Pass }
                 .Up { .. } => .Send(Msg.PaneUp)
                 .Cancel => .Send(Msg.PaneUp)
-                // A trackpad pinch arrives as Ctrl and the wheel.
+                // A pinch on a trackpad arrives as the Ctrl key and the wheel.
                 .Wheel { dy, .. } => .Send(Msg.PaneWheel {
                     pane: ix,
                     x,
@@ -128,7 +128,7 @@ fn compare_tools(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// On macOS the title and the way out are in the toolbar.
+/// On macOS the title and the button to close are in the toolbar.
 fn compare_head(mut v: ui.View<Msg>, s: State) {
     v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center }) { mut v =>
         say(mut v, "title", s.t(.CompareTitle), 20.0, s.look.text, ui.FACE_SEMIBOLD)
@@ -137,7 +137,7 @@ fn compare_head(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// What macOS has in its toolbar.
+/// The controls that macOS has in its toolbar.
 fn view_tools(mut v: ui.View<Msg>, s: State) {
     let linked = s.compare.linked
     let link = s.t(if linked { .CompareSyncDisable } else { .CompareSyncEnable })

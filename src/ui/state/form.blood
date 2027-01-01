@@ -1,8 +1,9 @@
 namespace apheresis.form
 
-// Metadata editor form. For one photo it shows the stored values: leaving one alone keeps it and
-// emptying it clears it. For several photos every field has an explicit mode, "keep" at first, so
-// nothing is overwritten silently.
+// The form of the metadata editor. For one photo, it shows the stored values. If the user does not change a value, the
+// value stays. If the user deletes the text, the program deletes the value.
+// For many photos, each field has an explicit mode, and the first mode is "keep". Thus the program does not overwrite a
+// value without a clear instruction.
 
 @derive(Copy, Eq)
 pub enum Field { Title, Description, Keywords, Author, Copyright, Date }
@@ -18,7 +19,7 @@ pub fn Field.index(f: Field) -> u64 {
     match f { .Title => 0, .Description => 1, .Keywords => 2, .Author => 3, .Copyright => 4, .Date => 5 }
 }
 
-/// Stored value as the text the editor shows.
+/// The stored value as the text that the editor shows.
 pub fn stored(e: Option<apheresis.edit.Edits>, f: Field) -> str {
     let .Some(x) = e else { return "" }
     match f {
@@ -31,13 +32,13 @@ pub fn stored(e: Option<apheresis.edit.Edits>, f: Field) -> str {
     }
 }
 
-/// What to do with a field when one photo is edited.
+/// The operation on a field when the user edits one photo.
 pub fn single(before: str, after: str) -> apheresis.edit.TextOp {
     if after == before { return .Keep }
     if after.trim().is_empty() { .Clear } else { .Replace(after.clone()) }
 }
 
-/// What to do with a field when several photos are edited.
+/// The operation on a field when the user edits many photos.
 pub fn batch(mode: Mode, value: str) -> apheresis.edit.TextOp {
     let empty = value.trim().is_empty()
     match mode {
@@ -57,7 +58,7 @@ fn words(op: apheresis.edit.TextOp) -> apheresis.edit.ListOp {
     }
 }
 
-/// Patch from one operation per field, in the order of [[FIELDS]].
+/// The patch from one operation for each field, in the order of [[FIELDS]].
 pub fn patch(ops: Vec<apheresis.edit.TextOp>) -> apheresis.edit.Patch {
     apheresis.edit.Patch {
         title: ops[0].clone()

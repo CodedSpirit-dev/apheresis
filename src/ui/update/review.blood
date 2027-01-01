@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Marks, stars, discards and manual groups. The catalog answers with the new state.
+// The marks, the stars, the discarded photos and the manual groups. The catalog answers with the new state.
 
 fn State.mark_all(mut s: State) {
     for card in s.cards { if s.in_view(card) { let _ = s.marked.insert(card.id.clone()) } }

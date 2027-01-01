@@ -1,6 +1,6 @@
 namespace apheresis.exif
 
-// Every tag as readable text, kept as it was read.
+// Gives each tag as text, with the value that the file has.
 
 fn tag_name(tag: u64) -> str {
     match tag {
@@ -68,7 +68,7 @@ fn tag_name(tag: u64) -> str {
     }
 }
 
-/// Longest list of numbers kept as text; longer or opaque values keep only their size.
+/// The longest list of numbers that stays as text. For longer or unknown values, only the size stays.
 const RAW_LIMIT: u64 = 64
 
 fn shown(data: [u8], tiff: Tiff, e: Entry) -> str {
@@ -99,8 +99,8 @@ fn signed(v: u64, size: u64) -> i64 {
     if v < limit { v.to_i64() } else { v.to_i64() - (limit * 2).to_i64() }
 }
 
-/// Every EXIF value as the file has it, by tag name, so edits never lose the original. The main
-/// image wins over its thumbnail.
+/// All the EXIF values as the file has them, by tag name, so that an edit does not lose the original. The main image
+/// has priority over its thumbnail.
 pub fn raw_values(data: [u8]) -> Map<str, str> {
     let out = Map.new<str, str>()
     let .Some(tiff) = parse(data) else { return out }

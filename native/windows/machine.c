@@ -1,4 +1,4 @@
-// What only the system knows: the size of the monitors, its language, and how the window is drawn.
+// The data that only the system knows: the size of the monitors, its language and how it draws the window.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -18,7 +18,7 @@ static BOOL CALLBACK measure(HMONITOR monitor, HDC dc, LPRECT rect, LPARAM out) 
     return TRUE;
 }
 
-// Long side of the biggest monitor in pixels; 0 when it is not known.
+// The long side of the largest monitor in pixels. It is 0 if the system does not know it.
 int32_t apheresis_screen_edge(void) {
     int32_t edge = 0;
     DPI_AWARENESS_CONTEXT before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -27,10 +27,10 @@ int32_t apheresis_screen_edge(void) {
     return edge;
 }
 
-// 1 for Spanish, 2 for any other language, 0 when it is not known.
+// Returns 1 for Spanish, 2 for all other languages, and 0 if the system does not know the language.
 int32_t apheresis_system_language(void) { return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH ? 1 : 2; }
 
-// 1 when the user prefers light programs, and 2 more when they ask for high contrast.
+// Returns 1 if the user prefers light programs, and adds 2 if the user asks for high contrast.
 int32_t apheresis_system_look(void) {
     DWORD light = 0, size = sizeof(light);
     HIGHCONTRASTW contrast = { .cbSize = sizeof(contrast) };
@@ -40,7 +40,7 @@ int32_t apheresis_system_look(void) {
     return (light ? 1 : 0) | (known && (contrast.dwFlags & HCF_HIGHCONTRASTON) ? 2 : 0);
 }
 
-// The installer leaves the icon beside the program. Without it, Windows shows its own.
+// The installer puts the icon in the folder of the program. Without that icon, Windows shows its own.
 static HICON icon_of(int size) {
     wchar_t path[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
@@ -64,7 +64,7 @@ static BOOL CALLBACK paint_title(HWND window, LPARAM light) {
     return TRUE;
 }
 
-// The title bar belongs to Windows: it only asks whether it is light or dark.
+// The title bar belongs to Windows. The program only tells Windows if the title bar is light or dark.
 void apheresis_window_look(int32_t light, int32_t strong, int32_t accent) {
     (void)strong; (void)accent;
     EnumThreadWindows(GetCurrentThreadId(), paint_title, light);

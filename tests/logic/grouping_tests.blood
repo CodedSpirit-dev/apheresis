@@ -2,8 +2,8 @@ namespace apheresis.grouping
 
 const T0: i64 = 1700000000000
 
-/// Synthetic 96x64 scene: `pattern` picks the background, `pos` the x of a white square and `seed`
-/// a faint noise, so burst frames differ only in the last two.
+/// A synthetic scene of 96x64. `pattern` selects the background. `pos` is the x position of a white square. `seed`
+/// makes a small quantity of noise. Thus the frames of a burst are different only in `pos` and `seed`.
 fn scene(pattern: u64, pos: u64, seed: u64) -> image.Image {
     let pixels: Vec<u8> = []
     for y in 0..64 {
@@ -25,7 +25,7 @@ fn add(mut db: bsqlite.Database, dir: str, name: str, format: str, img: image.Im
     apheresis.support.add_photo(mut db, name, name, format, epoch)?
 }
 
-/// Groups as text: members sorted inside each group, groups by first photo.
+/// The groups as text. The members are in order in each group, and the groups are in the order of their first photo.
 fn shown(mut db: bsqlite.Database) -> str needs { std.sys.Fs } fails { apheresis.Error } {
     let out: Vec<str> = []
     for g in list_groups(mut db)? {
@@ -40,7 +40,7 @@ test "a burst groups, other scenes stay apart and identity is stable" {
     provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-burst")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        // Without a file of previews everything is worked out from the photos.
+        // Without a file of previews, the program calculates all the data from the photos.
         let store = apheresis.card.PreviewFile.none()
         defer apheresis.card.PreviewFile.release(move store)
         let db = apheresis.support.catalog(tmp.path())?
@@ -54,14 +54,14 @@ test "a burst groups, other scenes stay apart and identity is stable" {
         assert similarity(describe_image(scene(1, 10, 9))?, describe_image(scene(2, 50, 7))?) < 40
         let first = list_groups(mut db)?
         assert (first[0].cover_photo_id ?? "") == "b0.jpg"
-        // A new frame of the burst joins the same group.
+        // A new frame of the burst goes into the same group.
         add(mut db, tmp.path(), "b4.jpg", "JPG", scene(0, 31, 9), .Some(T0 + 50))?
         let again = analyze(mut db, store)?
         assert again.described == 1 && again.reused == 6
         let second = list_groups(mut db)?
         assert second.len() == 1 && second[0].id == first[0].id && second[0].members.len() == 5
         assert (second[0].cover_photo_id ?? "") == "b0.jpg"
-        // A changed file is described again, replacing its descriptor.
+        // The program describes a changed file again and replaces its descriptor.
         let _ = apheresis.db.run(mut db, "touch", "UPDATE photos SET file_mtime_ns = 2 WHERE id = 'b0.jpg'", [])?
         assert analyze(mut db, store)?.described == 1
         let n = apheresis.db.query(mut db, "count", "SELECT count(*) FROM descriptors", [])?
@@ -73,7 +73,7 @@ test "photos without a date are compared with all; a day away stays out" {
     provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-undated")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        // Without a file of previews everything is worked out from the photos.
+        // Without a file of previews, the program calculates all the data from the photos.
         let store = apheresis.card.PreviewFile.none()
         defer apheresis.card.PreviewFile.release(move store)
         let db = apheresis.support.catalog(tmp.path())?
@@ -89,7 +89,7 @@ test "photos without a date are compared with all; a day away stays out" {
     }
 }
 
-/// Descriptor with the lowest `n` hash bits set and a flat colour.
+/// A descriptor with the lowest `n` hash bits set and one color.
 fn bits(n: u64) -> Descriptor {
     let color: Vec<u8> = Vec.filled(COLOR_LEN, 100)
     Descriptor { hash: (1u64 << n) - 1, color }
@@ -100,7 +100,7 @@ test "the similarity scale and no chaining" {
     assert similarity(bits(0), bits(8)) == 88
     assert similarity(bits(0), bits(16)) == 75
     assert similarity(bits(0), bits(32)) == 50
-    // 0~8 and 8~16 reach 85 %, 0~16 does not: the three never form one group.
+    // The pairs 0~8 and 8~16 get 85 %, but 0~16 does not. Thus the three photos do not make one group.
     let nodes: Vec<Node> = []
     for n in [0u64, 8u64, 16u64] { nodes.push(Node { epoch_ms: .Some(T0), descriptor: bits(n) }) }
     let strict = cluster(nodes, 85, 1000)
@@ -114,7 +114,7 @@ test "manual corrections survive a new analysis and ratings are untouched" {
     provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-manual")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        // Without a file of previews everything is worked out from the photos.
+        // Without a file of previews, the program calculates all the data from the photos.
         let store = apheresis.card.PreviewFile.none()
         defer apheresis.card.PreviewFile.release(move store)
         let db = apheresis.support.catalog(tmp.path())?
@@ -155,7 +155,7 @@ test "exact duplicates and RAW+JPEG pairs" {
     provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-pairs")?
         defer std.r#test.TempDir.close_quiet(move tmp)
-        // Without a file of previews everything is worked out from the photos.
+        // Without a file of previews, the program calculates all the data from the photos.
         let store = apheresis.card.PreviewFile.none()
         defer apheresis.card.PreviewFile.release(move store)
         let db = apheresis.support.catalog(tmp.path())?
@@ -163,17 +163,18 @@ test "exact duplicates and RAW+JPEG pairs" {
         let img = scene(0, 30, 1)
         add(mut db, tmp.path(), "DSC_0001.NEF", "NEF", img, .Some(T0))?
         add(mut db, tmp.path(), "DSC_0001.JPG", "JPG", img, .Some(T0 + 400))?
-        // Same name an hour later: a reused counter, not a pair.
+        // The same name one hour later. The camera used the same number again, and the files are not a pair.
         add(mut db, tmp.path(), "DSC_0002.NEF", "NEF", img, .Some(T0))?
         add(mut db, tmp.path(), "DSC_0002.JPG", "JPG", img, .Some(T0 + 3600000))?
-        // No date on either side: accepted by name.
+        // The two files have no date. The program accepts the pair by name.
         add(mut db, tmp.path(), "DSC_0003.ARW", "ARW", img, .None)?
         add(mut db, tmp.path(), "dsc_0003.jpg", "JPG", scene(1, 30, 1), .None)?
         let report = analyze(mut db, store)?
-        // The files named as RAW hold a JPEG here, so they are reported and still paired.
+        // The RAW files of this test contain a JPEG. Thus the report includes them, and the program also makes the
+        // pairs.
         assert report.failed.len() == 3 && report.described == 3
         assert report.raw_jpeg_pairs == 2 && report.exact_duplicate_sets == 1
-        // Only photos with the same size and date are read whole to compare them.
+        // The program reads the full files only if they have the same size and date, and then it compares them.
         assert exact_duplicate_sets(mut db)?[0].len() == 3
         let sql = "SELECT group_concat(raw_photo_id || '=' || jpeg_photo_id || stars_synced, ' ') FROM (SELECT * FROM pairs_raw_jpeg ORDER BY raw_photo_id)"
         assert (apheresis.db.get_text(apheresis.db.query(mut db, "pairs", sql, [])?, 0, 0) ?? "") == "DSC_0001.NEF=DSC_0001.JPG0 DSC_0003.ARW=dsc_0003.jpg0"

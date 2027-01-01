@@ -1,14 +1,14 @@
 namespace apheresis.source
 
-// The only place where an original is read to import it, and as little of it as possible.
+// Only this file reads an original to import it, and it reads the minimum quantity of data.
 
 pub struct Source {
     pub data: Vec<u8>
-    /// `false` when only the start of the file was read.
+    /// `false` if the program read only the start of the file.
     pub whole: bool
 }
 
-/// The start of a photo when it carries a small picture, else what [[read]] gives.
+/// The start of a photo if it has a small picture. If not, the same data as [[read]].
 pub fn quick(path: str, format: str) -> Source needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if apheresis.is_raw(format) || format == "JPG" {
         let size = apheresis.system.stat(path)?.len
@@ -20,17 +20,17 @@ pub fn quick(path: str, format: str) -> Source needs { std.sys.Fs, apheresis.sys
     read(path, format)?
 }
 
-/// The whole photo in a form the program can read: its file, or the JPEG that stands for a HEIC.
+/// The full photo in a form that the program can read: its file, or the JPEG that replaces a HEIC.
 pub fn whole(path: str, format: str) -> Vec<u8> needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     let data = apheresis.system.read(path)?
     if format != "HEIC" { return data }
     apheresis.preview.heic_as_jpeg(apheresis.system.decode_heic(path, data)?, data)?
 }
 
-/// Enough of a JPEG to know its size.
+/// The quantity of data that is sufficient to know the size of a JPEG.
 const PROBE_BYTES: u64 = 65_536
 
-/// The biggest picture of a photo, read without the rest of a RAW, and its orientation.
+/// The largest picture of a photo and its orientation. The function does not read the other parts of a RAW.
 pub fn biggest(path: str, format: str) -> (Vec<u8>, i64) needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if apheresis.is_raw(format) {
         let size = apheresis.system.stat(path)?.len
@@ -55,7 +55,7 @@ pub fn biggest(path: str, format: str) -> (Vec<u8>, i64) needs { std.sys.Fs, aph
     apheresis.preview.biggest(path, format, whole(path, format)?)?
 }
 
-/// What the thumbnail needs: the start of a RAW when it is enough, or the whole file.
+/// The data for the thumbnail: the start of a RAW if it is sufficient, or the full file.
 pub fn read(path: str, format: str) -> Source needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if apheresis.is_raw(format) && apheresis.system.stat(path)?.len > apheresis.preview.HEAD_BYTES {
         let head = apheresis.system.read_part(path, 0, apheresis.preview.HEAD_BYTES)?

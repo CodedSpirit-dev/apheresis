@@ -1,5 +1,5 @@
-// Keeps the keys of the AI services in the keyring of the desktop, GNOME Keyring or KWallet, through
-// libsecret. It is looked for when it is needed, so Apheresis also runs without it.
+// Saves the keys of the AI services in the keyring of the desktop, GNOME Keyring or KWallet, through libsecret. The
+// program looks for libsecret when it is necessary. Thus Apheresis also operates without it.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,10 +10,10 @@
 #include <string.h>
 #include <time.h>
 
-// The keyring can ask the user for its password, so it gets a while. Some desktops lose that question.
+// The keyring can ask the user for its password. Thus the time limit is long. Some desktops lose that question.
 enum { NAME_ROOM = 64, KEY_ROOM = 4096, WAIT_SECONDS = 60 };
 
-// What `secret-schema.h` declares.
+// The declarations of `secret-schema.h`.
 typedef struct {
     const char *name;
     int flags;
@@ -49,7 +49,7 @@ static void load(void) {
     if (!disconnect || !new_stop || !pull_stop || !free_object) store = NULL, lookup = NULL, clear = NULL;
 }
 
-// Stops a call to the keyring that takes too long.
+// Stops a call to the keyring that takes too much time.
 typedef struct { void *stop; int over; pthread_t thread; pthread_mutex_t lock; pthread_cond_t changed; } Limit;
 
 static void *watch(void *given) {
@@ -65,7 +65,7 @@ static void *watch(void *given) {
     return NULL;
 }
 
-// 0 when there is no thread to spare.
+// Returns 0 if the system cannot start a thread.
 static int start(Limit *l) {
     *l = (Limit){ .stop = new_stop(), .lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER };
     if (pthread_create(&l->thread, NULL, watch, l) == 0) return 1;
@@ -73,7 +73,7 @@ static int start(Limit *l) {
     return 0;
 }
 
-// A keyring that failed may have started again, so the next call looks for it.
+// If the keyring failed, it is possible that it started again. Thus the next call looks for it.
 static void finish(Limit *l, int failed) {
     pthread_mutex_lock(&l->lock);
     l->over = 1;
@@ -84,7 +84,7 @@ static void finish(Limit *l, int failed) {
     free_object(l->stop);
 }
 
-// A string of C. 0 when it does not fit.
+// A string of C. Returns 0 if the text does not fit.
 static int text_of(const uint8_t *from, uint64_t len, char *out, size_t room) {
     if (len >= room) return 0;
     memcpy(out, from, len);
@@ -92,7 +92,7 @@ static int text_of(const uint8_t *from, uint64_t len, char *out, size_t room) {
     return 1;
 }
 
-// Saves a key, or deletes it when it is empty. 1 when it is done.
+// Saves a key, or deletes it if the new key is empty. Returns 1 when it is complete.
 int32_t apheresis_key_save(const uint8_t *name, uint64_t name_len, const uint8_t *key, uint64_t len) {
     char service[NAME_ROOM], text[KEY_ROOM];
     pthread_once(&once, load);
@@ -107,7 +107,7 @@ int32_t apheresis_key_save(const uint8_t *name, uint64_t name_len, const uint8_t
     return !problem;
 }
 
-// Length of a saved key, which goes to `out`; 0 when there is none.
+// Writes a saved key to `out` and returns its length. Returns 0 if there is no key.
 int32_t apheresis_key_read(const uint8_t *name, uint64_t name_len, uint8_t *out, uint64_t cap) {
     char service[NAME_ROOM];
     pthread_once(&once, load);

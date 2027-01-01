@@ -1,6 +1,6 @@
 namespace apheresis.app
 
-// Changes that come from the background.
+// The changes that come from the background workers.
 
 fn State.set_pending(mut s: State, pending: Vec<str>) {
     let ids = Set.new<str>()
@@ -42,7 +42,7 @@ fn action_error(s: State, a: apheresis.session.Action) -> str {
     match a { .Analysis => s.t(.ErrorsAnalysis), _ => s.t(.ErrorsSaveState) }
 }
 
-/// Applies what a worker reports. Pictures are not handled here: the main loop uploads them.
+/// Applies the report of a worker. This function does not use the images, because the main loop uploads them.
 pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
     match move e {
         // Albums
@@ -122,7 +122,8 @@ pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
         .Folder { purpose, path } => s.folder_chosen(purpose, path)
         .Failed { action, cause, message } => s.failed(action, cause, message)
 
-        // Nothing to show. After `LargeFailed` the thumbnail stays: comparing still works with it.
+        // These events have nothing to show. After `LargeFailed` the thumbnail stays, and the comparison still operates
+        // with it.
         .Filled | .Sharp { .. } | .Thumb { .. } | .Large { .. } | .LargeFailed { .. } => {}
     }
 }
@@ -169,7 +170,7 @@ fn State.set_groups(mut s: State, groups: Vec<apheresis.grouping.GroupInfo>, dup
     s.in_group = Set.new<str>()
     s.groups = []
     for group in groups {
-        // Photos that are no longer in the folder do not make a group.
+        // Photos that are not in the folder now do not make a group.
         let present: Vec<str> = [id.clone() for id in group.members if s.at(id).is_some()]
         if present.len() < 2 { continue }
         for id in group.members { let _ = s.in_group.insert(id.clone()) }
@@ -180,7 +181,7 @@ fn State.set_groups(mut s: State, groups: Vec<apheresis.grouping.GroupInfo>, dup
     s.stale = true
 }
 
-/// Shows the stored metadata of the photo being edited. What the user typed meanwhile stays.
+/// Shows the stored metadata of the photo in the editor. The text that the user typed during that time stays.
 fn State.fill_editor(mut s: State, edits: Vec<apheresis.edit.Edits>) {
     let expected = s.editor.ids.len() == 1 && edits.len() == 1 && edits[0].photo_id == s.editor.ids[0]
     if !expected { return }
@@ -239,7 +240,7 @@ fn State.failed(mut s: State, action: apheresis.session.Action, cause: apheresis
     }
 }
 
-/// The catalog took the edits (or some of them failed): save the files, or show the form again.
+/// The catalog accepted the edits, or some of them failed. The program saves the files or shows the form again.
 fn State.edited(mut s: State, failed: Vec<apheresis.edit.Failure>) {
     let lines: Vec<str> = [("${s.name(f.photo_id)}: ${f.message}") for f in failed]
     s.editor.busy = false
@@ -265,7 +266,7 @@ fn State.start_analysis(mut s: State) {
     s.outbox.push(.Session(.Analyze { threshold: s.similarity }))
 }
 
-/// The user picked a folder, or `.None` when they changed their mind.
+/// The folder that the user selected, or `.None` if the user canceled the dialog.
 pub fn State.folder_chosen(mut s: State, purpose: apheresis.session.Purpose, move path: Option<str>) {
     let .Some(folder) = move path else { return }
     match purpose {

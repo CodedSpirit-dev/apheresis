@@ -1,6 +1,7 @@
 namespace apheresis.source
 
-/// The samples live in `fixtures/` and are not versioned, so absence skips them.
+/// The samples are in `fixtures/`, and the repository does not include them. Thus if there is no sample, the test skips
+/// it.
 test "a HEIC photo is read upright with its metadata, or the error says what to install" {
     provide { std.sys.Host, apheresis.system.Heic } {
         for (name, wide) in [("upright", true), ("turned", false)] {
