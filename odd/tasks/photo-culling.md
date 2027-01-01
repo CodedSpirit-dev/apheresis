@@ -410,7 +410,7 @@ The Route column identifies the current code. For T01 to T14, the original imple
 4. **macOS:** sign and notarize the `.app` with an Apple developer account, and test Intel processors, full screen, VoiceOver and the folder dialog by hand.
 5. **Linux:** test a real graphics card; the virtual machines draw with the processor.
 6. **Grouping quality (T07):** calibrate the 0.5/0.30 weights with the reference of L12. The origin of that reference must be confirmed by the user.
-7. **Camera variants:** ARW is verified only for ILCE-1, ILCE-7M3 and ILCE-7M4, and NEF only for NIKON Z 8 and two older cameras. HEIC needs real files of a phone, and the High Efficiency compression of Nikon is not developed.
+7. **Camera variants:** ARW is verified only for ILCE-1, ILCE-7M3 and ILCE-7M4, and NEF only for two older cameras; the files of the NIKON Z 8 are High Efficiency and use their JPEG. Lossless files of a NIKON Z 8 are not tested. HEIC needs real files of a phone.
 
 ## Decisions
 
@@ -436,6 +436,7 @@ The Route column identifies the current code. For T01 to T14, the original imple
 
 | Area | Selection | Evidence |
 | --- | --- | --- |
+| Nikon High Efficiency | Not developed: the embedded JPEG is the photo, and the README says it as a limit of its own. The compression is based on JPEG XS, which has a patent pool | User decision, 2027-01-01; jpegxspool.com |
 | RAW decoder | `rawler` 0.8.0 (updated 2026-08-30). `libraw-rs` 0.0.4 (2021) was rejected as obsolete | crates.io API |
 | EXIF | `kamadak-exif` 0.6.1 | crates.io API |
 | SQLite | `rusqlite` 0.40.2 with the `bundled` feature | crates.io API |

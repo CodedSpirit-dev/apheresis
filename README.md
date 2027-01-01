@@ -148,8 +148,7 @@ RAW and the JPEG of a shot never share a file. Some programs look for `<photo>.x
 
 - **RAW (ARW, NEF, DNG).** The cards show the JPEG that your camera left inside the RAW, which is fast. When you compare or
   crop, Apheresis develops the data of the sensor and learns the colours from that JPEG. Tested with files of the Sony
-  α1, α7 III and α7 IV, of the Nikon Z 8 and older Nikon cameras, and with DNG files of a phone. NEF files with *High Efficiency*
-  compression are not developed: their JPEG is used.
+  α1, α7 III and α7 IV, of older Nikon cameras, and with DNG files of a phone.
 - **HEIC and HEIF.** Your system decodes them. On Windows you need two extensions of Microsoft Store: *HEIF Image Extensions*
   and *HEVC Video Extensions*. On Linux the package brings what is needed. If something is missing, the photo says what to install.
 
@@ -223,6 +222,7 @@ Other documents: [rules for the code and for agents](AGENTS.md), [human legibili
 
 ### Limits
 
+- Apheresis does not develop Nikon HE or HE★ NEF files: it uses the JPEG inside them.
 - RAW development has no controls: Apheresis is not an editor.
 - An album opened with this version does not open with an earlier one.
 - The same album cannot be open in two windows.
@@ -389,8 +389,7 @@ parte del nombre para que el RAW y el JPEG de una toma nunca compartan archivo. 
 
 - **RAW (ARW, NEF, DNG).** Las tarjetas muestran el JPEG que tu cámara dejó dentro del RAW, que es rápido. Al comparar o
   recortar, Apheresis revela los datos del sensor y aprende los colores de ese JPEG. Probado con archivos de las Sony α1,
-  α7 III y α7 IV, de la Nikon Z 8 y de cámaras Nikon anteriores, y con DNG de un teléfono. Los NEF con compresión *High Efficiency*
-  no se revelan: se usa su JPEG.
+  α7 III y α7 IV, de cámaras Nikon anteriores, y con DNG de un teléfono.
 - **HEIC y HEIF.** Los decodifica tu sistema. En Windows hacen falta dos extensiones de Microsoft Store: *Extensiones de
   imagen HEIF* y *Extensiones de vídeo HEVC*. En Linux, el paquete trae lo necesario. Si falta algo, la foto dice qué instalar.
 
@@ -464,6 +463,7 @@ Otros documentos, en inglés: [reglas del código y para agentes](AGENTS.md),
 
 ### Límites
 
+- Apheresis no revela los NEF HE ni HE★ de Nikon: usa su JPEG interno.
 - El revelado RAW no tiene controles: Apheresis no es un editor.
 - Un álbum abierto con esta versión no se abre con una anterior.
 - El mismo álbum no puede estar abierto en dos ventanas.
