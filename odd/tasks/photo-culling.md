@@ -660,3 +660,9 @@ The package, namespaces, texts, environment variables and data folder were renam
 - **Change:** the README shows ten GIF files in `docs/media/`: five steps, each on Windows 11 and on macOS. The sentence about Spanish names in the patterns was removed, because the window shows them in its own language.
 - **Photos:** 16 public photos of Wikimedia Commons, listed in `docs/media/README.md`. No photo of the user appears, and the paths of folders are blurred.
 - **Evidence:** the recordings were seen step by step on both systems. The code did not change.
+
+### L40. 2026-12-31: version 0.1.0-alpha
+
+- **Change:** the version is 0.1.0-alpha, and the README links to the downloads for Windows and for a Mac with Apple silicon.
+- **Evidence:** `blood test --release` passed 162/162 on macOS 27.3 and on Windows 11. The programs of the release opened and imported public photos on both systems.
+- **Limit:** the programs are not signed with a paid certificate, so both systems show a warning the first time.

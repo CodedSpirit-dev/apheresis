@@ -92,8 +92,9 @@ The preview shows each name before the change, and you can undo it.
 
 ### Status
 
-**Version 0.0.1-alpha (pre-alpha).** It is being tested: it can fail, and it can change without notice. Work with
-copies of your photos.
+**Version 0.1.0-alpha (pre-alpha).** [Download it](https://github.com/CodedSpirit-dev/apheresis/releases) for
+Windows or for a Mac with Apple silicon. It is being tested: it can fail, and it can change without notice. Work
+with copies of your photos.
 
 | Feature | Today |
 | --- | --- |
@@ -290,7 +291,8 @@ patrón. La vista previa enseña cada nombre antes del cambio, y se puede deshac
 
 ### Estado
 
-**Versión 0.0.1-alpha (pre-alfa).** Está en pruebas: puede fallar y cambiar sin aviso. Trabaja con copias de tus
+**Versión 0.1.0-alpha (pre-alfa).** [Descárgala](https://github.com/CodedSpirit-dev/apheresis/releases) para
+Windows o para Mac con Apple silicon. Está en pruebas: puede fallar y cambiar sin aviso. Trabaja con copias de tus
 fotos.
 
 | Función | Hoy |
