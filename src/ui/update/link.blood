@@ -1,0 +1,77 @@
+namespace apheresis.app
+
+// The service that suggests stars: which one, its key and its model. Every change is saved at once.
+
+fn State.open_link(mut s: State) {
+    s.link.open = true
+    s.picker = .None
+    // On macOS the settings are another window, which would cover the dialog.
+    if s.look.mac { s.prefs.open = false }
+    if s.link.to.is_some() { s.outbox.push(.Advise(.LookForKey)) }
+}
+
+fn State.close_link(mut s: State) {
+    s.link.open = false
+    s.link.key = ""
+    s.picker = .None
+}
+
+fn State.set_service(mut s: State, service: apheresis.decision.Service) {
+    s.picker = .None
+    if s.link.to is .Some(to) && to.service == service { return }
+    s.link = Link { open: s.link.open }
+    s.connect(apheresis.decision.connection(service))
+    s.outbox.push(.Advise(.LookForKey))
+}
+
+fn State.change_link(mut s: State, address: Option<str>, model: Option<str>) {
+    let .Some(before) = s.link.to else { return }
+    let to = before.clone()
+    if address is .Some(text) { to.address = text.clone() }
+    if model is .Some(text) { to.model = text.clone() }
+    s.link.problem = .None
+    if address.is_some() {
+        s.link.works = false
+        s.link.models = []
+    }
+    s.connect(to)
+}
+
+fn State.connect(mut s: State, to: apheresis.decision.Connection) {
+    s.link.to = .Some(to.clone())
+    s.save(AI_SERVICE, to.service.code())
+    s.save(AI_ADDRESS, to.address)
+    s.save(AI_MODEL, to.model)
+    s.outbox.push(.Advise(.Use(to.clone())))
+}
+
+fn State.keep_key(mut s: State) {
+    let key = s.link.key.trim()
+    if key == "" { return }
+    s.link.key = ""
+    s.outbox.push(.Advise(.KeepKey(key)))
+    s.check_link()
+}
+
+/// What the service said was about the old key.
+fn State.forget_key(mut s: State) {
+    s.link.problem = .None
+    s.link.works = false
+    s.outbox.push(.Advise(.KeepKey("")))
+}
+
+fn State.check_link(mut s: State) {
+    if s.link.checking || s.link.to.is_none() { return }
+    s.link.checking = true
+    s.link.problem = .None
+    s.outbox.push(.Advise(.Check))
+}
+
+/// A server with one model needs no choice.
+fn State.link_checked(mut s: State, models: Vec<str>, problem: Option<apheresis.decision.Problem>) {
+    s.link.checking = false
+    s.link.works = problem.is_none()
+    s.link.problem = problem.clone()
+    s.link.models = models.clone()
+    if s.link.to is .Some(to) && to.model == "" && models.len() == 1 { s.change_link(.None, .Some(models[0].clone())) }
+}

@@ -1,0 +1,118 @@
+namespace apheresis.raw
+
+// Gives each pixel the two colours it did not measure and turns the light into a picture. The missing
+// colours follow the detail of the one measured (Malvar, He and Cutler, 2004).
+
+/// Places beyond an edge are taken from inside, at the same colour of the pattern.
+fn inside(at: i64, size: u64) -> u64 {
+    let last = size.to_i64() - 1
+    (if at < 0 { -at } else if at > last { last * 2 - at } else { at }).to_u64()
+}
+
+/// The values around a pixel that the mix needs, added by kind.
+struct Around {
+    here: i64
+    /// At one step: the sides, above and below, and the corners.
+    sides: i64
+    ends: i64
+    corners: i64
+    /// At two steps, which have the colour of the pixel.
+    far_sides: i64
+    far_ends: i64
+}
+
+fn look_around(v: [u16], rows: [u64; 5], x0: u64, x1: u64, x: u64, x3: u64, x4: u64) -> Around {
+    Around {
+        here: v[rows[2] + x].to_i64()
+        sides: v[rows[2] + x1].to_i64() + v[rows[2] + x3].to_i64()
+        ends: v[rows[1] + x].to_i64() + v[rows[3] + x].to_i64()
+        corners: v[rows[1] + x1].to_i64() + v[rows[1] + x3].to_i64() + v[rows[3] + x1].to_i64() + v[rows[3] + x3].to_i64()
+        far_sides: v[rows[2] + x0].to_i64() + v[rows[2] + x4].to_i64()
+        far_ends: v[rows[0] + x].to_i64() + v[rows[4] + x].to_i64()
+    }
+}
+
+fn limited(sixteenths: i64) -> f32 { std.num.max(std.num.min(sixteenths >> 4, 65535), 0).to_f32() }
+
+/// Red, green and blue of a pixel. `own` is the colour it measured and `beside` the one at its sides.
+fn colours_of(a: Around, own: u8, beside: u8) -> [f32; 3] {
+    let out: [f32; 3] = [0.0; 3]
+    out[own.to_u64()] = a.here.to_f32()
+    if own == 1 {
+        let far = a.far_sides * 2
+        let across = a.here * 10 + a.sides * 8 - a.corners * 2 - far + a.far_ends
+        let along = a.here * 10 + a.ends * 8 - a.corners * 2 - a.far_ends * 2 + a.far_sides
+        out[beside.to_u64()] = limited(across)
+        out[(2 - beside).to_u64()] = limited(along)
+    } else {
+        let far = a.far_sides + a.far_ends
+        out[1] = limited(a.here * 8 + (a.sides + a.ends) * 4 - far * 2)
+        out[(2 - own).to_u64()] = limited(a.here * 12 + a.corners * 4 - far * 3)
+    }
+    out
+}
+
+/// The picture of a sensor.
+pub fn develop(s: Sensor, look: Look) -> image.Image {
+    let (w, h) = (s.w, s.h)
+    let pixels: Vec<u8> = Vec.filled(w * h * 4, 255)
+    let scale = (TONES - 1).to_f32() / FULL
+    let m = look.mix
+    for y in 0..h {
+        let rows: [u64; 5] = [0; 5]
+        for i in 0..5 { rows[i] = inside(y.to_i64() + i.to_i64() - 2, h) * w }
+        for x in 0..w {
+            let edge = x < 2 || x + 2 >= w
+            let (x0, x1, x3, x4) = if edge {
+                let at = x.to_i64()
+                (inside(at - 2, w), inside(at - 1, w), inside(at + 1, w), inside(at + 2, w))
+            } else {
+                (x - 2, x - 1, x + 1, x + 2)
+            }
+            let place = (y & 1) * 2
+            let c = colours_of(
+                look_around(s.values[..], rows, x0, x1, x, x3, x4),
+                s.colours[place + (x & 1)],
+                s.colours[place + (x + 1 & 1)],
+            )
+            let to = (y * w + x) * 4
+            for k in 0..3 {
+                let light = (m[k * 3] * c[0] + m[k * 3 + 1] * c[1] + m[k * 3 + 2] * c[2]) * scale
+                let tone = if light <= 0.0 { 0u64 } else { std.num.min(light.to_u64(), TONES - 1) }
+                pixels[to + k] = look.tones[tone]
+            }
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+/// Smallest long edge of a JPEG that shows the colours of the camera well.
+const SHOWN_MIN_EDGE: u32 = 200
+/// The JPEG is only looked at in big squares, so it is decoded reduced.
+const SHOWN_EDGE: u32 = 400
+/// Most that the shapes of the sensor and of the JPEG may differ, in thousandths.
+const SHAPE_SLACK: u64 = 25
+
+/// The JPEG of the camera to learn the look from. `.None` when the file has none that is usable.
+fn shown_in(data: [u8]) -> Option<image.Image> {
+    let .Some(found) = apheresis.preview.find_embedded(data) else { return .None }
+    let .Some(c) = apheresis.preview.choose(found, false) else { return .None }
+    if std.num.max(c.width, c.height) < SHOWN_MIN_EDGE { return .None }
+    (try apheresis.preview.decode_reaching(data[c.at..c.at + c.len], SHOWN_EDGE)).ok()
+}
+
+/// A camera set to 16:9 saves the whole sensor and a JPEG of a part of it.
+fn same_shape(s: Sensor, img: image.Image) -> bool {
+    let (a, b) = (s.w * img.h.to_u64(), s.h * img.w.to_u64())
+    std.num.max(a, b) * 1000 <= std.num.min(a, b) * (1000 + SHAPE_SLACK)
+}
+
+/// The photo of a RAW, made from the data of its sensor and not turned yet. Fails when Apheresis
+/// cannot read that data, or when the JPEG of the camera shows another part of the sensor.
+pub fn picture(data: [u8]) -> image.Image fails { apheresis.Error } {
+    let layout = read_layout(data)?
+    let s = read_sensor(data, layout)?
+    let .Some(shown) = shown_in(data) else { return develop(s, plain_look(s, layout.matrix)) }
+    if !same_shape(s, shown) { fail missing("the camera cut the photo") }
+    develop(s, learnt_look(s, shown))
+}

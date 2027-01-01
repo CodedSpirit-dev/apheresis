@@ -1,0 +1,150 @@
+namespace apheresis.raw
+
+// Lossless JPEG (ITU T.81, process 14): each value is the difference with the ones beside it.
+
+struct Frame {
+    bits: u64 = 0
+    w: u64 = 0
+    h: u64 = 0
+    parts: u64 = 0
+    predictor: u64 = 1
+    shift: u64 = 0
+    codes: Vec<Codes> = []
+    /// Table of each component.
+    uses: [u64; 4] = [0; 4]
+    /// The data without the zeros that JPEG puts after each 0xFF.
+    body: Vec<u8> = []
+}
+
+fn jpeg_problem() -> apheresis.Error { missing("damaged lossless JPEG") }
+
+fn read_frame(data: [u8]) -> Frame fails { apheresis.Error } {
+    let f = Frame {}
+    let slots: Vec<u64> = [0, 0, 0, 0]
+    let at: u64 = 2
+    while at + 4 <= data.len() && data[at] == 0xFF {
+        let marker = data[at + 1]
+        let size = apheresis.uint_at(data, at + 2, 2, false) ?? 0
+        if size < 2 || at + 2 + size > data.len() { fail jpeg_problem() }
+        let part = data[at + 4..at + 2 + size]
+        match marker {
+            0xC3 => {
+                if part.len() < 6 { fail jpeg_problem() }
+                f.bits = part[0].to_u64()
+                f.h = part[1].to_u64() << 8 | part[2].to_u64()
+                f.w = part[3].to_u64() << 8 | part[4].to_u64()
+                f.parts = part[5].to_u64()
+            }
+            0xC4 => read_codes(part, mut f, mut slots)?
+            0xDA => {
+                read_scan(part, slots, mut f)?
+                f.body = without_stuffing(data[at + 2 + size..])
+                return f
+            }
+            // Restarts are not used by any camera.
+            0xDD => if part.len() >= 2 && (part[0] != 0 || part[1] != 0) { fail jpeg_problem() }
+            _ => {}
+        }
+        at += 2 + size
+    }
+    fail jpeg_problem()
+}
+
+fn read_codes(part: [u8], mut f: Frame, mut slots: Vec<u64>) fails { apheresis.Error } {
+    let at: u64 = 0
+    while at + 17 <= part.len() {
+        let total: u64 = 0
+        for i in 0..16 { total += part[at + 1 + i].to_u64() }
+        if at + 17 + total > part.len() { fail jpeg_problem() }
+        slots[(part[at] & 3).to_u64()] = f.codes.len()
+        f.codes.push(make_codes(part[at + 1..at + 17], part[at + 17..at + 17 + total]))
+        at += 17 + total
+    }
+}
+
+fn read_scan(part: [u8], slots: Vec<u64>, mut f: Frame) fails { apheresis.Error } {
+    if part.is_empty() || f.parts == 0 || f.parts > 4 || f.w == 0 || f.h == 0 || f.codes.is_empty() { fail jpeg_problem() }
+    let n = part[0].to_u64()
+    if n != f.parts || part.len() < 4 + n * 2 { fail jpeg_problem() }
+    for i in 0..n { f.uses[i] = slots[(part[2 + i * 2] >> 4 & 3).to_u64()] }
+    f.predictor = part[1 + n * 2].to_u64()
+    f.shift = (part[3 + n * 2] & 15).to_u64()
+    if f.bits < 2 || f.bits > 16 || f.shift >= f.bits { fail jpeg_problem() }
+}
+
+fn without_stuffing(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        out.push(b)
+        i += 1
+        if b != 0xFF { continue }
+        if i < data.len() && data[i] == 0 { i += 1 } else { break }
+    }
+    out
+}
+
+/// The values of a lossless JPEG by rows, the components of each pixel together.
+fn decode_jpeg(data: [u8]) -> (Frame, Vec<u16>) fails { apheresis.Error } {
+    let f = read_frame(data)?
+    let line = f.w * f.parts
+    if line * f.h > image.MAX_RASTER_PIXELS { fail jpeg_problem() }
+    let out: Vec<u16> = Vec.filled(line * f.h, 0)
+    let body = f.body[..]
+    let bits = Bits { at: 0, end: body.len() }
+    let start = (1u64 << (f.bits - f.shift - 1)).to_i64()
+    for y in 0..f.h {
+        for x in 0..line {
+            bits.fill(body)
+            let length = bits.code(f.codes[f.uses[x % f.parts]])
+            let difference = if length == 16 { 32768 } else { extended(bits.take(std.num.min(length, 15)), length) }
+            let at = y * line + x
+            let guess = if x < f.parts {
+                if y == 0 { start } else { out[at - line].to_i64() }
+            } else if y == 0 {
+                out[at - f.parts].to_i64()
+            } else {
+                predict(f.predictor, out[at - f.parts].to_i64(), out[at - line].to_i64(), out[at - line - f.parts].to_i64())
+            }
+            out[at] = ((guess + difference) & 0xFFFF).to_u16()
+        }
+    }
+    (f, out)
+}
+
+/// A difference of `length` bits: the lower half of the values are negative.
+fn extended(value: u64, length: u64) -> i64 {
+    if length == 0 { return 0 }
+    if value >> (length - 1) == 0 { value.to_i64() - (1u64 << length).to_i64() + 1 } else { value.to_i64() }
+}
+
+/// `a` is at the left, `b` above and `c` above at the left.
+fn predict(how: u64, a: i64, b: i64, c: i64) -> i64 {
+    match how {
+        2 => b
+        3 => c
+        4 => a + b - c
+        5 => a + (b - c >> 1)
+        6 => b + (a - c >> 1)
+        7 => a + b >> 1
+        _ => a
+    }
+}
+
+/// Puts a tile in its place. Sony writes each square of 2 by 2 as the four components of a pixel.
+fn place_jpeg(data: [u8], tile: Tile, width: u64, height: u64, mut out: Vec<u16>) fails { apheresis.Error } {
+    let (f, values) = decode_jpeg(data[tile.at..tile.at + tile.len])?
+    let square = f.parts == 4 && f.w * 2 == tile.w && f.h * 2 == tile.h
+    for i in 0..values.len() {
+        let (x, y) = if square {
+            let (pixel, part) = (i / 4, i % 4)
+            (pixel % f.w * 2 + part % 2, pixel / f.w * 2 + part / 2)
+        } else {
+            (i % tile.w, i / tile.w)
+        }
+        if tile.x + x < width && tile.y + y < height && y < tile.h {
+            out[(tile.y + y) * width + tile.x + x] = (values[i].to_u64() << f.shift).to_u16()
+        }
+    }
+}

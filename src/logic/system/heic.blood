@@ -1,0 +1,34 @@
+namespace apheresis.system
+
+// The HEIC decoder of each system: Windows with the extensions of its store, macOS, and libheif on Linux.
+// Each thread has its own photo in the C code, so several can decode at once.
+
+shareable extern service Heic {
+    fn heic_open(data: [u8], mut size: [u8]) -> i32 = "apheresis_heic_open"
+    fn heic_take(mut out: [u8]) -> i32 = "apheresis_heic_take"
+}
+
+/// Answers of `heic_open`.
+const HEIC_DECODED: i32 = 1
+const HEIC_NO_DECODER: i32 = -1
+
+/// What to install when the system cannot decode HEIC.
+fn heic_advice() -> str {
+    match std.os.target() {
+        .Windows => "install HEIF Image Extensions and HEVC Video Extensions from the Microsoft Store to see HEIC photos"
+        .Linux => "install libheif and its libde265 plugin to see HEIC photos"
+        _ => "this system cannot decode HEIC photos"
+    }
+}
+
+/// Decodes a HEIC photo, upright.
+pub fn decode_heic(path: str, data: [u8]) -> image.Image needs { Heic } fails { apheresis.Error } {
+    let size: Vec<u8> = Vec.filled(8, 0u8)
+    let answer = Heic.heic_open(data, mut size[..])
+    if answer == HEIC_NO_DECODER { fail apheresis.Error.invalid("heic", "${apheresis.preview.NO_HEIC_DECODER}: ${heic_advice()}") }
+    if answer != HEIC_DECODED { fail apheresis.Error.invalid("preview", "unreadable image in $path") }
+    let (w, h) = (apheresis.uint_at(size, 0, 4, true) ?? 0, apheresis.uint_at(size, 4, 4, true) ?? 0)
+    let pixels: Vec<u8> = Vec.filled(w * h * 4, 0u8)
+    if Heic.heic_take(mut pixels[..]) != 1 { fail apheresis.Error.invalid("preview", "unreadable image in $path") }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}

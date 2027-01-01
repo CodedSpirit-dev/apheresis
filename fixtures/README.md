@@ -33,6 +33,20 @@ samples with another license).
 
 Download: `curl -L -o fixtures/arw/<model>/<file> https://raw.pixls.us/data/Sony/<model>/<file>`.
 
+## `dng/`, `nef/nasa-iss/` and `heic/` (2026-12-31)
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| `dng/hdrplus_0006_163256.dng` | Google HDR+ dataset, CC BY-SA | `e518867737fd282bec79705154fcd79917ab9a53e42be4ba81e9da3567b4e0f0` |
+| `dng/hdrplus_0006_170707.dng` | Google HDR+ dataset, CC BY-SA | `13a71d01ebcadd384e32c06da0cf435001d28d9c60bbcbbac176008bd910eea2` |
+| `nef/nasa-iss/iss030e122639.NEF` | NASA, public domain, from the tests of `letmaik/rawpy` | `5922721d13f11795557d97fdeb0a60b900086c402bc82a848ff280d15b99ffd4` |
+| `nef/nasa-iss/iss042e297200.NEF` | NASA, public domain, from the tests of `letmaik/rawpy` | `b21e9752aaf8e678fe4d8138986bc9819aa89b7b969a28d43c619af3bd6d58c1` |
+| `heic/upright.heic` | Made on a Mac | `a2db030b6cb9dc5f8e78d59786d7a06fb358117b51387ecb8cfed6be3846f4a8` |
+| `heic/turned.heic` | Made on a Mac | `361d801eb7bd43af6c8042c13c6d135a44caa948a84e7ae755b1d07e8c64cbde` |
+
+- The two HEIC files come from one public photo of Wikimedia Commons, "Great blue heron (54538679337)", reduced to 3000×2000.
+  The second one carries an orientation, so it must be seen turned.
+
 ## Missing
 
 - JPEG files of the camera that go with the NEF, to test RAW and JPEG pairs (T07.5).

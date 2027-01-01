@@ -63,7 +63,7 @@ pub fn review(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     cmds: std.sync.Channel<Cmd>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } {
+) needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } {
     let next: Option<Target> = .None
     loop {
         let .Some(target) = next else {
@@ -155,7 +155,7 @@ fn prepare(
     let files = apheresis.importer.scan(source.folder, source.recursive)?
     let cache = apheresis.album.cache_dir(a.root)
     if fresh {
-        apheresis.card.clear(cache, store)
+        apheresis.card.forget_all(store)
         apheresis.grouping.forget_descriptors(mut a.db)?
     }
     apheresis.card.clear_old(cache)
@@ -191,7 +191,7 @@ fn review_album(
     target: Target
     cmds: std.sync.Channel<Cmd>
     out: std.sync.Channel<Event>
-) -> Option<Target> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+) -> Option<Target> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let a = open_album(dirs, store, target)?
     defer apheresis.album.Album.close(move a)
     let source = apheresis.container.source(mut a)?
@@ -264,7 +264,7 @@ fn Session.work(
     mut a: apheresis.album.Album
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } {
+) needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } {
     if x.loading {
         match try step_load(mut a, store, mut x.load, out) {
             .Ok(more) => {

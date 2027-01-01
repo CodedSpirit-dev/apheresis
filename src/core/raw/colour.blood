@@ -1,0 +1,209 @@
+namespace apheresis.raw
+
+// From the colours of the camera to the ones of the screen. ARW and NEF files do not say how, but
+// they have a small JPEG made by the camera: the colours are learnt from it, so the photo looks as the
+// camera shows it. DNG files have a matrix.
+
+/// Squares the photo is divided in to compare it with the JPEG.
+const ACROSS: u64 = 96
+const DOWN: u64 = 64
+const CELLS: u64 = 6144
+/// Positions of the table of tones.
+pub const TONES: u64 = 16384
+/// Parts of the curve of tones.
+const KNOTS: u64 = 24
+
+/// How the light of the camera becomes a picture.
+pub struct Look {
+    /// To red, green and blue, by rows. Each row adds up to 1, so grey stays grey.
+    pub mix: [f32; 9]
+    pub tones: Vec<u8>
+}
+
+/// Mean light of each square, from 0 to 1.
+struct Cells { light: Vec<[f32; 3]> }
+
+/// What a usual camera needs. It decides the colours the photo does not have.
+const USUAL: [f32; 9] = [1.75, -0.65, -0.10, -0.20, 1.50, -0.30, 0.02, -0.50, 1.48]
+/// How much [[USUAL]] weighs next to the photo.
+const TRUST: f64 = 0.002
+
+fn sensor_cells(s: Sensor) -> Cells {
+    let out = Cells { light: Vec.filled(CELLS, [0.0; 3]) }
+    let counts: Vec<[f32; 3]> = Vec.filled(CELLS, [0.0; 3])
+    for y in 0..s.h {
+        let row = y * DOWN / s.h * ACROSS
+        for x in 0..s.w {
+            let cell = row + x * ACROSS / s.w
+            let c = s.colours[(y & 1) * 2 + (x & 1)].to_u64()
+            out.light[cell][c] += s.values[y * s.w + x].to_f32()
+            counts[cell][c] += 1.0
+        }
+    }
+    for i in 0..CELLS { for c in 0..3 { out.light[i][c] /= std.num.max(counts[i][c], 1.0) * FULL } }
+    out
+}
+
+fn image_cells(img: image.Image) -> Cells {
+    let out = Cells { light: Vec.filled(CELLS, [0.0; 3]) }
+    let counts: Vec<f32> = Vec.filled(CELLS, 0.0)
+    let linear: Vec<f32> = []
+    for i in 0..256 { linear.push(to_light(i.to_f32() / 255.0)) }
+    let (w, h) = (img.w.to_u64(), img.h.to_u64())
+    for y in 0..h {
+        for x in 0..w {
+            let cell = y * DOWN / h * ACROSS + x * ACROSS / w
+            for c in 0..3 { out.light[cell][c] += linear[img.pixels[(y * w + x) * 4 + c].to_u64()] }
+            counts[cell] += 1.0
+        }
+    }
+    for i in 0..CELLS { for c in 0..3 { out.light[i][c] /= std.num.max(counts[i], 1.0) } }
+    out
+}
+
+/// From a value of sRGB to light, and back.
+fn to_light(v: f32) -> f32 { if v <= 0.04045 { v / 12.92 } else { std.f32.pow((v + 0.055) / 1.055, 2.4) } }
+fn to_value(v: f32) -> f32 { if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f32.pow(v, 1.0 / 2.4) - 0.055 } }
+
+/// Order of two amounts of light, to a millionth.
+fn by_light(a: f32, b: f32) -> std.Ordering { (a * 1000000.0).to_u32().cmp((b * 1000000.0).to_u32()) }
+
+fn brightness(c: [f32; 3]) -> f32 { c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722 }
+
+fn mixed(m: [f32; 9], c: [f32; 3]) -> [f32; 3] {
+    let out: [f32; 3] = [0.0; 3]
+    for row in 0..3 { out[row] = m[row * 3] * c[0] + m[row * 3 + 1] * c[1] + m[row * 3 + 2] * c[2] }
+    out
+}
+
+/// The mix that makes the colours of the camera most like the ones of its JPEG, by least squares.
+/// Each square is compared at the same brightness, which leaves the tones for later.
+fn learn_mix(camera: Cells, shown: Cells) -> [f32; 9] {
+    // Each row is `green + a (red - green) + b (blue - green)`, with two unknowns.
+    let (aa, ab, bb): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    let (ta, tb): ([f64; 3], [f64; 3]) = ([0.0; 3], [0.0; 3])
+    let used: f64 = 0.0
+    for i in 0..CELLS {
+        let (c, j) = (camera.light[i], shown.light[i])
+        let (lc, lj) = (brightness(c), brightness(j))
+        if lc < 0.002 || lj < 0.002 || std.num.max(std.num.max(c[0], c[1]), c[2]) > 0.9 { continue }
+        if std.num.max(std.num.max(j[0], j[1]), j[2]) > 0.85 { continue }
+        let a = ((c[0] - c[1]) / lc).to_f64()
+        let b = ((c[2] - c[1]) / lc).to_f64()
+        aa += a * a
+        ab += a * b
+        bb += b * b
+        for k in 0..3 {
+            let t = (j[k] / lj - c[1] / lc).to_f64()
+            ta[k] += a * t
+            tb[k] += b * t
+        }
+        used += 1.0
+    }
+    let pull = std.num.max(used, 1.0) * TRUST
+    aa += pull
+    bb += pull
+    let out: [f32; 9] = [0.0; 9]
+    for k in 0..3 {
+        let p = ta[k] + pull * USUAL[k * 3].to_f64()
+        let q = tb[k] + pull * USUAL[k * 3 + 2].to_f64()
+        let under = aa * bb - ab * ab
+        let a = ((p * bb - q * ab) / under).to_f32()
+        let b = ((q * aa - p * ab) / under).to_f32()
+        out[k * 3] = a
+        out[k * 3 + 1] = 1.0 - a - b
+        out[k * 3 + 2] = b
+    }
+    out
+}
+
+/// The tones that make as many dark and bright squares as the JPEG has.
+fn learn_tones(mix: [f32; 9], camera: Cells, shown: Cells) -> Vec<u8> {
+    let (from, to): (Vec<f32>, Vec<f32>) = ([], [])
+    for i in 0..CELLS {
+        from.push(std.num.max(brightness(mixed(mix, camera.light[i])), 0.0))
+        to.push(to_value(brightness(shown.light[i])))
+    }
+    from.sort_by(by_light)
+    to.sort_by(by_light)
+    let knots: Vec<(f32, f32)> = [(0.0, 0.0)]
+    for k in 0..KNOTS {
+        let at = (k * 2 + 1) * CELLS / (KNOTS * 2)
+        let (x, y) = (from[at], to[at])
+        let last = knots[knots.len() - 1]
+        if x > last.0 + 0.0005 && y >= last.1 && x < 0.98 { knots.push((x, y)) }
+    }
+    knots.push((1.0, 1.0))
+    tone_table(knots)
+}
+
+/// A table of tones from points of light and value. Between two points the value follows the one of
+/// sRGB, which keeps the shadows smooth.
+fn tone_table(knots: Vec<(f32, f32)>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(TONES)
+    let k: u64 = 0
+    for i in 0..TONES {
+        let x = i.to_f32() / (TONES - 1).to_f32()
+        while k + 2 < knots.len() && x > knots[k + 1].0 { k += 1 }
+        let (a, b) = (knots[k], knots[k + 1])
+        let (low, high) = (to_value(a.0), to_value(b.0))
+        let part = if high > low { (to_value(x) - low) / (high - low) } else { 1.0 }
+        out.push((std.num.max(std.num.min(a.1 + (b.1 - a.1) * part, 1.0), 0.0) * 255.0 + 0.5).to_u8())
+    }
+    out
+}
+
+/// The look of the JPEG that the camera made of the same photo.
+pub fn learnt_look(s: Sensor, shown: image.Image) -> Look {
+    let (camera, jpeg) = (sensor_cells(s), image_cells(shown))
+    let mix = learn_mix(camera, jpeg)
+    Look { mix, tones: learn_tones(mix, camera, jpeg) }
+}
+
+/// From light in sRGB to XYZ, by rows.
+const SRGB_XYZ: [f32; 9] = [0.4124564, 0.3575761, 0.1804375, 0.2126729, 0.7151522, 0.0721750, 0.0193339, 0.1191920, 0.9503041]
+
+fn inverse(m: [f32; 9]) -> Option<[f32; 9]> {
+    let out: [f32; 9] = [0.0; 9]
+    for r in 0..3 {
+        for c in 0..3 {
+            // The cofactor of the place on the other side of the diagonal.
+            let (a, b, p, q) = ((c + 1) % 3, (c + 2) % 3, (r + 1) % 3, (r + 2) % 3)
+            out[r * 3 + c] = m[a * 3 + p] * m[b * 3 + q] - m[a * 3 + q] * m[b * 3 + p]
+        }
+    }
+    let whole = m[0] * out[0] + m[1] * out[3] + m[2] * out[6]
+    if !(whole.abs() > 0.00001) { return .None }
+    for i in 0..9 { out[i] /= whole }
+    .Some(out)
+}
+
+/// The mix of a camera that says how it sees XYZ.
+fn mix_of_matrix(m: [f32; 9]) -> [f32; 9] {
+    let sees: [f32; 9] = [0.0; 9]
+    for r in 0..3 {
+        let total: f32 = 0.0
+        for c in 0..3 {
+            for i in 0..3 { sees[r * 3 + c] += m[r * 3 + i] * SRGB_XYZ[i * 3 + c] }
+            total += sees[r * 3 + c]
+        }
+        if !(total.abs() > 0.00001) { return USUAL }
+        for c in 0..3 { sees[r * 3 + c] /= total }
+    }
+    inverse(sees) ?? USUAL
+}
+
+/// The look of a photo without a JPEG. The exposure puts its bright parts near white.
+pub fn plain_look(s: Sensor, matrix: Option<[f32; 9]>) -> Look {
+    let mix = if matrix is .Some(m) { mix_of_matrix(m) } else { USUAL }
+    let light: Vec<f32> = []
+    for c in sensor_cells(s).light { light.push(brightness(mixed(mix, c))) }
+    light.sort_by(by_light)
+    let bright = std.num.max(light[CELLS * 98 / 100], 0.001)
+    let gain = std.num.max(std.num.min(0.75 / bright, 8.0), 1.0)
+    let knots: Vec<(f32, f32)> = [(0.0, 0.0)]
+    for at in [0.02f32, 0.05f32, 0.1f32, 0.2f32, 0.4f32, 0.7f32] { knots.push((at / gain, to_value(at))) }
+    if gain > 1.0 { knots.push((1.0 / gain, 0.96)) }
+    knots.push((1.0, 1.0))
+    Look { mix, tones: tone_table(knots) }
+}

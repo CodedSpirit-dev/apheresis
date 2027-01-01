@@ -11,19 +11,21 @@ pub fn upper(s: str) -> str {
 }
 
 /// Normalizes a file extension to the canonical catalog format. `JPG` and `JPEG` are one
-/// filter option; the catalog value is `JPG`.
+/// filter option, with the catalog value `JPG`, and so are the names of `HEIC`.
 pub fn canonical_format(extension: str) -> Option<str> {
     let trimmed = extension.trim()
     let bare = if trimmed.starts_with(".") { trimmed[1..].clone() } else { trimmed.clone() }
     match upper(bare) {
         "ARW" => .Some("ARW")
         "NEF" => .Some("NEF")
+        "DNG" => .Some("DNG")
         "JPG" | "JPEG" => .Some("JPG")
         "PNG" => .Some("PNG")
         "WEBP" => .Some("WEBP")
+        "HEIC" | "HEIF" | "HIF" => .Some("HEIC")
         _ => .None
     }
 }
 
 /// Whether a catalog format is a camera RAW.
-pub fn is_raw(format: str) -> bool { format == "ARW" || format == "NEF" }
+pub fn is_raw(format: str) -> bool { format == "ARW" || format == "NEF" || format == "DNG" }

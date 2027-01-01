@@ -1,7 +1,7 @@
 namespace apheresis.crops
 
 test "cuts copies in several ratios with the framing, the stars and the date, and never overwrites" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-crops")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = tmp.path().clone()

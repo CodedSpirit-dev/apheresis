@@ -92,13 +92,25 @@ The preview shows each name before the change, and you can undo it.
 
 ### Status
 
-**Version 0.1.0-alpha (pre-alpha).** [Download it](https://github.com/CodedSpirit-dev/apheresis/releases) for
-Windows or for a Mac with Apple silicon. It is being tested: it can fail, and it can change without notice. Work
-with copies of your photos.
+**Version 0.1.1-alpha (pre-alpha).** It is being tested: it can fail, and it can change without notice. Work with
+copies of your photos.
+
+[Download the installer](https://github.com/CodedSpirit-dev/apheresis/releases) of your system:
+
+| System | File | How to install it |
+| --- | --- | --- |
+| Windows 11 | `Apheresis-windows-setup.exe` | Open it. It does not need an administrator |
+| macOS, Apple silicon | `Apheresis-macos-arm64.pkg` | Open it |
+| Ubuntu and Debian | `apheresis_<version>_amd64.deb` | Open it with App Center or Software, and choose *Install* |
+| Arch Linux, CachyOS and family | `Apheresis-arch-installer.tar.gz` | Extract it and run `install-apheresis.sh` |
+
+The installers are not signed with a paid certificate. Windows shows *More info → Run anyway*. macOS blocks the file
+the first time, and you allow it in *System Settings → Privacy & Security*. Uninstalling keeps your albums and photos.
 
 | Feature | Today |
 | --- | --- |
-| Import a folder (ARW, NEF, JPG/JPEG, PNG, WEBP), with or without subfolders, and group by similarity | Available |
+| Import a folder (ARW, NEF, DNG, HEIC/HEIF, JPG/JPEG, PNG, WEBP), with or without subfolders, and group by similarity | Available |
+| Develop the RAW to compare and crop it, with the colours of your camera | Available |
 | Albums kept in a `.apheresis` folder beside the photos, and recent albums in *File* | Available |
 | Compare 2 to 4 photos, with 0 to 5 stars and discards | Available |
 | Save stars and other metadata (XMP), with a button that shows how many changes are waiting | Available |
@@ -108,10 +120,11 @@ with copies of your photos.
 | Crop in one or several ratios (JPEG copies) | Available |
 | Rename in groups with patterns, with a preview and undo | Available |
 | Change the size of the photos; smooth wheel, and `Alt` (`Option`) + wheel to move sideways | Available |
-| HD copies in the background, with a quality limit from 40 to 100 % | Available |
+| HD copies in the background, no larger than the cards of your monitor | Available |
+| Star suggestions from Claude, Claude Code, OpenAI, Gemini, DeepSeek, OpenRouter, LM Studio or another compatible server | Available |
 | Settings: language (English or Spanish), theme, colour, contrast, display and drawing engine | Available |
 | On a Mac, menus, toolbar, sidebar and settings of macOS, with the accent colour you chose | Available |
-| Multiplatform | This version is tested on Windows 11 and on macOS with Apple silicon. An earlier one was tested on Linux |
+| Multiplatform | Tested on Windows 11, macOS with Apple silicon, Ubuntu 26.04, Debian 13 and CachyOS |
 
 ### Albums
 
@@ -131,15 +144,37 @@ previews* builds them again without touching photos, stars or edits.
 beside each photo, in an XMP file named `<photo>.<extension>.xmp`. The extension is part of the name so that the
 RAW and the JPEG of a shot never share a file. Some programs look for `<photo>.xmp` instead and may not read it.
 
+### Photo formats
+
+- **RAW (ARW, NEF, DNG).** The cards show the JPEG that your camera left inside the RAW, which is fast. When you compare or
+  crop, Apheresis develops the data of the sensor and learns the colours from that JPEG. Tested with files of the Sony
+  α1, α7 III and α7 IV, of the Nikon Z 8 and older Nikon cameras, and with DNG files of a phone. NEF files with *High Efficiency*
+  compression are not developed: their JPEG is used.
+- **HEIC and HEIF.** Your system decodes them. On Windows you need two extensions of Microsoft Store: *HEIF Image Extensions*
+  and *HEVC Video Extensions*. On Linux the package brings what is needed. If something is missing, the photo says what to install.
+
 ### HD photos and settings
 
-HD can be turned on or off in *Settings*, with a maximum quality. It is a limit: no copy is larger than your
-monitor. The copies take about 1 MB per photo (measured with 338 photos, a 2560 px monitor and a limit of 50 %).
-Settings shows the space they take and can delete them when HD is off.
+HD can be turned on or off in *Settings*. The copies are only for the cards, and a card never takes more than half of
+your monitor, so that is their 100 %: 1920 pixels on a 4K monitor and 3840 on an 8K one. Compare and crop always use
+the original photo. You can make the copies smaller, down to 40 %, to save space. Settings shows the space they take and can delete
+them when HD is off.
 
 On Windows the window is drawn with Direct3D 12 by the graphics card or by the processor; a change applies the
 next time you open it. Blood does not offer Vulkan on Windows. Reading and reducing photos always uses the
 processor.
+
+### AI services
+
+An AI service can suggest stars. It is optional: in *Settings → AI service*, choose one, write its key and check the
+connection.
+
+- **What it receives:** measured signals, such as sharpness and exposure, as text. It never receives your photos.
+- **Your key** is kept in the keyring of your system, not in a file, and is sent only to that service.
+- **Claude Code** uses the program that you already installed, with your own session, and needs no key.
+- **LM Studio** works on your computer, without a key and without the Internet.
+- Each photo is one question. Most of the services charge for it, or count it against your plan.
+- A suggestion changes no star until you accept it.
 
 ### Build and test
 
@@ -158,12 +193,15 @@ blood build --release -o out/apheresis.exe
 - **macOS:** `native/macos/bundle/make_app.sh out/apheresis out` makes `Apheresis.app`, ready for the Applications
   folder. It is signed only for the Mac that made it: on another one, macOS asks for permission in *System Settings →
   Privacy & Security* the first time.
-- **Linux:** you also need `wgpu-native`, the Wayland development libraries, and `zenity` or `kdialog` to choose
-  folders. The headers of `wgpu-native` must be in `/usr/include`, and `BLOOD_CC` must point to a script that
-  calls `clang -DUI_LINUX_HAS_WGPU=1 "$@"`.
+- **Linux:** you also need `clang` 19 or later, `wgpu-native`, `zenity` or `kdialog`, and the development files of
+  `libwayland`, `libxkbcommon`, `libxcb1`, `libxcb-randr0`, `libharfbuzz`, `libfontconfig` and `libfreetype`. The headers of
+  `wgpu-native` must be in `/usr/include`, and `BLOOD_CC` must point to a script that calls
+  `clang -DUI_LINUX_HAS_WGPU=1 "$@"`.
+- **Installers:** `native/windows/installer/make_installer.sh` (needs NSIS and ImageMagick),
+  `native/macos/installer/make_pkg.sh` and `native/linux/make_packages.sh`. Each one says how to use it.
 
-Star suggestions use `APHERESIS_DECISION_BASE_URL`, `APHERESIS_DECISION_MODEL` and `APHERESIS_DECISION_API_KEY`.
-Without them everything else works. A local server is safer than a key for a remote service.
+The variables `APHERESIS_DECISION_BASE_URL`, `APHERESIS_DECISION_MODEL` and `APHERESIS_DECISION_API_KEY` also set an AI
+service.
 
 ### Structure
 
@@ -174,8 +212,9 @@ Without them everything else works. A local server is safer than a key for a rem
 | `src/bridge/` | Messages between the window and the workers in the background |
 | `src/ui/` | The window: texts, state, actions and views |
 | `src/main.blood` | Start: joins the parts |
-| `native/windows/` | Folder dialog, size of the monitor, language of the system and drawing engine, in C |
-| `native/macos/` | Menus, toolbar, sidebar, lists and folder dialog of macOS, in Objective-C, and the `.app` |
+| `native/windows/` | Folder dialog, monitor, language, drawing engine, HEIC and keyring, in C, and the installer |
+| `native/linux/` | The same for Linux, in C, and the packages |
+| `native/macos/` | Menus, toolbar, sidebar, lists, folder dialog, HEIC and keyring of macOS, in Objective-C, the `.app` and the installer |
 | `tests/` | Tests, in the same folders as `src/` |
 
 Other documents: [rules for the code and for agents](AGENTS.md), [human legibility](docs/human-legibility.md),
@@ -184,7 +223,8 @@ Other documents: [rules for the code and for agents](AGENTS.md), [human legibili
 
 ### Limits
 
-- There is no RAW development: the JPEG inside the RAW is used. When that JPEG is small, the photo looks soft at 100 %.
+- RAW development has no controls: Apheresis is not an editor.
+- An album opened with this version does not open with an earlier one.
 - The same album cannot be open in two windows.
 - Albums made by earlier versions stay where they were, in the data folder of the application, and still open.
 - The program was called Frame. At the start it moves the earlier data folder to the new one. The
@@ -291,13 +331,26 @@ patrón. La vista previa enseña cada nombre antes del cambio, y se puede deshac
 
 ### Estado
 
-**Versión 0.1.0-alpha (pre-alfa).** [Descárgala](https://github.com/CodedSpirit-dev/apheresis/releases) para
-Windows o para Mac con Apple silicon. Está en pruebas: puede fallar y cambiar sin aviso. Trabaja con copias de tus
+**Versión 0.1.1-alpha (pre-alfa).** Está en pruebas: puede fallar y cambiar sin aviso. Trabaja con copias de tus
 fotos.
+
+[Descarga el instalador](https://github.com/CodedSpirit-dev/apheresis/releases) de tu sistema:
+
+| Sistema | Archivo | Cómo se instala |
+| --- | --- | --- |
+| Windows 11 | `Apheresis-windows-setup.exe` | Ábrelo. No necesita administrador |
+| macOS, Apple silicon | `Apheresis-macos-arm64.pkg` | Ábrelo |
+| Ubuntu y Debian | `apheresis_<versión>_amd64.deb` | Ábrelo con App Center o Software y elige *Instalar* |
+| Arch Linux, CachyOS y familia | `Apheresis-arch-installer.tar.gz` | Extráelo y ejecuta `install-apheresis.sh` |
+
+Los instaladores no están firmados con un certificado de pago. Windows muestra *Más información → Ejecutar de todas
+formas*. macOS bloquea el archivo la primera vez, y lo permites en *Ajustes del Sistema → Privacidad y seguridad*.
+Al desinstalar, tus álbumes y fotos se quedan.
 
 | Función | Hoy |
 | --- | --- |
-| Importar una carpeta (ARW, NEF, JPG/JPEG, PNG, WEBP), con o sin subcarpetas, y agrupar por similitud | Disponible |
+| Importar una carpeta (ARW, NEF, DNG, HEIC/HEIF, JPG/JPEG, PNG, WEBP), con o sin subcarpetas, y agrupar por similitud | Disponible |
+| Revelar el RAW para compararlo y recortarlo, con los colores de tu cámara | Disponible |
 | Álbumes en una carpeta `.apheresis` junto a las fotos, y álbumes recientes en *Archivo* | Disponible |
 | Comparar de 2 a 4 fotos, con 0 a 5 estrellas y descartes | Disponible |
 | Guardar estrellas y otros metadatos (XMP), con un botón que dice cuántos cambios faltan | Disponible |
@@ -307,10 +360,11 @@ fotos.
 | Recortar en uno o varios ratios (copias JPEG) | Disponible |
 | Renombrar en grupo con patrones, con vista previa y deshacer | Disponible |
 | Cambiar el tamaño de las fotos; rueda suave, y `Alt` (`Option`) + rueda para moverse de lado | Disponible |
-| Copias HD en segundo plano, con límite de calidad del 40 al 100 % | Disponible |
+| Copias HD en segundo plano, nunca mayores que las tarjetas de tu monitor | Disponible |
+| Sugerencias de estrellas con Claude, Claude Code, OpenAI, Gemini, DeepSeek, OpenRouter, LM Studio u otro servidor compatible | Disponible |
 | Ajustes: idioma (inglés o español), tema, color, contraste, visualización y motor de dibujo | Disponible |
 | En Mac, menús, barra de herramientas, barra lateral y ajustes de macOS, con tu color de acento | Disponible |
-| Multiplataforma | Esta versión está probada en Windows 11 y en macOS con Apple silicon. Una anterior se probó en Linux |
+| Multiplataforma | Probada en Windows 11, macOS con Apple silicon, Ubuntu 26.04, Debian 13 y CachyOS |
 
 ### Álbumes
 
@@ -331,14 +385,36 @@ Regenerar vistas previas* las crea de nuevo sin tocar fotos, estrellas ni edicio
 parte del nombre para que el RAW y el JPEG de una toma nunca compartan archivo. Algunos programas buscan
 `<foto>.xmp` y quizá no lo lean.
 
+### Formatos de foto
+
+- **RAW (ARW, NEF, DNG).** Las tarjetas muestran el JPEG que tu cámara dejó dentro del RAW, que es rápido. Al comparar o
+  recortar, Apheresis revela los datos del sensor y aprende los colores de ese JPEG. Probado con archivos de las Sony α1,
+  α7 III y α7 IV, de la Nikon Z 8 y de cámaras Nikon anteriores, y con DNG de un teléfono. Los NEF con compresión *High Efficiency*
+  no se revelan: se usa su JPEG.
+- **HEIC y HEIF.** Los decodifica tu sistema. En Windows hacen falta dos extensiones de Microsoft Store: *Extensiones de
+  imagen HEIF* y *Extensiones de vídeo HEVC*. En Linux, el paquete trae lo necesario. Si falta algo, la foto dice qué instalar.
+
 ### Fotos en HD y ajustes
 
-En *Ajustes* se activa o desactiva HD y se elige la calidad máxima. Es un límite: ninguna copia supera el tamaño
-de tu monitor. Las copias ocupan alrededor de 1 MB por foto (medido con 338 fotos, un monitor de 2560 px y un
-límite del 50 %). Ajustes muestra cuánto ocupan y permite borrarlas al desactivar HD.
+En *Ajustes* se activa o desactiva HD. Las copias son solo para las tarjetas, y una tarjeta nunca ocupa más de la mitad
+de tu monitor, así que ese es su 100 %: 1920 píxeles en un monitor 4K y 3840 en uno 8K. Comparar y recortar usan
+siempre la foto original. Puedes hacer las copias más pequeñas, hasta el 40 %, para ahorrar espacio. Ajustes muestra cuánto ocupan y
+permite borrarlas al desactivar HD.
 
 En Windows, la ventana se dibuja con Direct3D 12 en la tarjeta gráfica o en el procesador; el cambio se aplica al
 volver a abrir. Blood no ofrece Vulkan en Windows. Leer y reducir las fotos usa siempre el procesador.
+
+### Servicios de IA
+
+Un servicio de IA puede sugerir estrellas. Es opcional: en *Ajustes → Servicio de IA*, elige uno, escribe su clave y
+comprueba la conexión.
+
+- **Qué recibe:** señales medidas, como nitidez y exposición, en texto. Nunca recibe tus fotos.
+- **Tu clave** se guarda en el llavero de tu sistema, no en un archivo, y solo se envía a ese servicio.
+- **Claude Code** usa el programa que ya tienes instalado, con tu propia sesión, y no necesita clave.
+- **LM Studio** funciona en tu computadora, sin clave y sin Internet.
+- Cada foto es una pregunta. La mayoría de los servicios la cobran o la descuentan de tu plan.
+- Una sugerencia no cambia ninguna estrella hasta que la aceptas.
 
 ### Compilar y probar
 
@@ -357,13 +433,15 @@ blood build --release -o out/apheresis.exe
 - **macOS:** `native/macos/bundle/make_app.sh out/apheresis out` crea `Apheresis.app`, lista para la carpeta
   Aplicaciones. Solo está firmada para el Mac que la creó: en otro, macOS pide permiso la primera vez, en *Ajustes del
   Sistema → Privacidad y seguridad*.
-- **Linux:** hacen falta además `wgpu-native`, las bibliotecas de desarrollo de Wayland y `zenity` o `kdialog` para
-  elegir carpetas. Las cabeceras de `wgpu-native` deben estar en `/usr/include`, y `BLOOD_CC` debe apuntar a un
-  script que llame a `clang -DUI_LINUX_HAS_WGPU=1 "$@"`.
+- **Linux:** hacen falta además `clang` 19 o posterior, `wgpu-native`, `zenity` o `kdialog`, y los archivos de desarrollo de
+  `libwayland`, `libxkbcommon`, `libxcb1`, `libxcb-randr0`, `libharfbuzz`, `libfontconfig` y `libfreetype`. Las cabeceras de
+  `wgpu-native` deben estar en `/usr/include`, y `BLOOD_CC` debe apuntar a un script que llame a
+  `clang -DUI_LINUX_HAS_WGPU=1 "$@"`.
+- **Instaladores:** `native/windows/installer/make_installer.sh` (necesita NSIS e ImageMagick),
+  `native/macos/installer/make_pkg.sh` y `native/linux/make_packages.sh`. Cada uno dice cómo se usa.
 
-Las sugerencias de estrellas usan `APHERESIS_DECISION_BASE_URL`, `APHERESIS_DECISION_MODEL` y
-`APHERESIS_DECISION_API_KEY`. Sin ellas, todo lo demás funciona. Un servidor local es más seguro que una clave para
-un servicio remoto.
+Las variables `APHERESIS_DECISION_BASE_URL`, `APHERESIS_DECISION_MODEL` y `APHERESIS_DECISION_API_KEY` también configuran
+un servicio de IA.
 
 ### Estructura
 
@@ -374,8 +452,9 @@ un servicio remoto.
 | `src/bridge/` | Mensajes entre la ventana y los trabajadores en segundo plano |
 | `src/ui/` | La ventana: textos, estado, acciones y vistas |
 | `src/main.blood` | Entrada: une las partes |
-| `native/windows/` | Selector de carpetas, tamaño del monitor, idioma del sistema y motor de dibujo, en C |
-| `native/macos/` | Menús, barra de herramientas, barra lateral, listas y selector de carpetas de macOS, en Objective-C, y la `.app` |
+| `native/windows/` | Selector de carpetas, monitor, idioma, motor de dibujo, HEIC y llavero, en C, y el instalador |
+| `native/linux/` | Lo mismo para Linux, en C, y los paquetes |
+| `native/macos/` | Menús, barra de herramientas, barra lateral, listas, selector de carpetas, HEIC y llavero de macOS, en Objective-C, la `.app` y el instalador |
 | `tests/` | Pruebas, con las mismas carpetas que `src/` |
 
 Otros documentos, en inglés: [reglas del código y para agentes](AGENTS.md),
@@ -385,7 +464,8 @@ Otros documentos, en inglés: [reglas del código y para agentes](AGENTS.md),
 
 ### Límites
 
-- No hay revelado RAW: se usa el JPEG que lleva dentro. Si ese JPEG es pequeño, la foto se ve suave al 100 %.
+- El revelado RAW no tiene controles: Apheresis no es un editor.
+- Un álbum abierto con esta versión no se abre con una anterior.
 - El mismo álbum no puede estar abierto en dos ventanas.
 - Los álbumes de versiones anteriores siguen donde estaban, en la carpeta de datos de la aplicación, y se abren.
 - El programa se llamaba Frame. Al arrancar, mueve la carpeta de datos anterior a la nueva. Las variables

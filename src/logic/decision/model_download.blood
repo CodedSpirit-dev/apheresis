@@ -19,7 +19,7 @@ pub fn remote_size(url: str) -> Option<u64> needs { http.Client } fails { aphere
     let r = try {
         http.Client.open(req)?
     } catch { e =>
-        fail apheresis.Error.invalid("model", "cannot reach the server: ${apheresis.decision.failure(e)}")
+        fail apheresis.Error.invalid("model", "cannot reach the server: ${failure(e)}")
     }
     let size = if r.is_ok() { content_length(r) } else { .None }
     r.close_quiet()
@@ -40,7 +40,7 @@ fn open_from(url: str, have: u64) -> http.OpenedResponse needs { http.Client } f
     try {
         http.Client.open(req)?
     } catch { e =>
-        fail apheresis.Error.invalid("model", "download failed: ${apheresis.decision.failure(e)}")
+        fail apheresis.Error.invalid("model", "download failed: ${failure(e)}")
     }
 }
 
@@ -103,7 +103,7 @@ pub fn download(url: str, dest: str, expected_blake3: Option<str>, step: |Progre
             let chunk = try {
                 http.Client.read_body(mut body, READ_BYTES)?
             } catch { e =>
-                fail apheresis.Error.invalid("model", "download interrupted: ${apheresis.decision.failure(e)}")
+                fail apheresis.Error.invalid("model", "download interrupted: ${failure(e)}")
             }
             if !chunk.data.is_empty() {
                 try { std.sys.Fs.write_all(fd, chunk.data)? } catch { e => fail apheresis.Error.io(e) }
@@ -124,4 +124,20 @@ pub fn download(url: str, dest: str, expected_blake3: Option<str>, step: |Progre
     }
     try { std.sys.Fs.rename(part, dest)? } catch { e => fail apheresis.Error.io(e) }
     .Completed
+}
+
+/// Short text of an HTTP failure.
+fn failure(e: http.ClientError) -> str {
+    if http.ClientError.status(e) is .Some(code) { return "HTTP $code" }
+    match e {
+        .Request { kind, .. } => match kind {
+            .Timeout { .. } => "the server did not answer in time"
+            .Tls { detail, .. } => "secure connection failed: $detail"
+            .Dns { host, .. } => "cannot find $host"
+            .InvalidUrl { .. } => "the address is not valid"
+            .Cancelled => "cancelled"
+            _ => "cannot reach the server"
+        }
+        .Response { .. } => "unusable response"
+    }
 }

@@ -72,8 +72,10 @@ album, the card offers to open it or to import the folder again.
 
 ## Settings and first use
 
-- **Ajustes** has three parts: language, display (HD, its limit from 40 to 100 % and the space it takes), and engine
-  (what draws the window and how much processor to use). The chosen option has an amber border.
+- **Ajustes** has these parts: language, look, display (HD, the size of its copies from 40 to 100 % and the space they take),
+  AI service, and engine (what draws the window and how much processor to use). The chosen option has an amber border.
+- **AI service** opens its own dialog: the service, its key, its model and *Comprobar conexión*. It says what is sent and
+  that each photo is a question that can cost money. It shows only the fields that the service needs.
 - **First use:** before any other dialog, the user chooses the language: system, Spanish or English.
 
 ## Meaning
@@ -104,4 +106,4 @@ of Apple, and this section wins over the previous ones. The content is the same;
 - **Settings** is a window (`⌘,`) with boxes of rows: name on the left and control on the right.
 - **English titles and buttons** use the capitals of Apple: `Show the Photos in a Ratio`.
 - **Icon:** an aperture with an amber centre, drawn by `native/macos/bundle/icon.m` on the grid of Apple. It uses no SF
-  Symbols, because their licence does not allow it.
+  Symbols, because their licence does not allow it. Windows and Linux use the same drawing, from `native/icon/`.

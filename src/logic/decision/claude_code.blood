@@ -1,0 +1,54 @@
+namespace apheresis.decision
+
+// Claude Code answers through its own program, with the session of the user. Apheresis never reads that
+// session: it only runs the program the user installed.
+
+const PROGRAM_NS: u64 = 120_000_000_000
+const CLAUDE_TASK: str = "Answer with the letter of one option and nothing else."
+
+/// Where the program can be. One started from the desktop of macOS does not know the usual places.
+pub fn claude_code(data: str) -> Program needs { std.sys.Env } {
+    let name = if std.os.target() == .Windows { "claude.exe" } else { "claude" }
+    let home = (apheresis.system.env("USERPROFILE") ?? apheresis.system.env("HOME") ?? "").replace("\\", "/")
+    Program {
+        paths: [name.clone(), "$home/.local/bin/$name", "/opt/homebrew/bin/$name", "/usr/local/bin/$name"]
+        folder: std.path.join(data, "claude-code")
+    }
+}
+
+/// What the program answers to these arguments. It runs in an empty folder, so it reads no project.
+fn run_claude(p: Program, args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    let _ = try apheresis.system.make_dir(p.folder)
+    for program in p.paths {
+        let c = std.sys.command(program)
+        c.args = args.clone()
+        c.cwd = p.folder.clone()
+        c.timeout_ns = PROGRAM_NS
+        let .Some(done) = (try std.sys.Process.run_status(c)).ok() else { continue }
+        if done.timed_out { fail Refusal { problem: .Late } }
+        return done.stdout
+    }
+    fail Refusal { problem: .NoProgram }
+}
+
+/// Claude Code adds to each question the tools, servers and notes that the user has. They can be close to a
+/// million tokens, which the user pays, and they are not for Apheresis. These options leave them all out.
+pub fn claude_arguments(model: str, prompt: str) -> Vec<str> {
+    [
+        "-p", prompt.clone(), "--model", model.clone(), "--output-format", "json", "--max-turns", "1", "--no-session-persistence"
+        "--safe-mode", "--strict-mcp-config", "--tools", "", "--setting-sources", "user", "--system-prompt", CLAUDE_TASK
+    ]
+}
+
+fn ask_claude_code(p: Program, model: str, prompt: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    run_claude(p, claude_arguments(model, prompt))?
+}
+
+/// Looks at the session without asking anything. Returns the short names of its models.
+fn check_claude_code(p: Program) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    let parsed = try std.json.Doc.parse(run_claude(p, ["auth", "status"])?)
+    let .Ok(doc) = parsed else { fail Refusal { problem: .Unusable } }
+    let inside = if doc.root().get("loggedIn") is .Some(x) { x.as_bool() ?? false } else { false }
+    if !inside { fail Refusal { problem: .SignedOut } }
+    ["haiku", "sonnet", "opus"]
+}

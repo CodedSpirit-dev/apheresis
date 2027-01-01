@@ -1,21 +1,12 @@
 namespace apheresis.card
 
 // Builds the previews of the photos. The small pictures and the thumbnails are kept in the file of
-// [[open]]; the big ones for the comparison are temporary files of each album.
+// [[open]]; the original for the comparison is only in memory.
 
-/// Part of the names of the temporary files; a change of format starts new ones.
-pub const CACHE_VERSION: str = "b2"
-
-fn large_dir(cache: str) -> str { std.path.join(cache, "large") }
-
-/// Deletes the previews of an album. Never touches the photos.
-pub fn clear(cache: str, store: std.sync.Mutex<apheresis.card.PreviewFile>) needs { std.sys.Fs } {
-    forget_all(store)
-    apheresis.system.empty_folder(large_dir(cache))
+/// Removes the loose previews that former versions kept beside the catalog.
+pub fn clear_old(cache: str) needs { std.sys.Fs } {
+    for folder in ["thumbs", "large"] { apheresis.system.empty_folder(std.path.join(cache, folder)) }
 }
-
-/// Removes the loose thumbnails that former versions kept beside the catalog.
-pub fn clear_old(cache: str) needs { std.sys.Fs } { apheresis.system.empty_folder(std.path.join(cache, "thumbs")) }
 
 fn info_with(meta: apheresis.exif.Meta, p: apheresis.preview.Preview) -> Info {
     let info = info_of(meta)
@@ -40,7 +31,10 @@ pub fn first(
 }
 
 /// Builds the thumbnail of a photo, reading as little of it as possible.
-pub fn thumbnail(path: str, format: str) -> apheresis.preview.Preview needs { std.sys.Fs } fails { apheresis.Error } {
+pub fn thumbnail(
+    path: str
+    format: str
+) -> apheresis.preview.Preview needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if format == "JPG" {
         let size = apheresis.system.stat(path)?.len
         let head = apheresis.system.read_part(path, 0, std.num.min(size, apheresis.preview.QUICK_BYTES))?
@@ -60,7 +54,7 @@ pub fn fine(
     k: str
     path: str
     format: str
-) -> image.Image needs { std.sys.Fs } fails { apheresis.Error } {
+) -> image.Image needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if picture(store, k) is .Some(p) && p.1 { return decode(p.0, path)? }
     let made = thumbnail(path, format)?
     improve(store, [(k.clone(), made.thumb_jpeg.clone())])?
@@ -71,7 +65,7 @@ pub fn fine(
 pub fn compared(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     f: apheresis.importer.FoundFile
-) -> image.Image needs { std.sys.Fs } fails { apheresis.Error } {
+) -> image.Image needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if picture(store, key_of(f)) is .Some(p) { return decode(p.0, f.path)? }
     let (made, img) = first(f, apheresis.source.quick(f.path, f.format)?)?
     keep(store, [made])?
@@ -81,7 +75,6 @@ pub fn compared(
 /// Takes the previews of a photo along to its new path. Returns its new key, or nothing when the
 /// photo cannot be found.
 pub fn follow(
-    cache: str
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     before: str
     after: str
@@ -90,9 +83,6 @@ pub fn follow(
     let to = key(after, stat.len, stat.modified.ns)
     let from = key(before, stat.len, stat.modified.ns)
     follow_key(store, from, to)
-    for extension in ["jpg", "txt"] {
-        let _ = try std.sys.Fs.rename("${large_file(cache, from)}.$extension", "${large_file(cache, to)}.$extension")
-    }
     to
 }
 
@@ -110,28 +100,8 @@ pub fn pixels(data: [u8], name: str) -> Pixels fails { apheresis.Error } {
     Pixels { w: img.w, h: img.h, rgba: img.pixels }
 }
 
-pub fn load(path: str) -> Pixels needs { std.sys.Fs } fails { apheresis.Error } {
-    pixels(apheresis.system.read(path)?, path)?
-}
-
-fn large_file(cache: str, k: str) -> str { std.path.join(large_dir(cache), "$k-$CACHE_VERSION") }
-
-/// Inspection image of a photo, from the cache or built now. Returns the cached JPEG and its
-/// origin.
-pub fn large(cache: str, path: str) -> (str, str) needs { std.sys.Fs } fails { apheresis.Error } {
-    let stat = apheresis.system.stat(path)?
-    let base = large_file(cache, key(path, stat.len, stat.modified.ns))
-    let (file, side) = ("$base.jpg", "$base.txt")
-    if apheresis.system.is_file(file) && (try std.sys.Fs.read_text(side)).ok() is .Some(origin) {
-        return (file, origin)
-    }
-    let (_, extension) = apheresis.split_name(path)
-    let .Some(format) = apheresis.canonical_format(extension) else {
-        fail apheresis.Error.invalid("preview", "unsupported format: $path")
-    }
-    let built = apheresis.preview.build_large(path, format, apheresis.system.read(path)?)?
-    apheresis.system.make_dir(large_dir(cache))?
-    apheresis.system.write(file, built.jpeg)?
-    try { std.sys.Fs.write_atomic(side, built.origin)? } catch { e => fail apheresis.Error.io(e) }
-    (file, built.origin)
+/// The original of a photo, upright, and where its picture comes from. Nothing is written.
+pub fn large(path: str, format: str) -> (Pixels, str) needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
+    let (img, origin) = apheresis.preview.decode_full(path, format, apheresis.source.whole(path, format)?)?
+    (Pixels { w: img.w, h: img.h, rgba: img.pixels }, origin)
 }

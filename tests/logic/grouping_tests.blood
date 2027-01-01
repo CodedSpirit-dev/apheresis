@@ -37,7 +37,7 @@ fn shown(mut db: bsqlite.Database) -> str needs { std.sys.Fs } fails { apheresis
 }
 
 test "a burst groups, other scenes stay apart and identity is stable" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-burst")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         // Without a file of previews everything is worked out from the photos.
@@ -70,7 +70,7 @@ test "a burst groups, other scenes stay apart and identity is stable" {
 }
 
 test "photos without a date are compared with all; a day away stays out" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-undated")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         // Without a file of previews everything is worked out from the photos.
@@ -111,7 +111,7 @@ test "the similarity scale and no chaining" {
 }
 
 test "manual corrections survive a new analysis and ratings are untouched" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-manual")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         // Without a file of previews everything is worked out from the photos.
@@ -152,7 +152,7 @@ test "manual corrections survive a new analysis and ratings are untouched" {
 }
 
 test "exact duplicates and RAW+JPEG pairs" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-pairs")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         // Without a file of previews everything is worked out from the photos.

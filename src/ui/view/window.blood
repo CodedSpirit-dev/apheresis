@@ -37,10 +37,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         }
         open_menu(mut v, s)
         if s.editor.open { editor(mut v, s) }
-        if s.suggest.open { suggestions(mut v, s) }
+        if s.suggest.open && !s.link.open { suggestions(mut v, s) }
         if s.renamer.open { renamer(mut v, s) }
+        if s.link.open { link_dialog(mut v, s) }
         if s.place.open && !s.prefs.welcome { place(mut v, s) }
-        if s.prefs.open && !s.look.mac { settings(mut v, s) }
+        if s.prefs.open && !s.look.mac && !s.link.open { settings(mut v, s) }
         name_workspace(mut v, s)
         if s.prefs.welcome { welcome(mut v, s) }
         if !has_dialog(s) { shortcuts(mut v, s) }
@@ -49,7 +50,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 
 /// A dialog is open; the keys belong to it.
 fn has_dialog(s: State) -> bool {
-    let working = s.editor.open || s.suggest.open || s.renamer.open
+    let working = s.editor.open || s.suggest.open || s.link.open || s.renamer.open
     // On macOS the settings are another window, and this one still works.
     let settings = s.prefs.open && !s.look.mac
     working || s.place.open || settings || s.prefs.welcome || s.naming.is_some()

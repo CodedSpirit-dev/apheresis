@@ -17,6 +17,10 @@ fixtures/**/*.NEF
 fixtures/**/*.nef
 fixtures/**/*.ARW
 fixtures/**/*.arw
+fixtures/**/*.DNG
+fixtures/**/*.dng
+fixtures/**/*.HEIC
+fixtures/**/*.heic
 
 # Editor
 .idea

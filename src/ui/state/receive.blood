@@ -109,6 +109,11 @@ pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
             s.suggest.busy = false
             s.suggest.list = list
         }
+        .KeyKnown { known, kept } => {
+            s.link.has_key = known
+            s.link.kept = kept
+        }
+        .Checked { models, problem } => s.link_checked(models, problem)
 
         // HD copies
         .HdProgress { done, total, bytes } => s.prefs.progress = .Some(HdCount { done, total, bytes })

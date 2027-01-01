@@ -7,7 +7,7 @@ pub fn models(
     cmds: std.sync.Channel<ModelCmd>
     cancel: std.sync.Atomic<bool>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.sys.Clock, http.Client } {
+) needs { std.sys.Fs, http.Client } {
     loop {
         let got = try cmds.recv()
         let .Ok(cmd) = move got else { return }
@@ -37,21 +37,78 @@ pub fn models(
     }
 }
 
-/// Star suggestions for the photos of a request. Nothing is written: the user accepts them.
+/// The service in use and its key, which is read from the keyring the first time it is needed: the system
+/// can ask the user for a permission.
+struct Line {
+    program: apheresis.decision.Program
+    to: Option<apheresis.decision.Connection> = .None
+    key: Option<str> = .None
+    looked: bool = false
+}
+
+fn Line.look(mut l: Line) needs { apheresis.system.Keyring } {
+    let .Some(to) = l.to else { return }
+    if !l.looked && to.service.takes_key() { l.key = apheresis.system.read_key(to.service.code()) }
+    l.looked = true
+}
+
+/// The key stays in memory also when the system cannot keep it.
+fn Line.keep(mut l: Line, key: str) -> bool needs { apheresis.system.Keyring } {
+    let .Some(to) = l.to else { return false }
+    l.key = if key == "" { .None } else { .Some(key.clone()) }
+    l.looked = true
+    apheresis.system.save_key(to.service.code(), key)
+}
+
+fn Line.switch(mut l: Line, to: apheresis.decision.Connection) {
+    if l.to is .Some(before) && before.service != to.service {
+        l.key = .None
+        l.looked = false
+    }
+    l.to = .Some(to.clone())
+}
+
+fn Line.config(mut l: Line) -> Option<apheresis.decision.Config> needs { apheresis.system.Keyring } {
+    l.look()
+    let .Some(to) = l.to else { return .None }
+    .Some(apheresis.decision.Config { program: l.program.clone(), ..apheresis.decision.config(to, l.key) })
+}
+
+/// Talks to the service that suggests stars. Nothing is written: the user accepts them. `key` comes from
+/// the environment.
 pub fn advisor(
-    config: Option<apheresis.decision.Config>
+    program: apheresis.decision.Program
+    key: Option<str>
     store: std.sync.Mutex<apheresis.card.PreviewFile>
-    cmds: std.sync.Channel<Vec<ThumbRequest>>
+    cmds: std.sync.Channel<AdviseCmd>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, http.Client } {
+) needs { std.sys.Fs, std.sys.Process, http.Client, apheresis.system.Heic, apheresis.system.Keyring } {
+    let l = Line { program: program.clone(), key: key.clone(), looked: key.is_some() }
     loop {
         let got = try cmds.recv()
-        let .Ok(photos) = move got else { return }
-        let list: Vec<apheresis.decision.Suggestion> = []
-        if config is .Some(c) {
-            for p in photos { list.push(apheresis.decision.suggest(c, p.id, measure(store, p))) }
+        let .Ok(cmd) = move got else { return }
+        match cmd {
+            .Use(to) => l.switch(to)
+            .LookForKey => {
+                l.look()
+                emit(out, Event.KeyKnown { known: l.key.is_some(), kept: true })
+            }
+            .KeepKey(text) => {
+                let kept = l.keep(text)
+                emit(out, Event.KeyKnown { known: l.key.is_some(), kept })
+            }
+            .Check => {
+                let .Some(c) = l.config() else { continue }
+                match try apheresis.decision.check(c) {
+                    .Ok(models) => emit(out, Event.Checked { models, problem: .None })
+                    .Err(e) => emit(out, Event.Checked { models: [], problem: .Some(e.problem) })
+                }
+            }
+            .Ask(photos) => {
+                let .Some(c) = l.config() else { continue }
+                emit(out, Event.Suggested([apheresis.decision.suggest(c, p.id, measure(store, p)) for p in photos]))
+            }
         }
-        emit(out, Event.Suggested(list))
     }
 }
 
@@ -60,7 +117,7 @@ pub fn advisor(
 fn measure(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     p: ThumbRequest
-) -> apheresis.signals.Signals needs { std.sys.Fs } {
+) -> apheresis.signals.Signals needs { std.sys.Fs, apheresis.system.Heic } {
     let .Some(img) = (try apheresis.card.fine(store, p.key, p.path, p.format)).ok() else {
         return apheresis.signals.Signals {}
     }

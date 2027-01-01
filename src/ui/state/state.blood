@@ -30,6 +30,7 @@ pub enum Picker {
     Contrast
     HdLimit
     Effort
+    Service
     Photo
 }
 
@@ -48,8 +49,21 @@ pub struct Count { pub done: u64, pub total: u64 }
 @derive(Copy)
 pub struct Picture { pub image: ui.ImageId, pub w: f64, pub h: f64 }
 
-/// Decision provider, already in words.
-pub struct Provider { pub remote: bool, pub model: str, pub data_sent: str }
+/// The service that suggests stars, and the dialog where it is set up.
+pub struct Link {
+    pub open: bool = false
+    pub to: Option<apheresis.decision.Connection> = .None
+    /// What the user writes until it is kept; then it is only in the keyring.
+    pub key: str = ""
+    pub has_key: bool = false
+    /// The system keeps the key for the next time.
+    pub kept: bool = true
+    pub checking: bool = false
+    /// The service answered the last time it was checked.
+    pub works: bool = false
+    pub models: Vec<str> = []
+    pub problem: Option<apheresis.decision.Problem> = .None
+}
 
 pub struct Suggest {
     pub open: bool = false
@@ -146,7 +160,7 @@ pub struct State {
     pub place: Place = Place {}
     pub prefs: Prefs = Prefs {}
     pub suggest: Suggest = Suggest {}
-    pub provider: Option<Provider> = .None
+    pub link: Link = Link {}
 
     /// Uploaded pictures, kept by the main loop.
     pub thumbs: Map<str, Picture> = Map.new<str, Picture>()

@@ -49,12 +49,12 @@ test "a shot is renamed whole, by capture time, and the renaming is undone" {
         assert p.items.len() == 4 && p.count == 3 && !p.can_undo && here(dir)? == before
         assert p.items[0].before == "DSC9.JPG" && p.items[0].after == "2026-05-01 - 001 (2).JPG"
         assert p.items[3].skip == .Some(apheresis.naming.Skip.NoDate)
-        let done = apply(mut db, std.path.join(dir, "cache"), store, ids, pattern, false)?
+        let done = apply(mut db, store, ids, pattern, false)?
         assert done.failed.is_empty() && done.moved.len() == 3 && done.can_undo
         assert here(dir)? == ["2026-05-01 - 001 (2).JPG", "2026-05-01 - 001.txt", "2026-05-03 - 002.ARW", "2026-05-03 - 002.JPG", "2026-05-03 - 002.JPG.xmp", "2026-05-03 - 002.xmp", "sin.JPG"]
         assert text(dir, "2026-05-03 - 002.ARW") == "photo DSC2.ARW" && text(dir, "2026-05-03 - 002.JPG.xmp") == "own"
         assert (apheresis.catalog.photo_path(mut db, "DSC2.ARW")? ?? "").ends_with("2026-05-03 - 002.ARW")
-        let back = undo(mut db, std.path.join(dir, "cache"), store)?
+        let back = undo(mut db, store)?
         assert back.failed.is_empty() && !back.can_undo && here(dir)? == before
         assert (apheresis.catalog.photo_path(mut db, "DSC2.ARW")? ?? "").ends_with("DSC2.ARW")
     }
@@ -75,13 +75,13 @@ test "names that shift or swap never overwrite a photo" {
         dated(mut db, "b 002.JPG", "2026:05:03 10:00:02")?
         dated(mut db, "b 003.JPG", "2026:05:03 10:00:01")?
         let ids: Vec<str> = ["b 001.JPG", "b 002.JPG", "b 003.JPG"]
-        let done = apply(mut db, dir, store, ids, "b {número}", false)?
+        let done = apply(mut db, store, ids, "b {número}", false)?
         assert done.failed.is_empty() && done.moved.len() == 2
         assert here(dir)? == ["b 001.JPG", "b 002.JPG", "b 003.JPG"]
         assert text(dir, "b 001.JPG") == "photo b 003.JPG" && text(dir, "b 003.JPG") == "photo b 001.JPG"
-        assert undo(mut db, dir, store)?.failed.is_empty() && text(dir, "b 001.JPG") == "photo b 001.JPG"
+        assert undo(mut db, store)?.failed.is_empty() && text(dir, "b 001.JPG") == "photo b 001.JPG"
         // Only the case changes.
-        assert apply(mut db, dir, store, ids, "B {número}", false)?.failed.is_empty() && here(dir)? == ["B 001.JPG", "B 002.JPG", "B 003.JPG"]
+        assert apply(mut db, store, ids, "B {número}", false)?.failed.is_empty() && here(dir)? == ["B 001.JPG", "B 002.JPG", "B 003.JPG"]
     }
 }
 
@@ -95,11 +95,11 @@ test "a shot that cannot be renamed whole stays as it was" {
         let db = album(dir, ["a.ARW", "a.JPG"])?
         defer bsqlite.Database.close(move db)
         let step = Step { photos: [Photo { id: "a.ARW", before: "a.ARW", after: "z.ARW" }], files: [Pair { before: "$dir/a.ARW", after: "$dir/z.ARW" }, Pair { before: "$dir/gone.JPG", after: "$dir/z.JPG" }] }
-        let (ended, left, out) = run(mut db, dir, store, [step.clone()])?
+        let (ended, left, out) = run(mut db, store, [step.clone()])?
         assert ended.is_empty() && left.len() == 1 && out.failed.len() == 1 && here(dir)? == ["a.ARW", "a.JPG"]
         // The name is taken by a file that appeared later.
         let taken = Step { photos: [], files: [Pair { before: "$dir/a.ARW", after: "$dir/a.JPG" }] }
-        assert run(mut db, dir, store, [taken])?.2.failed.len() == 1 && text(dir, "a.JPG") == "photo a.JPG"
+        assert run(mut db, store, [taken])?.2.failed.len() == 1 && text(dir, "a.JPG") == "photo a.JPG"
     }
 }
 
@@ -125,6 +125,6 @@ test "a renaming cut halfway is finished when the album opens" {
         assert here(dir)? == ["b.ARW", "boda 001.ARW", "boda 001.xmp"]
         assert (apheresis.catalog.photo_path(mut db, "a.ARW")? ?? "").ends_with("boda 001.ARW")
         assert !recover(mut db)?
-        assert undo(mut db, dir, store)?.failed.is_empty() && here(dir)? == ["a.ARW", "a.xmp", "b.ARW"]
+        assert undo(mut db, store)?.failed.is_empty() && here(dir)? == ["a.ARW", "a.xmp", "b.ARW"]
     }
 }

@@ -7,6 +7,7 @@ extern service Native {
     fn screen_edge() -> i32 = "apheresis_screen_edge"
     fn system_language() -> i32 = "apheresis_system_language"
     fn draw_on_processor() = "apheresis_draw_on_processor"
+    fn ask_window_frame() = "apheresis_ask_window_frame"
     fn mac_accent(light: i32) -> i32 = "apheresis_mac_accent"
     fn mac_dress(window: u64) = "apheresis_mac_dress"
     fn mac_settings(window: u64) = "apheresis_mac_settings"
@@ -31,6 +32,9 @@ pub fn screen_edge() -> u64 needs { Native } {
 
 /// Draws the window with the processor. It only works before the window opens, and on Windows.
 pub fn draw_on_processor() needs { Native } { Native.draw_on_processor() }
+
+/// Asks for a window with a title bar where the desktop gives none. It only works before the window opens.
+pub fn ask_window_frame() needs { Native } { Native.ask_window_frame() }
 
 /// Language of the system: `es` or `en`.
 pub fn language() -> str needs { Native, std.sys.Env } {
@@ -95,4 +99,13 @@ pub fn choose_folder() -> Option<str> needs { std.sys.Process } fails { apheresi
         return if folder.is_empty() { .None } else { .Some(folder) }
     }
     fail apheresis.Error.invalid("folder", "install zenity or kdialog to choose folders")
+}
+
+/// Tells a problem when there is no window, on Linux.
+pub fn show_problem(text: str) needs { std.sys.Process } {
+    let zenity = std.sys.command("zenity")
+    zenity.args = ["--error", "--title", "Apheresis", "--text", text.clone()]
+    let kdialog = std.sys.command("kdialog")
+    kdialog.args = ["--title", "Apheresis", "--error", text.clone()]
+    for c in [zenity, kdialog] { if (try std.sys.Process.run_status(c)).is_ok() { return } }
 }

@@ -4,52 +4,99 @@ const OK: str = r#"{"choices":[{"logprobs":{"content":[{"token":"B","top_logprob
 
 fn measured() -> apheresis.signals.Signals { apheresis.signals.Signals { sharpness: .Some(80.0) } }
 
-fn local() -> Config { config("http://127.0.0.1:8080/", "jev-test", .Some("sk-secret")) }
+fn to(service: Service, address: str) -> Connection { Connection { address: address.clone(), ..connection(service) } }
+
+fn local() -> Config { config(Connection { model: "jev-test", ..to(.Other, "http://127.0.0.1:8080/v1/") }, .Some("sk-secret")) }
 
 test "the prompt has state, question and lettered options" {
     let facts: Vec<apheresis.signals.Fact> = [apheresis.signals.Fact { name: "subject_sharpness", value: "42.0" }]
     let p = build_prompt(facts, "Keep?", ["Yes", "No"])
-    assert p.ends_with("[State]\nsubject_sharpness: 42.0\n\n[Question]\nKeep?\n\n[Options]\nA. Yes\nB. No\n\nAnswer:")
+    assert p.ends_with("[State]\nsubject_sharpness: 42.0\n\n[Question]\nKeep?\n\n[Options]\nA. Yes\nB. No\n\nReply with the letter of the option only.\n\nAnswer:")
 }
 
 test "letters add up and renormalize over the offered options" {
-    let a = parse_reply(OK, 5)?
+    let a = parse_reply(.Other, OK, 5)?
     assert a.best == 1
-    assert a.confidence > 0.75 && a.confidence < 0.82
+    assert (a.confidence ?? 0.0) > 0.75 && (a.confidence ?? 0.0) < 0.82
 }
 
 test "reasoning markup is skipped, non-letters abstain and bad JSON is refused" {
     let think = r#"{"choices":[{"logprobs":{"content":[{"token":"</think>","top_logprobs":[{"token":"The","logprob":-0.9}]},{"token":"\n\n","top_logprobs":[]},{"token":"B","top_logprobs":[{"token":"B","logprob":-0.05},{"token":"A","logprob":-3.0}]}]}}]}"#
-    assert parse_reply(think, 2)?.best == 1
+    assert parse_reply(.Other, think, 2)?.best == 1
     let words = r#"{"choices":[{"logprobs":{"content":[{"token":"Sure","top_logprobs":[{"token":"Sure","logprob":-0.3},{"token":"A","logprob":-3.0}]}]}}]}"#
-    assert (try parse_reply(words, 3)).is_err()
-    assert (try parse_reply("{\"choices\":[]}", 3)).is_err()
-    assert (try parse_reply("not json", 3)).is_err()
+    assert (try parse_reply(.Other, words, 3)).is_err()
+    assert (try parse_reply(.Other, "{\"choices\":[]}", 3)).is_err()
+    assert (try parse_reply(.Other, "not json", 3)).is_err()
 }
 
-test "stars come with their evidence, and failures abstain without the key" {
-    provide { http.Client.Stub(.empty()) } {
+test "stars come with their evidence, and failures abstain" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
         http.ClientStubCtrl.on_post("/v1/chat/completions", 200, OK)
         let s = suggest(local(), "ph1", measured())
-        assert (s.stars ?? 0) == 2
-        std.test.assert_contains("reason", s.reason, "subject_sharpness=80.0")
-        assert suggest(local(), "ph2", apheresis.signals.Signals {}).stars.is_none()
+        assert s.stars == .Some(2) && s.evidence == "subject_sharpness=80.0" && s.problem.is_none()
+        assert suggest(local(), "ph2", apheresis.signals.Signals {}).problem == .Some(.NoEvidence)
     }
-    provide { http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
         http.ClientStubCtrl.on_post("/v1/chat/completions", 500, "{}")
         let s = suggest(local(), "ph1", measured())
-        assert s.stars.is_none()
-        assert s.reason == "provider error: HTTP 500"
-        assert !s.reason.contains("sk-secret")
+        assert s.stars.is_none() && s.problem == .Some(.Code(500))
     }
 }
 
-test "the disclosure names every field, and only this machine is local" {
-    let d = data_sent(config("https://api.example.test", "m", .None))
-    for f in apheresis.signals.FIELDS { std.test.assert_contains("data sent", d, f) }
-    assert d.contains("remote service") && d.contains("Not sent: image pixels")
-    assert !local().remote
-    assert local().base_url == "http://127.0.0.1:8080"
-    assert config("http://localhost.evil.test", "m", .None).remote
-    assert !request_body(local(), "q").contains("sk-secret")
+test "each service is asked in its own way, and no key goes in the body" {
+    for service in SERVICES {
+        assert parse_service(service.code()) == .Some(service)
+        let c = config(connection(service), .Some("sk-secret"))
+        let body = request_body(c, "q")
+        assert !body.contains("sk-secret") && body.contains("\"content\":\"q\"")
+        // Claude and the models that reason refuse these.
+        if service != .Other { assert !body.contains("temperature") && !body.contains("logprobs") }
+        assert body.contains("max_tokens") == (service == .Claude || service == .Other)
+    }
+}
+
+test "a letter is found in what the models write" {
+    for (said, best) in [("D", 3u64), ("**D**", 3), ("D. 4", 3), ("The answer is B", 1), ("A", 0), ("A sharp photo: C", 2), ("4", 3)] {
+        assert option_in(said, 5) == .Some(best)
+    }
+    for said in ["", "Four stars", "Z", "0", "6", "I cannot say"] { assert option_in(said, 5).is_none() }
+}
+
+test "the replies of Claude and of Claude Code are read" {
+    let claude = r#"{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":"E"}]}"#
+    assert parse_reply(.Claude, claude, 5)?.best == 4
+    let refused = r#"{"stop_reason":"refusal","content":[]}"#
+    if (try parse_reply(.Claude, refused, 5)) is .Err(e) { assert e.problem == .Declined } else { assert false }
+    assert parse_reply(.ClaudeCode, r#"{"subtype":"success","is_error":false,"result":"C"}"#, 5)?.best == 2
+    let out = r#"{"subtype":"success","is_error":true,"result":"Not logged in. Please run /login"}"#
+    if (try parse_reply(.ClaudeCode, out, 5)) is .Err(e) { assert e.problem == .SignedOut } else { assert false }
+    assert parse_reply(.OpenAi, r#"{"choices":[{"logprobs":null,"message":{"content":"B"}}]}"#, 5)?.best == 1
+}
+
+test "checking a service tells its models or what is wrong" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/v1beta/openai/models", 200, r#"{"data":[{"id":"models/b"},{"id":"models/a"}]}"#)
+        assert check(config(connection(.Gemini), .Some("k")))? == ["a", "b"]
+        if (try check(config(connection(.Gemini), .None))) is .Err(e) { assert e.problem == .NoKey } else { assert false }
+    }
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/v1beta/openai/models", 400, "{}")
+        if (try check(config(connection(.Gemini), .Some("bad")))) is .Err(e) { assert e.problem == .KeyRejected } else { assert false }
+    }
+    for (code, problem) in [(401u16, Problem.KeyRejected), (402, .NoCredit), (404, .NotFound), (429, .TooManyQuestions)] {
+        provide { std.sys.Host, http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_get("/models", code, "{}")
+            if (try check(config(connection(.DeepSeek), .Some("k")))) is .Err(e) { assert e.problem == problem } else { assert false }
+        }
+    }
+}
+
+test "Claude Code gets the question without the tools and notes of the user" {
+    let args = claude_arguments("haiku", "question")
+    for option in ["--safe-mode", "--strict-mcp-config", "--system-prompt", "--no-session-persistence"] { assert args.contains(option) }
+}
+
+test "only this machine is local, and addresses lose their last slash" {
+    assert is_local(local().to.address) && local().to.address == "http://127.0.0.1:8080/v1"
+    assert !is_local("http://localhost.evil.test") && is_local(connection(.LmStudio).address)
 }

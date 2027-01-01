@@ -1,0 +1,131 @@
+namespace apheresis.decision
+
+// Reads what each service answers.
+
+fn is_letter(c: u8) -> bool { (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') }
+
+/// The option a text chooses: `D`, `**D**`, `D. 4` or `The answer is D`. Some models write only the number of
+/// stars, which is also the place of the option.
+fn option_in(text: str, options: u64) -> Option<u64> {
+    if (try std.num.parse_u64(text.trim())).ok() is .Some(n) { return if n >= 1 && n <= options { .Some(n - 1) } else { .None } }
+    let first: Option<u64> = .None
+    let last: Option<u64> = .None
+    let words: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if !is_letter(text.byte(i)) {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < text.len() && is_letter(text.byte(i)) { i += 1 }
+        words += 1
+        let c = text.byte(from)
+        last = if i - from == 1 && c >= 'A' && c <= 'Z' && (c - 'A').to_u64() < options { .Some((c - 'A').to_u64()) } else { .None }
+        if words == 1 { first = last }
+    }
+    // An `A` that starts a sentence is a word.
+    if words <= 2 && first.is_some() { first } else { last }
+}
+
+/// Turns the reply of a service into an answer over the first `options` letters.
+pub fn parse_reply(service: Service, text: str, options: u64) -> Answer fails { Refusal } {
+    let malformed = Refusal { problem: .Unusable }
+    let parsed = try std.json.Doc.parse(text)
+    let .Ok(doc) = parsed else { fail malformed }
+    let root = doc.root()
+    let said: Option<str> = match service {
+        .Claude => claude_text(root)?
+        .ClaudeCode => claude_code_text(root)?
+        _ => {
+            let .Some(choices) = root.get("choices") else { fail malformed }
+            let .Some(choice) = choices.at(0) else { fail malformed }
+            if choice.get("logprobs") is .Some(p) && p.get("content") is .Some(tokens) { return by_letters(tokens, options)? }
+            if choice.get("message") is .Some(m) && m.get("content") is .Some(t) { t.as_str() } else { .None }
+        }
+    }
+    let .Some(best) = option_in(said ?? "", options) else { fail malformed }
+    Answer { best, confidence: .None }
+}
+
+/// The text of Claude comes after what it thinks.
+fn claude_text(root: std.json.DocNode) -> Option<str> fails { Refusal } {
+    if root.get("stop_reason") is .Some(why) && (why.as_str() ?? "") == "refusal" { fail Refusal { problem: .Declined } }
+    let .Some(blocks) = root.get("content") else { return .None }
+    for i in 0..blocks.len() {
+        let .Some(block) = blocks.at(i) else { continue }
+        let .Some(kind) = block.get("type") else { continue }
+        if (kind.as_str() ?? "") == "text" && block.get("text") is .Some(t) { return t.as_str() }
+    }
+    .None
+}
+
+/// Claude Code tells a failure as if it was the answer.
+fn claude_code_text(root: std.json.DocNode) -> Option<str> fails { Refusal } {
+    let .Some(result) = root.get("result") else { return .None }
+    let text = result.as_str() ?? ""
+    if root.get("is_error") is .Some(wrong) && (wrong.as_bool() ?? false) {
+        fail Refusal { problem: if apheresis.upper(text).contains("LOGIN") { .SignedOut } else { .Unusable } }
+    }
+    .Some(text)
+}
+
+/// The names of the models a service offers.
+pub fn parse_models(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parsed = try std.json.Doc.parse(text)
+    let .Ok(doc) = parsed else { return out }
+    let .Some(list) = doc.root().get("data") else { return out }
+    for i in 0..list.len() {
+        let .Some(model) = list.at(i) else { continue }
+        let .Some(id) = model.get("id") else { continue }
+        // Gemini writes `models/` before each name.
+        if id.as_str() is .Some(name) { out.push(name.replace("models/", "")) }
+    }
+    out.sort()
+    out
+}
+
+fn is_preamble(token: str) -> bool {
+    let t = token.trim()
+    t.is_empty() || t == "<think>" || t == "</think>"
+}
+
+/// The answer of a server that tells the probability of each letter. Tokens for the same letter add up,
+/// everything else is dropped, and the rest is renormalized.
+fn by_letters(content: std.json.DocNode, options: u64) -> Answer fails { Refusal } {
+    let malformed = Refusal { problem: .Unusable }
+    if !content.is_array() || content.len() == 0 { fail malformed }
+    // The answer is the first token that is not reasoning markup or whitespace.
+    let chosen: u64 = 0
+    for i in 0..content.len() {
+        let .Some(node) = content.at(i) else { continue }
+        let .Some(token) = node.get("token") else { continue }
+        if !is_preamble(token.as_str() ?? "") {
+            chosen = i
+            break
+        }
+    }
+    let .Some(answer) = content.at(chosen) else { fail malformed }
+    let .Some(tops) = answer.get("top_logprobs") else { fail malformed }
+    let weights: Vec<f64> = []
+    for _ in 0..options { weights.push(0.0) }
+    let mass: f64 = 0.0
+    for i in 0..tops.len() {
+        let .Some(top) = tops.at(i) else { continue }
+        let .Some(token) = top.get("token") else { continue }
+        let .Some(logprob) = top.get("logprob") else { continue }
+        let t = apheresis.upper((token.as_str() ?? "").trim())
+        if t.len() != 1 || t.byte(0) < 'A' || t.byte(0) > 'Z' { continue }
+        let slot = (t.byte(0) - 'A').to_u64()
+        let .Some(lp) = logprob.as_f64() else { continue }
+        if slot >= options { continue }
+        let p = std.f64.exp(lp)
+        weights[slot] += p
+        mass += p
+    }
+    if !(mass >= MIN_LETTER_MASS) { fail malformed }
+    let best: u64 = 0
+    for i in 0..options { if weights[i] >= weights[best] { best = i } }
+    Answer { best, confidence: .Some(weights[best] / mass) }
+}

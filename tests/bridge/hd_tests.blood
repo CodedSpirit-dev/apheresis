@@ -1,7 +1,7 @@
 namespace apheresis.session
 
 test "HD copies come at the size of the screen and fill the album" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-sharp")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let path = std.path.join(tmp.path(), "a.jpg")

@@ -40,9 +40,27 @@ int32_t apheresis_system_look(void) {
     return (light ? 1 : 0) | (known && (contrast.dwFlags & HCF_HIGHCONTRASTON) ? 2 : 0);
 }
 
+// The installer leaves the icon beside the program. Without it, Windows shows its own.
+static HICON icon_of(int size) {
+    wchar_t path[MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
+    while (n > 0 && path[n - 1] != L'\\') n--;
+    if (n == 0 || n + 14 > MAX_PATH) return NULL;
+    lstrcpyW(path + n, L"apheresis.ico");
+    return LoadImageW(NULL, path, IMAGE_ICON, size, size, LR_LOADFROMFILE | LR_SHARED);
+}
+
+static void show_icon(HWND window) {
+    static HICON large, little;
+    if (!large) large = icon_of(GetSystemMetrics(SM_CXICON)), little = icon_of(GetSystemMetrics(SM_CXSMICON));
+    if (large) SendMessageW(window, WM_SETICON, ICON_BIG, (LPARAM)large);
+    if (little) SendMessageW(window, WM_SETICON, ICON_SMALL, (LPARAM)little);
+}
+
 static BOOL CALLBACK paint_title(HWND window, LPARAM light) {
     BOOL dark = !light;
     (void)DwmSetWindowAttribute(window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+    show_icon(window);
     return TRUE;
 }
 
@@ -54,10 +72,5 @@ void apheresis_window_look(int32_t light, int32_t strong, int32_t accent) {
 
 // The ui package reads this variable when it opens its first window.
 void apheresis_draw_on_processor(void) { SetEnvironmentVariableA("BLOOD_UI_FORCE_WARP", "1"); }
-#elif !defined(__APPLE__)
-int32_t apheresis_screen_edge(void) { return 0; }
-int32_t apheresis_system_language(void) { return 0; }
-int32_t apheresis_system_look(void) { return 0; }
-void apheresis_window_look(int32_t light, int32_t strong, int32_t accent) { (void)light; (void)strong; (void)accent; }
-void apheresis_draw_on_processor(void) {}
+void apheresis_ask_window_frame(void) {}
 #endif

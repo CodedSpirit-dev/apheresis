@@ -1,8 +1,7 @@
 namespace apheresis.db
 
-/// Catalog schema version of one album. Each album owns an independent `album.sqlite`, with
-/// the same schema v1 as the Rust version.
-pub const SCHEMA_VERSION: i64 = 1
+/// Catalog schema version of one album. Each album owns an independent `album.sqlite`.
+pub const SCHEMA_VERSION: i64 = 2
 
 const SCHEMA_V1: str = r#"
 CREATE TABLE album_info (
@@ -150,6 +149,37 @@ CREATE TABLE pending_writes (
 );
 "#
 
+/// Adds DNG and HEIC to the formats. SQLite cannot change a check, so the table is made again. The
+/// other tables name `photos`, and keep pointing to it.
+const SCHEMA_V2: str = r#"
+CREATE TABLE photos_v2 (
+    id               TEXT PRIMARY KEY,
+    root_id          INTEGER NOT NULL REFERENCES roots(id) ON DELETE RESTRICT,
+    rel_path         TEXT NOT NULL,
+    file_name        TEXT NOT NULL,
+    format           TEXT NOT NULL CHECK (format IN ('ARW','NEF','DNG','JPG','PNG','WEBP','HEIC')),
+    file_size        INTEGER NOT NULL,
+    file_mtime_ns    INTEGER NOT NULL,
+    content_hash     TEXT,
+    status           TEXT NOT NULL DEFAULT 'present' CHECK (status IN ('present','missing')),
+    captured_at      TEXT,
+    captured_epoch_ms INTEGER,
+    captured_tz_known INTEGER NOT NULL DEFAULT 0,
+    captured_subsec  TEXT,
+    capture_origin   TEXT NOT NULL DEFAULT 'exif' CHECK (capture_origin IN ('exif','user','unknown')),
+    UNIQUE (root_id, rel_path)
+);
+INSERT INTO photos_v2 (id, root_id, rel_path, file_name, format, file_size, file_mtime_ns, content_hash, status,
+        captured_at, captured_epoch_ms, captured_tz_known, captured_subsec, capture_origin)
+    SELECT id, root_id, rel_path, file_name, format, file_size, file_mtime_ns, content_hash, status,
+        captured_at, captured_epoch_ms, captured_tz_known, captured_subsec, capture_origin
+    FROM photos;
+DROP TABLE photos;
+ALTER TABLE photos_v2 RENAME TO photos;
+CREATE INDEX idx_photos_captured ON photos (captured_epoch_ms);
+CREATE INDEX idx_photos_hash ON photos (content_hash);
+"#
+
 pub fn int(v: i64) -> bsqlite.OwnedVal { bsqlite.OwnedVal.Int(v) }
 /// SQLite has no booleans: 1 or 0.
 pub fn flag(v: bool) -> bsqlite.OwnedVal { int(if v { 1 } else { 0 }) }
@@ -203,20 +233,26 @@ pub fn user_version(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails 
     get_int(rows, 0, 0) ?? 0
 }
 
-/// Applies pending migrations and enables foreign keys and WAL. The schema and its version are
-/// committed together, so a failed migration leaves the previous version in place.
+/// Makes one version of the schema. It is committed together with its number, so a migration that
+/// fails leaves the previous version in place.
+fn upgrade(mut db: bsqlite.Database, schema: str, version: i64) needs { std.sys.Fs } fails { apheresis.Error } {
+    script(mut db, "begin migration", "BEGIN IMMEDIATE")?
+    errdefer rollback(mut db)
+    script(mut db, "migrate to v$version", schema)?
+    script(mut db, "set user_version", "PRAGMA user_version = $version")?
+    script(mut db, "commit migration", "COMMIT")?
+}
+
+/// Applies pending migrations and enables foreign keys and WAL.
 pub fn migrate(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
-    script(mut db, "enable foreign keys", "PRAGMA foreign_keys = ON")?
     script(mut db, "enable WAL", "PRAGMA journal_mode = WAL")?
     let version = user_version(mut db)?
     if version > SCHEMA_VERSION { fail apheresis.Error.SchemaUnsupported { version } }
-    if version < 1 {
-        script(mut db, "begin migration", "BEGIN IMMEDIATE")?
-        errdefer rollback(mut db)
-        script(mut db, "migrate to v1", SCHEMA_V1)?
-        script(mut db, "set user_version", "PRAGMA user_version = 1")?
-        script(mut db, "commit migration", "COMMIT")?
-    }
+    // Dropping the old table with them on would delete what belongs to its photos.
+    script(mut db, "disable foreign keys", "PRAGMA foreign_keys = OFF")?
+    if version < 1 { upgrade(mut db, SCHEMA_V1, 1)? }
+    if version < 2 { upgrade(mut db, SCHEMA_V2, 2)? }
+    script(mut db, "enable foreign keys", "PRAGMA foreign_keys = ON")?
     SCHEMA_VERSION
 }
 

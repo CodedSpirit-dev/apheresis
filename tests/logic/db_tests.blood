@@ -26,3 +26,18 @@ test "rejects out of domain rating and selection" {
         assert (try run(mut db, "selection", "INSERT INTO photo_edits (photo_id, selection) VALUES ('f1', 'maybe')", [])).is_err()
     }
 }
+
+test "an album of the first version keeps its photos and edits, and accepts the new formats" {
+    provide { std.sys.Host } {
+        let db = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move db)
+        upgrade(mut db, SCHEMA_V1, 1)?
+        script(mut db, "fixture", "INSERT INTO roots (id, path) VALUES (1, '/tmp/root'); INSERT INTO photos (id, root_id, rel_path, file_name, format, file_size, file_mtime_ns) VALUES ('f1', 1, 'a/f.jpg', 'f.jpg', 'JPG', 1, 1); INSERT INTO photo_edits (photo_id, rating) VALUES ('f1', 4)")?
+        assert migrate(mut db)? == 2
+        assert get_int(query(mut db, "stars", "SELECT e.rating FROM photo_edits e JOIN photos p ON p.id = e.photo_id", [])?, 0, 0) == .Some(4)
+        script(mut db, "new formats", "INSERT INTO photos (id, root_id, rel_path, file_name, format, file_size, file_mtime_ns) VALUES ('f2', 1, 'a/f.dng', 'f.dng', 'DNG', 1, 1), ('f3', 1, 'a/f.heic', 'f.heic', 'HEIC', 1, 1)")?
+        assert query(mut db, "check", "PRAGMA foreign_key_check", [])?.rows.is_empty()
+        let _ = run(mut db, "delete", "DELETE FROM photos WHERE id = 'f1'", [])?
+        assert get_int(query(mut db, "stars", "SELECT count(*) FROM photo_edits", [])?, 0, 0) == .Some(0)
+    }
+}

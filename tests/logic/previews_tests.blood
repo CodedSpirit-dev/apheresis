@@ -11,7 +11,7 @@ fn picture(path: str, w: u32, shade: u8) needs { std.sys.Fs } fails { std.sys.Io
 }
 
 test "with the previews ready the originals are not read, neither to open nor to group" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-previews")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = std.path.join(tmp.path(), "fotos")
@@ -34,14 +34,14 @@ test "with the previews ready the originals are not read, neither to open nor to
         let report = apheresis.grouping.analyze(mut db, store)?
         assert report.failed.is_empty() && report.reused == 2 && report.described == 0 && report.groups == 1
         // Asking for new previews does need them, and says so without losing the photo.
-        apheresis.card.clear(std.path.join(tmp.path(), "cache"), store)
+        apheresis.card.forget_all(store)
         let fresh = load(mut db, root, store, files)?
         assert fresh.len() == 2 && fresh[0].id == first[0].id && fresh[0].error.is_some()
     }
 }
 
 test "previews can be deleted and built again; the photos are not touched" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-regenerate")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = std.path.join(tmp.path(), "fotos")
@@ -58,7 +58,7 @@ test "previews can be deleted and built again; the photos are not touched" {
         let original = std.sys.Fs.read(files[0].path)?
         let key = first[0].thumb
         assert apheresis.card.picture(store, key).is_some()
-        apheresis.card.clear(std.path.join(tmp.path(), "cache"), store)
+        apheresis.card.forget_all(store)
         assert apheresis.card.picture(store, key).is_none() && std.sys.Fs.read(files[0].path)? == original
         assert load(mut db, root, store, files)?[0].thumb == key && apheresis.card.picture(store, key).is_some()
     }
@@ -88,7 +88,7 @@ test "a file of previews keeps its pictures and forgets what is gone" {
 
 /// The small picture of a camera file has to group like its big one, or loading fast would group worse.
 test "the small picture of a real photo is described like its thumbnail" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let seen: u64 = 0
         for folder in ["fixtures/nef", "fixtures/arw"] {
             let files = (try apheresis.importer.scan(folder, true)).ok() ?? []
@@ -109,7 +109,7 @@ test "the small picture of a real photo is described like its thumbnail" {
 
 /// The camera files live in `fixtures/` and are not versioned, so absence skips it.
 test "a RAW is hashed only when it may have a copy" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let fixture = "fixtures/nef/nikon-z8/sesion-003/PHT_0002.NEF"
         if !std.sys.Fs.exists(fixture)? {
             std.sys.Stdio.eprintln("[skipped] fixture absent: $fixture")

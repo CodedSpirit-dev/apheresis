@@ -1,12 +1,16 @@
 namespace apheresis.preview
 
-// HD copies: photos sharp on big cards, on the crop screen and when a comparison opens. Their size
-// has two limits, the percent of the original the user allows and the monitor: pixels no screen can
-// show are never made.
+// HD copies: photos sharp on the big cards of the grid. The grid always has two columns or more, so
+// a card takes half of the monitor at most: 1920 pixels on a 4K one and 3840 on an 8K one. That is
+// the 100 %: pixels no card can show are never made. Comparing and cropping read the original.
 
-/// Limits the user can choose, in percent of the sides of the original.
+/// Sizes the user can choose, in percent of the biggest card.
 pub const HD_PERCENTS: [u64; 7] = [40, 50, 60, 70, 80, 90, 100]
-pub const HD_DEFAULT: u64 = 50
+pub const HD_DEFAULT: u64 = 100
+/// Fewest columns of the grid.
+const COLUMNS: u64 = 2
+/// Width of a card divided by its height.
+const CARD_RATIO: f64 = 1.5
 const HD_QUALITY: u32 = 90
 
 /// How big the copies are.
@@ -17,8 +21,24 @@ pub struct HdSize {
     pub screen: u64
 }
 
-/// Long side of the copy of a photo whose long side is `edge`.
-pub fn HdSize.reach(s: HdSize, edge: u64) -> u64 { std.num.max(std.num.min(edge * s.percent / 100, s.screen), 1) }
+/// Width of the biggest card, in pixels.
+pub fn HdSize.card(s: HdSize) -> u64 { s.screen / COLUMNS * s.percent / 100 }
+
+/// Long side of the copy of an upright photo: it covers the biggest card, and never grows.
+pub fn HdSize.reach(s: HdSize, w: u64, h: u64) -> u64 {
+    if w == 0 || h == 0 { return 1 }
+    let card = s.card().to_f64()
+    let (by_width, by_height) = (card / w.to_f64(), card / CARD_RATIO / h.to_f64())
+    let cover = if by_width > by_height { by_width } else { by_height }
+    let long = std.num.max(w, h)
+    if cover >= 1.0 { long } else { std.num.max((long.to_f64() * cover + 0.5).to_u64(), 1) }
+}
+
+/// The same for a photo that the camera saved with an orientation.
+fn HdSize.edge(s: HdSize, w: u32, h: u32, orientation: i64) -> u32 {
+    let reach = if orientation >= 5 { s.reach(h.to_u64(), w.to_u64()) } else { s.reach(w.to_u64(), h.to_u64()) }
+    reach.to_u32()
+}
 
 /// A percent read from the preferences; one that is not offered becomes the usual one.
 pub fn hd_percent(n: u64) -> u64 {
@@ -30,16 +50,12 @@ pub fn hd_percent(n: u64) -> u64 {
 pub fn hd_copy(path: str, picture: [u8], orientation: i64, size: HdSize) -> Vec<u8> fails { apheresis.Error } {
     try {
         if jpeg_dims(picture) is .Some(d) {
-            let long = long_edge(d.0, d.1)
-            let edge = size.reach(long.to_u64()).to_u32()
-            if edge >= long && orientation == 1 { return picture.to_vec() }
+            let edge = size.edge(d.0, d.1, orientation)
+            if edge >= long_edge(d.0, d.1) && orientation == 1 { return picture.to_vec() }
             return image.jpeg_encode(orient(shrink(decode_reaching(picture, edge)?, edge)?, orientation), HD_QUALITY)?
         }
         let img = image.decode(picture, caps())?
-        image.jpeg_encode(
-            orient(shrink(img, size.reach(long_edge(img.w, img.h).to_u64()).to_u32())?, orientation),
-            HD_QUALITY,
-        )?
+        image.jpeg_encode(orient(shrink(img, size.edge(img.w, img.h, orientation))?, orientation), HD_QUALITY)?
     } catch { e => fail apheresis.Error.invalid("preview", "unreadable image in $path: $e") }
 }
 

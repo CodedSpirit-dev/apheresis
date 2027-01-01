@@ -20,7 +20,7 @@ struct Taken {
     stars: i64 = 0
 }
 
-fn take(job: Job) -> Taken needs { std.sys.Fs } {
+fn take(job: Job) -> Taken needs { std.sys.Fs, apheresis.system.Heic } {
     let f = job.file
     let card = apheresis.card.blank(f)
     if job.info is .Some(info) {
@@ -58,7 +58,7 @@ pub fn load(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     files: Vec<apheresis.importer.FoundFile>
 ) -> Vec<apheresis.card.Card>
-    needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let infos = apheresis.card.infos(store, [(apheresis.card.key_of(f)) for f in files])?
     // One transaction for the whole batch: waiting for the disk once instead of once per photo.
     apheresis.db.script(mut db, "begin batch", "BEGIN IMMEDIATE")?

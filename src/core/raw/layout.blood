@@ -1,0 +1,276 @@
+namespace apheresis.raw
+
+// Where the sensor data of a RAW is and how it was written, read from its TIFF directories.
+
+const CFA: u64 = 32803
+const MAX_DIRECTORIES: u64 = 12
+
+const MAKE: u64 = 0x010F
+const SUB_DIRECTORIES: u64 = 0x014A
+const EXIF_DIRECTORY: u64 = 0x8769
+const MAKER_NOTE: u64 = 0x927C
+
+/// How the samples were written.
+@derive(Copy, Eq)
+pub enum Packing { Plain, LosslessJpeg, Sony, Nikon }
+
+/// A rectangle of the sensor with its own data.
+@derive(Copy)
+pub struct Tile {
+    pub x: u64
+    pub y: u64
+    pub w: u64
+    pub h: u64
+    pub at: u64
+    pub len: u64
+}
+
+/// The sensor data of a file. Lists of four follow the 2 by 2 pattern of the colours, by rows.
+pub struct Layout {
+    pub width: u64
+    pub height: u64
+    pub bits: u64
+    pub packing: Packing
+    pub little: bool
+    pub tiles: Vec<Tile>
+    /// 0 red, 1 green, 2 blue.
+    pub colours: [u8; 4]
+    pub black: [f32; 4]
+    pub white: f32
+    /// Left, top, width and height of the photo inside the sensor.
+    pub crop: [u64; 4]
+    /// What red, green and blue are multiplied by to make grey.
+    pub balance: [f32; 3]
+    /// From XYZ to the colours of the camera, by rows. Only DNG files have it.
+    pub matrix: Option<[f32; 9]> = .None
+    /// Values that stand for others, by position; empty when the samples are the values.
+    pub curve: Vec<u16> = []
+    /// Where the settings of the compression of Nikon start, and whether their numbers are little endian.
+    pub nikon: Option<(u64, bool)> = .None
+}
+
+fn missing(what: str) -> apheresis.Error { apheresis.Error.invalid("raw", what) }
+
+fn entry(tiff: apheresis.exif.Tiff, tag: u64) -> Option<apheresis.exif.Entry> {
+    for e in tiff.entries { if e.tag == tag { return .Some(e) } }
+    .None
+}
+
+/// The numbers of a tag; a fraction gives its value. Empty when the directory does not have it.
+fn numbers(data: [u8], tiff: apheresis.exif.Tiff, tag: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let .Some(e) = entry(tiff, tag) else { return out }
+    let size = apheresis.exif.type_size(e.kind)
+    for i in 0..e.count {
+        let at = e.at + i * size
+        if e.kind == 5 || e.kind == 10 {
+            let top = apheresis.uint_at(data, at, 4, tiff.little) ?? 0
+            let under = apheresis.uint_at(data, at + 4, 4, tiff.little) ?? 0
+            let (a, b) = if e.kind == 10 { (signed(top, 32), signed(under, 32)) } else { (top.to_i64(), under.to_i64()) }
+            out.push(if b == 0 { 0.0 } else { a.to_f64() / b.to_f64() })
+        } else {
+            let n = apheresis.uint_at(data, at, size, tiff.little) ?? 0
+            out.push(if e.kind == 8 || e.kind == 9 { signed(n, size * 8).to_f64() } else { n.to_f64() })
+        }
+    }
+    out
+}
+
+fn signed(n: u64, bits: u64) -> i64 { if n >> (bits - 1) == 0 { n.to_i64() } else { n.to_i64() - (1u64 << bits).to_i64() } }
+
+fn whole(data: [u8], tiff: apheresis.exif.Tiff, tag: u64) -> Option<u64> {
+    let list = numbers(data, tiff, tag)
+    if list.is_empty() || list[0] < 0.0 { .None } else { .Some(list[0].to_u64()) }
+}
+
+/// Every directory of the main chain with the ones inside them.
+fn directories(data: [u8]) -> Vec<apheresis.exif.Tiff> {
+    let out: Vec<apheresis.exif.Tiff> = []
+    if data.len() < 8 || !(data[0..4].eq(b"II*\x00") || data[0..4].eq(b"MM\x00*")) { return out }
+    let little = data[0] == 'I'
+    let queue: Vec<u64> = [apheresis.uint_at(data, 4, 4, little) ?? 0]
+    let next: u64 = 0
+    while next < queue.len() && next < MAX_DIRECTORIES {
+        let at = queue[next]
+        next += 1
+        if at == 0 { continue }
+        let tiff = apheresis.exif.Tiff { start: 0, little, entries: [] }
+        let after = apheresis.exif.read_ifd(data, mut tiff, at, 0)
+        for tag in [SUB_DIRECTORIES, EXIF_DIRECTORY] { for place in numbers(data, tiff, tag) { queue.push(place.to_u64()) } }
+        queue.push(after)
+        out.push(tiff)
+    }
+    out
+}
+
+/// The first directory that has the tag.
+fn anywhere(data: [u8], lists: Vec<apheresis.exif.Tiff>, tag: u64) -> Vec<f64> {
+    for tiff in lists {
+        let found = numbers(data, tiff, tag)
+        if !found.is_empty() { return found }
+    }
+    []
+}
+
+/// The directory of the maker note of Nikon, whose places count from its own start.
+fn nikon_note(data: [u8], lists: Vec<apheresis.exif.Tiff>) -> Option<apheresis.exif.Tiff> {
+    for tiff in lists {
+        let .Some(e) = entry(tiff, MAKER_NOTE) else { continue }
+        if e.count < 18 || !data[e.at..e.at + 5].eq(b"Nikon") { continue }
+        let start = e.at + 10
+        let note = apheresis.exif.Tiff { start, little: data[start] == 'I', entries: [] }
+        let first = apheresis.uint_at(data, start + 4, 4, note.little) ?? 0
+        let _ = apheresis.exif.read_ifd(data, mut note, first, 0)
+        return .Some(note)
+    }
+    .None
+}
+
+fn tiles_of(data: [u8], tiff: apheresis.exif.Tiff, width: u64, height: u64) -> Vec<Tile> {
+    let tiled = entry(tiff, 0x0144) is .Some(_)
+    let places = numbers(data, tiff, if tiled { 0x0144 } else { 0x0111 })
+    let sizes = numbers(data, tiff, if tiled { 0x0145 } else { 0x0117 })
+    let w = if tiled { whole(data, tiff, 0x0142) ?? width } else { width }
+    let h = if tiled { whole(data, tiff, 0x0143) ?? height } else { whole(data, tiff, 0x0116) ?? height }
+    let out: Vec<Tile> = []
+    if w == 0 || h == 0 { return out }
+    let across = (width + w - 1) / w
+    for i in 0..std.num.min(places.len(), sizes.len()) {
+        let (x, y) = (i % across * w, i / across * h)
+        let (at, len) = (places[i].to_u64(), sizes[i].to_u64())
+        if y >= height || len > data.len() || at > data.len() - len { continue }
+        out.push(Tile { x, y, w, h: if tiled { h } else { std.num.min(h, height - y) }, at, len })
+    }
+    out
+}
+
+/// Reads where the sensor data is. Fails when the file was written in a way Apheresis cannot read.
+pub fn read_layout(data: [u8]) -> Layout fails { apheresis.Error } {
+    let lists = directories(data)
+    let best: Option<u64> = .None
+    for i in 0..lists.len() {
+        if whole(data, lists[i], 0x0106) != .Some(CFA) { continue }
+        let wide = whole(data, lists[i], 0x0100) ?? 0
+        if best is .Some(b) && (whole(data, lists[b], 0x0100) ?? 0) >= wide { continue }
+        best = .Some(i)
+    }
+    let .Some(index) = best else { fail missing("no sensor data that can be developed") }
+    let tiff = lists[index]
+    let (width, height) = (whole(data, tiff, 0x0100) ?? 0, whole(data, tiff, 0x0101) ?? 0)
+    if width < 16 || height < 16 || width * height > image.MAX_RASTER_PIXELS { fail missing("sensor of $width by $height") }
+    let colours = numbers(data, tiff, 0x828E)
+    let pattern = numbers(data, tiff, 0x828D)
+    if colours.len() != 4 || (pattern.len() == 2 && (pattern[0] != 2.0 || pattern[1] != 2.0)) { fail missing("pattern of colours") }
+    let bits = whole(data, tiff, 0x0102) ?? 0
+    let layout = Layout {
+        width, height, bits
+        packing: .Plain
+        little: tiff.little
+        tiles: tiles_of(data, tiff, width, height)
+        colours: [0u8; 4]
+        black: [0.0; 4]
+        white: 0.0
+        crop: [0, 0, width, height]
+        balance: [1.0, 1.0, 1.0]
+    }
+    for i in 0..4 { layout.colours[i] = std.num.min(colours[i], 2.0).to_u8() }
+    if layout.tiles.is_empty() { fail missing("the sensor data is cut") }
+    let compression = whole(data, tiff, 0x0103) ?? 1
+    if !anywhere(data, lists, 0xC612).is_empty() {
+        read_dng(data, lists, tiff, compression, mut layout)?
+    } else if nikon_note(data, lists) is .Some(note) {
+        read_nikon(data, note, compression, mut layout)?
+    } else if entry(tiff, 0x7313) is .Some(_) {
+        read_sony(data, tiff, compression, mut layout)?
+    } else {
+        fail missing("camera without known settings")
+    }
+    layout
+}
+
+fn set_crop(mut layout: Layout, at: Vec<f64>, size: Vec<f64>) {
+    if at.len() < 2 || size.len() < 2 { return }
+    let (x, y, w, h) = (at[0].to_u64(), at[1].to_u64(), size[0].to_u64(), size[1].to_u64())
+    if w >= 16 && h >= 16 && x + w <= layout.width && y + h <= layout.height { layout.crop = [x, y, w, h] }
+}
+
+fn read_sony(data: [u8], tiff: apheresis.exif.Tiff, compression: u64, mut layout: Layout) fails { apheresis.Error } {
+    layout.packing = match compression {
+        1 => .Plain
+        7 => .LosslessJpeg
+        32767 => .Sony
+        _ => fail missing("compression $compression of Sony")
+    }
+    // The uncompressed files use two whole bytes for each value of 14 bits.
+    if layout.packing == .Plain { layout.bits = 16 }
+    layout.white = 16383.0
+    let black = numbers(data, tiff, 0x7310)
+    for i in 0..std.num.min(black.len(), 4) { layout.black[i] = black[i].to_f32() }
+    let wb = numbers(data, tiff, 0x7313)
+    if wb.len() == 4 && wb[1] > 0.0 { layout.balance = [(wb[0] / wb[1]).to_f32(), 1.0, (wb[3] / wb[1]).to_f32()] }
+    set_crop(mut layout, numbers(data, tiff, 0x74C7), numbers(data, tiff, 0x74C8))
+    if layout.packing == .Sony { layout.curve = sony_curve(numbers(data, tiff, 0x7010)) }
+}
+
+/// Pixels at the left of the older sensors of Nikon that are not in the photo.
+const NIKON_LEFT: u64 = 4
+
+/// Older cameras do not say which part is the photo, but their biggest JPEG has its size.
+fn crop_as_jpeg(data: [u8], mut layout: Layout) {
+    let .Some(found) = apheresis.preview.find_embedded(data) else { return }
+    let .Some(c) = apheresis.preview.choose(found, true) else { return }
+    let (w, h) = (c.width.to_u64(), c.height.to_u64())
+    if w * 10 < layout.width * 9 || w + NIKON_LEFT > layout.width || h > layout.height { return }
+    layout.crop = [NIKON_LEFT, (layout.height - h) / 2, w, h]
+}
+
+fn read_nikon(data: [u8], note: apheresis.exif.Tiff, compression: u64, mut layout: Layout) fails { apheresis.Error } {
+    let area = numbers(data, note, 0x0045)
+    if area.len() == 4 { set_crop(mut layout, [area[0], area[1]], [area[2], area[3]]) } else { crop_as_jpeg(data, mut layout) }
+    layout.white = ((1u64 << layout.bits) - 1).to_f32()
+    let wb = numbers(data, note, 0x000C)
+    if wb.len() >= 2 && wb[0] > 0.0 { layout.balance = [wb[0].to_f32(), 1.0, wb[1].to_f32()] }
+    let black = numbers(data, note, 0x003D)
+    for i in 0..std.num.min(black.len(), 4) { layout.black[i] = black[i].to_f32() }
+    if compression == 1 { return }
+    // High Efficiency files have no table: they use TicoRAW, a format without an open description.
+    let .Some(table) = entry(note, 0x0096) else { fail missing("High Efficiency compression of Nikon") }
+    if compression != 34713 || layout.tiles.len() != 1 { fail missing("compression $compression of Nikon") }
+    layout.packing = .Nikon
+    layout.nikon = .Some((table.at, note.little))
+}
+
+fn read_dng(
+    data: [u8]
+    lists: Vec<apheresis.exif.Tiff>
+    tiff: apheresis.exif.Tiff
+    compression: u64
+    mut layout: Layout
+) fails { apheresis.Error } {
+    layout.packing = match compression {
+        1 => .Plain
+        7 => .LosslessJpeg
+        _ => fail missing("compression $compression of DNG")
+    }
+    for n in numbers(data, tiff, 0xC618) { layout.curve.push(n.to_u16()) }
+    layout.white = (whole(data, tiff, 0xC61D) ?? ((1u64 << layout.bits) - 1)).to_f32()
+    let black = numbers(data, tiff, 0xC61A)
+    if black.len() == 1 { for i in 0..4 { layout.black[i] = black[0].to_f32() } }
+    if black.len() == 4 { for i in 0..4 { layout.black[i] = black[i].to_f32() } }
+    // The crop counts from the part of the sensor that gets light.
+    let active = numbers(data, tiff, 0xC68D)
+    let (top, left): (f64, f64) = if active.len() == 4 { (active[0], active[1]) } else { (0.0, 0.0) }
+    let at = numbers(data, tiff, 0xC61F)
+    if at.len() == 2 { set_crop(mut layout, [at[0] + left, at[1] + top], numbers(data, tiff, 0xC620)) }
+    let grey = anywhere(data, lists, 0xC628)
+    if grey.len() == 3 && grey[0] > 0.0 && grey[2] > 0.0 {
+        layout.balance = [(grey[1] / grey[0]).to_f32(), 1.0, (grey[1] / grey[2]).to_f32()]
+    }
+    // The second matrix is the one of daylight when there are two.
+    let second = anywhere(data, lists, 0xC622)
+    let matrix = if second.len() == 9 { second } else { anywhere(data, lists, 0xC621) }
+    if matrix.len() != 9 { return }
+    let m: [f32; 9] = [0.0; 9]
+    for i in 0..9 { m[i] = matrix[i].to_f32() }
+    layout.matrix = .Some(m)
+}

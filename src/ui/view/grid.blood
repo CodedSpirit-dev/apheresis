@@ -222,7 +222,7 @@ fn card(mut v: ui.View<Msg>, s: State, ix: u64) {
                     "problem",
                     ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(8.0) },
                 ) { mut v =>
-                    say(mut v, "error", s.t(.PhotoError), 11.0, s.look.red, ui.FACE_REGULAR)
+                    say(mut v, "error", s.t(photo_problem(e)), 11.0, s.look.red, ui.FACE_REGULAR)
                     v.describe_label("${s.t(.PhotoError)}: $e")
                 }
             }
@@ -343,4 +343,10 @@ fn empty(mut v: ui.View<Msg>, s: State) {
             press(mut v, s, "clear", s.t(.MainEmptyClear), .Secondary, true, .ClearFilters)
         }
     }
+}
+
+/// Why a card has no picture.
+fn photo_problem(error: str) -> apheresis.texts.Key {
+    if !error.contains(apheresis.preview.NO_HEIC_DECODER) { return .PhotoError }
+    if std.os.target() is .Windows { .PhotoNeedsExtensions } else { .PhotoNeedsLibheif }
 }

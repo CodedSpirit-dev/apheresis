@@ -8,7 +8,7 @@ fn write_five(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 /// Loads a folder as the program does and returns the cards.
-fn load(mut db: bsqlite.Database, root: i64, files: Vec<FoundFile>) -> Vec<apheresis.card.Card> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+fn load(mut db: bsqlite.Database, root: i64, files: Vec<FoundFile>) -> Vec<apheresis.card.Card> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let store = apheresis.card.PreviewFile.none()
     defer apheresis.card.PreviewFile.release(move store)
     apheresis.ingest.load(mut db, root, store, files)?
@@ -23,7 +23,7 @@ fn hash_of(mut db: bsqlite.Database, rel: str) -> str needs { std.sys.Fs } fails
 }
 
 test "imports the formats, normalizes JPEG and re-import keeps ratings" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-import")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = std.path.join(tmp.path(), "session")
@@ -49,7 +49,7 @@ test "imports the formats, normalizes JPEG and re-import keeps ratings" {
 }
 
 test "a vanished file is reported and the rest imports" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-errors")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = std.path.join(tmp.path(), "session")
@@ -66,7 +66,7 @@ test "a vanished file is reported and the rest imports" {
 }
 
 test "recursion is optional, homonyms stay apart and missing files keep history" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-tree")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = std.path.join(tmp.path(), "session")
@@ -90,7 +90,7 @@ test "recursion is optional, homonyms stay apart and missing files keep history"
 }
 
 test "a disconnected root keeps its photos and can move" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-rebind")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let dir = std.path.join(tmp.path(), "session")

@@ -1,0 +1,52 @@
+namespace apheresis.raw
+
+/// Mean difference between two pictures of the same photo, from 0 to 255.
+fn difference(a: image.Image, b: image.Image) -> u64 fails { image.Error } {
+    let (x, y) = (image.resize(a, 60, 40)?, image.resize(b, 60, 40)?)
+    let total: u64 = 0
+    for i in 0..x.pixels.len() {
+        total += std.num.max(x.pixels[i], y.pixels[i]).to_u64() - std.num.min(x.pixels[i], y.pixels[i]).to_u64()
+    }
+    total / x.pixels.len()
+}
+
+/// The camera files live in `fixtures/` and are not versioned, so absence skips them.
+fn develops(rel: str, w: u32, h: u32) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { apheresis.Error, image.Error } {
+    let path = std.path.join("fixtures", rel)
+    if !apheresis.system.exists(path)? {
+        std.sys.Stdio.eprintln("[skipped] fixture absent: $rel")
+        return true
+    }
+    let data = apheresis.system.read(path)?
+    let img = picture(data)?
+    let alike = if shown_in(data) is .Some(camera) { difference(img, camera)? < 10 } else { true }
+    img.w == w && img.h == h && alike
+}
+
+test "the RAW files of Sony are developed with the colours of the camera" {
+    provide { std.sys.Host } {
+        assert develops("arw/ILCE-7M3/_DSC0009.ARW", 6000, 4000)?
+        assert develops("arw/ILCE-1/A1_full_compressed.ARW", 8640, 5760)?
+        assert develops("arw/ILCE-7M4/ILCE-7M4_DSC06677_FullFrame-Raw-Compressed.ARW", 7008, 4672)?
+        assert develops("arw/ILCE-7M4/ILCE-7M4_DSC06674_FullFrame-LossLess-Compressed-Large.ARW", 7008, 4672)?
+    }
+}
+
+test "the RAW files of Nikon are developed with the colours of the camera" {
+    provide { std.sys.Host } {
+        assert develops("nef/nasa-iss/iss030e122639.NEF", 4256, 2832)?
+        assert develops("nef/nasa-iss/iss042e297200.NEF", 4928, 3280)?
+    }
+}
+
+test "a DNG without a JPEG is developed" {
+    provide { std.sys.Host } {
+        assert develops("dng/hdrplus_0006_163256.dng", 4048, 3044)?
+        assert develops("dng/hdrplus_0006_170707.dng", 4048, 3044)?
+    }
+}
+
+test "a file without sensor data fails in a controlled way" {
+    assert (try picture(b"this is not a photo")).is_err()
+    assert (try picture(b"II*\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00")).is_err()
+}

@@ -31,6 +31,7 @@ int32_t apheresis_system_language(void) { return [NSLocale.preferredLanguages.fi
 
 // Only Windows can draw with the processor.
 void apheresis_draw_on_processor(void) {}
+void apheresis_ask_window_frame(void) {}
 
 // 1 when the user prefers light windows, and 2 more when they ask for more contrast.
 int32_t apheresis_system_look(void) {

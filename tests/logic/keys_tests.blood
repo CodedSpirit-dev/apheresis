@@ -1,0 +1,13 @@
+namespace apheresis.system
+
+test "a key is kept by the system, replaced and deleted" {
+    provide { std.sys.Host, Keyring } {
+        let name = "test-${new_id("test")?}"
+        // A server without a desktop has no keyring.
+        if save_key(name, "first") {
+            assert read_key(name) == .Some("first")
+            assert save_key(name, "sécond") && read_key(name) == .Some("sécond")
+            assert save_key(name, "") && read_key(name).is_none() && save_key(name, "")
+        } else { std.sys.Stdio.eprintln("[skipped] no keyring here") }
+    }
+}

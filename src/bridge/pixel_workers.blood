@@ -21,7 +21,7 @@ fn kept(
 fn made(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     r: ThumbRequest
-) -> Option<apheresis.card.Pixels> needs { std.sys.Fs } {
+) -> Option<apheresis.card.Pixels> needs { std.sys.Fs, apheresis.system.Heic } {
     let .Some(img) = (try apheresis.card.fine(store, r.key, r.path, r.format)).ok() else { return .None }
     .Some(apheresis.card.Pixels { w: img.w, h: img.h, rgba: img.pixels })
 }
@@ -77,7 +77,7 @@ fn ThumbQueue.build_next(
     mut q: ThumbQueue
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.tasks.Tasks } {
+) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.built + std.tasks.Tasks.width(), q.missing.len())
     let batch: Vec<ThumbRequest> = [(q.missing[i].clone()) for i in q.built..to]
     // A thumbnail that cannot be built leaves its card as it is.
@@ -90,7 +90,7 @@ fn ThumbQueue.fill_next(
     mut q: ThumbQueue
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.tasks.Tasks } {
+) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.filled + QUIET, q.fill.len())
     let batch: Vec<ThumbRequest> = [(q.fill[i].clone()) for i in q.filled..to]
     std.tasks.par_for(batch, |r| { if !apheresis.card.has_thumb(store, r.key) { let _ = made(store, r) } })
@@ -104,7 +104,7 @@ pub fn thumbs(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     cmds: std.sync.Channel<ThumbCmd>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.tasks.Tasks } {
+) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let queue = ThumbQueue {}
     loop {
         match next_command(cmds, queue.has_work()) {
@@ -124,13 +124,12 @@ pub fn thumbs(
 }
 
 /// Loads the inspection images of the comparison.
-pub fn viewer(cmds: std.sync.Channel<LargeRequest>, out: std.sync.Channel<Event>) needs { std.sys.Fs } {
+pub fn viewer(cmds: std.sync.Channel<LargeRequest>, out: std.sync.Channel<Event>) needs { std.sys.Fs, apheresis.system.Heic } {
     loop {
         let got = try cmds.recv()
         let .Ok(r) = move got else { return }
         try {
-            let (file, origin) = apheresis.card.large(r.cache, r.path)?
-            let pixels = apheresis.card.load(file)?
+            let (pixels, origin) = apheresis.card.large(r.path, r.format)?
             let smaller = apheresis.card.halves(pixels)
             emit(out, Event.Large { id: r.id.clone(), origin, pixels, smaller })
         } catch { e => emit(out, Event.LargeFailed { id: r.id.clone(), message: e.message() }) }
@@ -142,7 +141,7 @@ pub fn cropper(
     orders: std.sync.Channel<CropOrder>
     cancel: std.sync.Atomic<bool>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs } {
+) needs { std.sys.Fs, apheresis.system.Heic } {
     loop {
         let got = try orders.recv()
         let .Ok(order) = move got else { return }

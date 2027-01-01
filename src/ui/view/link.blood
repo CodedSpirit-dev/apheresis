@@ -1,0 +1,115 @@
+namespace apheresis.app
+
+// The dialog of the service that suggests stars.
+
+/// Models in sight at once: OpenRouter has hundreds.
+const MODELS_SHOWN: u64 = 8
+
+pub fn service_text(s: State, service: apheresis.decision.Service) -> str {
+    match service {
+        .Claude => "Claude (Anthropic)"
+        .ClaudeCode => "Claude Code"
+        .OpenAi => "OpenAI"
+        .Gemini => "Gemini (Google)"
+        .DeepSeek => "DeepSeek"
+        .OpenRouter => "OpenRouter"
+        .LmStudio => "LM Studio"
+        .Other => s.t(.LinkOther)
+    }
+}
+
+fn service_choices(s: State) -> Vec<Choice> {
+    let used: Option<apheresis.decision.Service> = if s.link.to is .Some(to) { .Some(to.service) } else { .None }
+    [Choice { text: service_text(s, x), on: used == .Some(x), msg: .SetService(x) } for x in apheresis.decision.SERVICES]
+}
+
+/// The service and the model in use, in a few words.
+fn link_text(s: State) -> str {
+    let .Some(to) = s.link.to else { return s.t(.LinkNone) }
+    let name = service_text(s, to.service)
+    if to.model == "" { name } else { "$name · ${to.model}" }
+}
+
+fn problem_text(s: State, p: apheresis.decision.Problem) -> str {
+    match p {
+        .NoKey => s.t(.ProblemNoKey)
+        .KeyRejected => s.t(.ProblemKeyRejected)
+        .NoCredit => s.t(.ProblemNoCredit)
+        .NotFound => s.t(.ProblemNotFound)
+        .TooManyQuestions => s.t(.ProblemTooMany)
+        .Late => s.t(.ProblemLate)
+        .Unreachable => s.t(.ProblemUnreachable)
+        .NoProgram => s.t(.ProblemNoProgram)
+        .SignedOut => s.t(.ProblemSignedOut)
+        .Declined => s.t(.ProblemDeclined)
+        .Unusable => s.t(.ProblemUnusable)
+        .NoEvidence => s.t(.ProblemNoEvidence)
+        .NoModel => s.t(.ProblemNoModel)
+        .Code(n) => s.t1(.ProblemCode, "n", "$n")
+    }
+}
+
+fn link_dialog(mut v: ui.View<Msg>, s: State) {
+    modal(mut v, s, "link", s.t(.LinkTitle), 520.0, s.win.h - 120.0, .CloseLink) { mut v =>
+        paragraph(mut v, "about", s.t(.LinkAbout), s.look.muted)
+        picker(mut v, s, "service", .Service, s.t(.LinkService), s.t(.LinkNone))
+        if s.link.to is .Some(to) {
+            if to.service.moves() { input(mut v, s, "address", s.t(.LinkAddress), to.address, false, |move text| .SetAddress(move text)) }
+            if to.service.takes_key() {
+                link_key(mut v, s, to.service)
+            } else {
+                paragraph(mut v, "claude-code", s.t(.LinkClaudeCode), s.look.muted)
+            }
+            link_model(mut v, s, to)
+            link_state(mut v, s)
+            if !apheresis.decision.is_local(to.address) { paragraph(mut v, "cost", s.t(.LinkCost), s.look.muted) }
+        }
+        if s.look.mac { v.row("foot", ui.Box { justify: .End }) { mut v => leave(mut v, s, .CloseLink) } }
+    }
+}
+
+/// A kept key is never shown again.
+fn link_key(mut v: ui.View<Msg>, s: State, service: apheresis.decision.Service) {
+    let l = s.link
+    say(mut v, "key-name", s.t(.LinkKey), 12.0, s.look.text, ui.FACE_MEDIUM)
+    if l.has_key {
+        v.row("kept", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            paragraph(mut v, "text", s.t(if l.kept { .LinkKeyKept } else { .LinkKeyForNow }), s.look.text)
+            press(mut v, s, "forget", s.t(.LinkForget), .Secondary, true, .ForgetKey)
+        }
+        return
+    }
+    v.row("key", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        input(mut v, s, "text", s.t(.LinkKey), l.key, false, |move text| .SetKey(move text))
+        press(mut v, s, "keep", s.t(.LinkKeep), .Primary, l.key.trim() != "", .KeepKey)
+    }
+    paragraph(mut v, "goes", s.t(if service.needs_key() { .LinkKeyGoes } else { .LinkKeyOptional }), s.look.muted)
+}
+
+/// The name of the model, and the ones of the service that have those letters.
+fn link_model(mut v: ui.View<Msg>, s: State, to: apheresis.decision.Connection) {
+    say(mut v, "model-name", s.t(.LinkModel), 12.0, s.look.text, ui.FACE_MEDIUM)
+    input(mut v, s, "model", s.t(.LinkModelHint), to.model, false, |move text| .SetAiModel(move text))
+    let wanted = apheresis.upper(to.model.trim())
+    let exact = s.link.models.contains(to.model)
+    let found: Vec<str> = [m.clone() for m in s.link.models if exact || apheresis.upper(m).contains(wanted)]
+    if found.len() <= 1 && exact { return }
+    v.col("models", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..std.num.min(found.len(), MODELS_SHOWN) {
+            choice(mut v, s, found[i], found[i], found[i] == to.model, .SetAiModel(found[i].clone()))
+        }
+    }
+    if found.len() > MODELS_SHOWN { paragraph(mut v, "more", s.t1(.LinkMoreModels, "n", "${found.len() - MODELS_SHOWN}"), s.look.muted) }
+}
+
+fn link_state(mut v: ui.View<Msg>, s: State) {
+    let l = s.link
+    v.row("check-row", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        press(mut v, s, "check", s.t(if l.checking { .LinkChecking } else { .LinkCheck }), .Secondary, !l.checking, .CheckLink)
+        if l.problem is .Some(p) {
+            paragraph(mut v, "problem", problem_text(s, p), s.look.red)
+        } else if l.works {
+            paragraph(mut v, "works", s.t1(.LinkWorks, "n", "${l.models.len()}"), s.look.text)
+        }
+    }
+}

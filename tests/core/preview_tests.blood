@@ -17,9 +17,8 @@ test "a PNG thumbnail keeps the true dimensions" {
         assert p.thumb_width == 640 && p.thumb_height == 320
         let thumb = image.decode(p.thumb_jpeg, image.Caps.default())?
         assert thumb.w == 640 && thumb.h == 320
-        let large = build_large(path, "PNG", data)?
-        assert large.width == 1200 && large.height == 600 && large.origin == "native"
-        assert image.decode(large.jpeg, image.Caps.default())?.w == 1200
+        let (large, origin) = decode_full(path, "PNG", data)?
+        assert large.w == 1200 && large.h == 600 && origin == "native"
     }
 }
 
@@ -61,7 +60,7 @@ test "the smallest sufficient preview is chosen, or the largest" {
 test "a damaged file fails in a controlled way" {
     for format in ["ARW", "JPG", "PNG"] {
         assert (try build("broken", format, b"this is not an image")).is_err()
-        assert (try build_large("broken", format, b"this is not an image")).is_err()
+        assert (try decode_full("broken", format, b"this is not an image")).is_err()
     }
 }
 
@@ -82,15 +81,15 @@ test "real RAW files give a thumbnail and a large view" {
             let data = std.sys.Fs.read(path)?
             let format = if rel.starts_with("nef") { "NEF" } else { "ARW" }
             let p = build(path, format, data)?
-            let large = build_large(path, format, data)?
+            let (large, _) = decode_full(path, format, data)?
             // The start of the file gives exactly the same preview and the same metadata.
             let head = data[0..HEAD_BYTES]
             assert head_is_enough(head) && build(path, format, head)?.thumb_jpeg == p.thumb_jpeg
             assert std.json.encode(apheresis.exif.raw_values(head)) == std.json.encode(apheresis.exif.raw_values(data))
-            std.sys.Stdio.eprintln("[read] $rel thumb ${p.thumb_width}x${p.thumb_height} source ${p.source_width}x${p.source_height} large ${large.width}x${large.height} raw ${p.full_width}x${p.full_height}")
+            std.sys.Stdio.eprintln("[read] $rel thumb ${p.thumb_width}x${p.thumb_height} source ${p.source_width}x${p.source_height} large ${large.w}x${large.h} raw ${p.full_width}x${p.full_height}")
             assert p.origin == "embedded-jpeg"
             assert long_edge(p.thumb_width, p.thumb_height) == 640
-            assert long_edge(large.width, large.height) >= long_edge(p.source_width, p.source_height)
+            assert long_edge(large.w, large.h) >= long_edge(p.source_width, p.source_height)
             if rel.starts_with("nef") { assert p.full_width == 8280 && p.full_height == 5520 }
             // One of these two keeps its sensor data with padding; both photos measure the same.
             if rel.starts_with("arw/ILCE-7M4") {

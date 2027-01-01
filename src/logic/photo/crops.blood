@@ -103,10 +103,10 @@ fn free_name(folder: str, name: str) -> str needs { std.sys.Fs } fails { apheres
 }
 
 /// Writes one JPEG per ratio at full size and returns the files.
-pub fn write(job: Job, folder: str) -> Vec<str> needs { std.sys.Fs } fails { apheresis.Error } {
-    let data = apheresis.system.read(job.path)?
-    let img = apheresis.preview.decode_full(job.path, job.format, data)?
-    let (from, to, _) = apheresis.preview.biggest(job.path, job.format, data)?
+pub fn write(job: Job, folder: str) -> Vec<str> needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
+    let data = apheresis.source.whole(job.path, job.format)?
+    let (img, _) = apheresis.preview.decode_full(job.path, job.format, data)?
+    let described = apheresis.preview.description(job.format, data)
     let photo = apheresis.compare.Size { w: img.w.to_f64(), h: img.h.to_f64() }
     let (_, file) = apheresis.split_path(job.path)
     let (stem, _) = apheresis.split_name(file)
@@ -122,7 +122,7 @@ pub fn write(job: Job, folder: str) -> Vec<str> needs { std.sys.Fs } fails { aph
         )
         let part = image.Rect { x: x.to_u32(), y: y.to_u32(), w: w.to_u32(), h: h.to_u32() }
         let jpeg = try { image.jpeg_encode(image.crop(img, part)?, QUALITY)? } catch { e => fail apheresis.Error.invalid("crop", "$e") }
-        let copy = apheresis.crop.describe(jpeg, data[from..to], part.w, part.h)
+        let copy = apheresis.crop.describe(jpeg, described, part.w, part.h)
         if !job.values.is_empty() { copy = apheresis.xmp.embed(copy, apheresis.xmp.apply("", job.values, [])?)? }
         let path = free_name(folder, "${stem}_${apheresis.crop.suffix(c.ratio)}")?
         apheresis.system.write(path, copy)?

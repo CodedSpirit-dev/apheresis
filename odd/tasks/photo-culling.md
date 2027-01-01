@@ -30,7 +30,7 @@
 ### S1. Platforms and technology
 
 - S1.1 The application must be written in Blood. The only permitted exception is C code in `native/` that the operating system requires.
-- S1.2 The application must build and run on Windows and Linux. macOS must be supported; it is verified on Apple silicon (L36).
+- S1.2 The application must build and run on Windows, macOS (Apple silicon) and Linux (Ubuntu, Debian and the family of Arch Linux).
 - S1.3 The application must not require Python, ExifTool or LibRaw to be installed globally.
 - S1.4 The repository must be divided by function, with dependencies in one direction only:
 
@@ -73,12 +73,12 @@
 
 ### S5. Previews and thumbnails
 
-- S5.1 ARW and NEF previews must come from an embedded JPEG. Full RAW files must not be loaded into the view layer.
+- S5.1 ARW, NEF and DNG previews must come from an embedded JPEG when there is one. Full RAW files must not be loaded into the view layer.
 - S5.2 EXIF orientation must be applied to every displayed or analyzed image.
 - S5.3 Metrics obtained at different resolutions, scales or treatments must not be compared. The provenance of each metric must be recorded.
 - S5.4 Thumbnails must be invalidated when the file or the thumbnail version changes.
 - S5.5 The large view must support focus inspection at 100 %, and its percentage must refer to real pixels of the displayed source.
-- S5.6 Support for a camera variant must be announced only after verification with real files. RAW development is not available in the Blood implementation.
+- S5.6 Support for a camera variant must be announced only after verification with real files. RAW development is specified in S30.
 
 ### S6. Ratings, discards and history
 
@@ -197,10 +197,10 @@
 
 - S19.1 The initial load must use thumbnails. HD copies must then be generated in the background, starting with the photos on screen, and must not delay the initial load.
 - S19.2 The user must be able to turn HD on and off.
-- S19.3 The user must be able to select the maximum quality from 40 % to 100 % of the original dimensions, in steps of 10 %.
-- S19.4 The selected percentage must be an upper limit. The long side of a copy must be the smaller of that percentage of the original and the long side of the monitor.
+- S19.3 The user must be able to select the size of the copies from 40 % to 100 %, in steps of 10 %. 100 % must be the width of the biggest card of the grid, which is half the long side of the monitor: 1920 pixels on a 4K monitor and 3840 on an 8K one.
+- S19.4 A copy must cover the biggest card at the selected percentage. It must never be larger than the original.
 - S19.5 A photo must be decoded only at the resolution that it occupies on screen. The thumbnail must be used while it is sufficient.
-- S19.6 The original must be read for a comparison only when the zoom exceeds the HD copy or HD is off.
+- S19.6 A comparison and a crop must always show the original, and must not store copies of it.
 - S19.7 Copies must be stored inside the album folder, in `hd/<percent>-<screen>/`. A change of the limit must remove the copies made for the previous limit.
 - S19.8 The progress, the number of ready copies and their disk usage must be visible. The user must be able to delete the copies of an album when HD is off.
 
@@ -270,10 +270,32 @@
 - S29.1 The window must be usable from 960 × 600 to the whole screen.
 - S29.2 The buttons of a dialog must stay in sight at any size.
 
+### S30. RAW and HEIC
+
+- S30.1 Import must accept ARW, NEF, DNG, HEIC and HEIF.
+- S30.2 Comparison and crop export must develop the sensor data of a RAW. When the data cannot be read, they must use the biggest embedded JPEG.
+- S30.3 The colours must be learnt from the JPEG of the camera, or come from the matrix of the DNG. Development must not add controls.
+- S30.4 HEIC must be decoded by the system. Without a decoder, the card must say what to install.
+- S30.5 DNG, HEIC and HEIF must use sidecars only, as ARW and NEF do.
+
+### S31. AI services
+
+- S31.1 The user must be able to connect Claude, Claude Code, OpenAI, Gemini, DeepSeek, OpenRouter, LM Studio and any other server compatible with OpenAI.
+- S31.2 Keys must be stored only in the keyring of the system. They must not be written to files or logs.
+- S31.3 The dialog must check the connection and explain in the language of the window why it failed.
+- S31.4 Claude Code must run without tools, servers or notes of the user.
+- S31.5 The window must say what is sent and that a question can cost money.
+
+### S32. Graphical installers
+
+- S32.1 Windows, macOS, Ubuntu, Debian and the family of Arch Linux must each have a graphical installer.
+- S32.2 The installers must show the licence or install it, create the menu entry and the icon, and allow uninstalling. Uninstalling must not touch albums, photos or settings.
+- S32.3 A version must be published only after it was installed and used in the window of Ubuntu, Debian and CachyOS.
+
 ## Requested features
 
 Every feature requested by the user is listed, with its specification and its user test, in
-[`odd/qa/user-view.md`](../qa/user-view.md), from F1 to F30. That list also records the edge cases and the defects found.
+[`odd/qa/user-view.md`](../qa/user-view.md), from F1 to F35. That list also records the edge cases and the defects found.
 
 ## Tasks
 
@@ -375,15 +397,20 @@ The Route column identifies the current code. For T01 to T14, the original imple
 | T29 | Native window and `.app` on macOS | S28 | `native/macos/`, `src/mac.blood`, `src/ui/native/`, `src/ui/view/controls.blood`, `mac_settings.blood` | Complete on macOS with Apple silicon | `main` (L37) |
 | T30 | Themes, accent colour, contrast and window sizes | S20.6, S20.7, S29 | `src/ui/state/palette.blood`, `src/ui/view/`, `native/` | Complete on Windows and macOS; Linux untested | `main` (L38) |
 
+| T31 | HD copies of the size of the cards, and comparison with the original | S19 | `src/core/image/hd.blood`, `src/ui/state/sharp.blood` | Complete on Windows, macOS and Linux | `main` (L41) |
+| T32 | RAW development and HEIC | S30 | `src/core/raw/`, `src/core/image/heic.blood`, `native/*/heic.*` | Complete on macOS and Linux. On Windows, HEIC pixels untested | `main` (L41) |
+| T33 | Connection with AI services | S31 | `src/core/decision/services.blood`, `src/logic/decision/`, `src/ui/view/link.blood`, `native/*/keys.*` | Complete, with the limits of L41 | `main` (L41) |
+| T34 | Graphical installers | S32 | `native/windows/installer/`, `native/macos/installer/`, `native/linux/` | Complete, without signatures | `main` (L41) |
+
 ### Open items
 
-1. **Windows package (T13.3):** remove or include the `VCRUNTIME140.dll` dependency, and provide an application icon, a portable zip or installer, and a signature.
-2. **Unverified in Blood:** suggestions and model download over a real network.
+1. **Windows package (T13.3):** remove or include the `VCRUNTIME140.dll` dependency, and sign the program and its installer.
+2. **Unverified in Blood:** model download, and suggestions of the services that need a key, which were only asked with a false key.
 3. **Schema v2:** store the export hash and modification time as columns of `pending_writes`. They are currently stored in `album_info`.
 4. **macOS:** sign and notarize the `.app` with an Apple developer account, and test Intel processors, full screen, VoiceOver and the folder dialog by hand.
-5. **Linux:** re-verify after T21 to T24, and test the folder selector.
+5. **Linux:** test a real graphics card; the virtual machines draw with the processor.
 6. **Grouping quality (T07):** calibrate the 0.5/0.30 weights with the reference of L12. The origin of that reference must be confirmed by the user.
-7. **Camera variants:** ARW is verified only for ILCE-1, ILCE-7M3 and ILCE-7M4, and NEF only for NIKON Z 8.
+7. **Camera variants:** ARW is verified only for ILCE-1, ILCE-7M3 and ILCE-7M4, and NEF only for NIKON Z 8 and two older cameras. HEIC needs real files of a phone, and the High Efficiency compression of Nikon is not developed.
 
 ## Decisions
 
@@ -398,7 +425,8 @@ The Route column identifies the current code. For T01 to T14, the original imple
 | XMP | Event-level XML editing that preserves foreign blocks and namespaces; `xmp:Rating` 0 = unrated, −1 = rejected | Adobe XMP specification |
 | DecisionProvider | `Choice`, `Bool` and `Score` types over state and typed questions, with probabilities, confidence and explicit abstention. Local provider through an OpenAI-compatible endpoint (`top_logprobs`). Model format `[State]/[Question]/[Options]`, maximum 26/20 options. The Hugging Face model is an independent Jev-style reproduction; it is not Jev and has no vision | Read 2026-09-23: `https://typesafe.ai/blog/introducing-system-one-models-and-jev`, `https://docs.typesafe.ai/introduction`, `https://huggingface.co/chaoliangUNSW/Jev-Style-Qwen3.5-2B-Decision-GGUF` |
 | Implementation language | Blood replaces Tauri, Vue and Rust | User decision; removal on 2026-12-29 |
-| HD quality limit | The percentage is an upper limit, additionally bounded by the monitor. The default is 50 % | User requirement, 2026-12-31; default value selected during implementation |
+| Size of the HD copies | 100 % is the biggest card of the grid, half the width of the monitor, and is the default. It replaces the percentage of the original (L28) | User requirement, 2026-12-31 |
+| Colours of a RAW | Learnt from the JPEG of the camera, so that no table of cameras is needed | Decision during implementation, 2026-12-31 |
 | Rendering engines | Only the engines provided by Blood 0.0.29 are offered (S20.3) | 2026-12-31 |
 | Place of the album | A `.apheresis` folder inside the folder of the photos, by default | User requirement, 2026-12-31 |
 | Content of a workspace | Filters offered and on or off, without values | Decision during implementation, 2026-12-31 |
@@ -666,3 +694,13 @@ The package, namespaces, texts, environment variables and data folder were renam
 - **Change:** the version is 0.1.0-alpha, and the README links to the downloads for Windows and for a Mac with Apple silicon.
 - **Evidence:** `blood test --release` passed 162/162 on macOS 27.3 and on Windows 11. The programs of the release opened and imported public photos on both systems.
 - **Limit:** the programs are not signed with a paid certificate, so both systems show a warning the first time.
+
+### L41. 2026-12-31: version 0.1.1-alpha
+
+- **Change:** S19.3, S19.4, S19.6 and S30 to S32. RAW development of ARW, NEF and DNG, HEIC, eight AI services, HD copies of the size of the cards, and graphical installers for Windows, macOS, Ubuntu, Debian and the family of Arch Linux. The version of the album database is 2; earlier versions of the program do not open it.
+- **Tests:** `blood test --release` passed 176/176 on Windows 11, macOS 27.3 and Linux (WSL).
+- **Linux, seen in virtual machines with a desktop:** Ubuntu, Debian and CachyOS, from a clean snapshot. Installed from App Center, from Software and with the installer of Arch; opened; folder dialog; album of 7 photos (ARW, DNG, NEF and HEIC); comparison of RAW and of HEIC; settings; AI dialog with the keyring. Removed with the package manager, and the album stayed.
+- **AI services:** Anthropic, OpenAI, Gemini, DeepSeek and OpenRouter answered to a false key, and the dialog said that the key was not accepted. Claude Code suggested stars for two photos. LM Studio was off, and the dialog said so. No real key was used.
+- **Defect corrected:** Claude Code loaded the servers and notes of the user, and one question used 908,438 tokens. Without them, it uses a few hundred.
+- **Installers:** the one of Windows was seen in English on a hidden desktop, with the silent mode and uninstalling. The one of macOS was installed from the terminal; its window was not seen.
+- **Limits:** the installers are not signed. HEIC pixels were not seen on Windows, which needs two extensions of Microsoft Store.

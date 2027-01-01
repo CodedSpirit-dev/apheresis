@@ -30,6 +30,7 @@ fn choices(s: State, which: Picker) -> Vec<Choice> {
         .Effort => [
             Choice { text: s.t(EFFORTS[n]), on: s.prefs.effort == n, msg: .SetEffort(n) } for n in 0..EFFORTS.len()
         ]
+        .Service => service_choices(s)
         // It is not a list of values: see `photo_entries`.
         .Photo => []
     }

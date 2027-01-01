@@ -34,7 +34,7 @@
 | F19 | Scroll bars in sight; the side panel scrolls | S16 | Window |
 | F20 | Smooth wheel; `Alt` + wheel moves sideways | S16 | Window |
 | F21 | Slider for the size of the photos | S16 | Window |
-| F22 | HD copies in the background, limit from 40 to 100 % | S19 | Window |
+| F22 | HD copies in the background, size from 40 to 100 % | S19 | Window |
 | F23 | Settings: language, HD, engine, processor | S20 | Window; drawing with the processor not repeated |
 | F24 | Language asked the first time; English and Spanish | S21 | Window |
 | F25 | Title only "Apheresis"; no terminal opens | S8.2 | Window |
@@ -43,7 +43,11 @@
 | F28 | macOS 27.3, Apple silicon | S1.2 | Window, see [macOS](#macos) |
 | F30 | macOS looks and works as a Mac application | S28 | Window, see [macOS](#macos) |
 | F31 | Light, dark and system theme, accent colour and high contrast | S20.6, S20.7 | Window on Windows and macOS, and test |
-| F29 | Linux | S1.2 | **Not tested** with this version |
+| F29 | Linux | S1.2 | Window, see [Linux](#linux) |
+| F32 | RAW (ARW, NEF, DNG) and HEIC | S30 | Window on macOS and Linux; on Windows, all except the pixels of HEIC |
+| F33 | AI services: Claude, Claude Code, OpenAI, Gemini, DeepSeek, OpenRouter, LM Studio and others | S31 | Window, with false keys; real suggestions only with Claude Code |
+| F34 | HD copies no larger than the cards; comparison with the original | S19 | Window |
+| F35 | Graphical installers | S32 | Window on Linux and Windows; macOS from the terminal |
 
 ## Edge cases
 
@@ -98,6 +102,10 @@
 | D19 | macOS: "Guardar pendientes del álbum" did not fit in its button | Wider dialog |
 | D20 | The name of a workspace was marked as wrong before anything was written | Only the button waits for a name |
 | D21 | "1 archivos" in the rename dialog | Singular and plural |
+| D22 | A question to Claude Code loaded the servers and notes of the user, and took 19 s | It runs without them, in about 1.5 s |
+| D23 | Linux: with a locked keyring that did not ask, the dialog waited for ever | It waits 60 s, keeps the key until the program closes, and says so |
+| D24 | A HEIC without a decoder only said that it could not be read | The card says what to install |
+| D25 | Gemini: a false key showed a general error | It says that the key is not accepted |
 
 ## Window sizes and themes
 
@@ -130,8 +138,18 @@
 - **Not tested:** a real mouse and trackpad, `⌘` + choosing a second value in a list, full screen, VoiceOver, export of
   crops, Intel processors, and the `.app` on another Mac.
 
+## Linux
+
+- **Systems:** virtual machines with Ubuntu 26.04.1 and Debian 13 (GNOME) and CachyOS (KDE Plasma), all with Wayland, 1280 pixels wide.
+- **Photos:** 7 public samples: 1 ARW, 2 DNG, 2 NEF and 2 HEIC, one of them turned.
+- **Seen in the three:** installer, first run, opening from the menu or from the installer, folder dialog of the system, import,
+  cards, comparison, settings, and AI dialog with the keyring (GNOME Keyring or KWallet).
+- **Crop:** the ratio over the photos in Compare was seen on Ubuntu and CachyOS. Writing the copies is covered by the tests.
+- **Uninstalling:** the album and the photos stayed.
+- **Not tested:** a real graphics card, X11, and other distributions of the family of Arch Linux.
+
 ## Open
 
 - A click outside the new-album card closes it, and the name typed is lost.
 - With a filter, the header counts against the whole album ("2 de 13") and the section against the view ("2 de 10").
-- Export of crops with the real folder dialog, drawing with the processor, a remote provider, and Linux.
+- Export of crops with the real folder dialog, drawing with the processor, and a remote provider with a real key.

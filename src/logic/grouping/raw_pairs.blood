@@ -33,7 +33,7 @@ fn stem_key(root: i64, rel: str) -> str {
     "$root:${apheresis.upper(rel[0..end])}"
 }
 
-/// Pairs each ARW/NEF with a JPG of the same folder and name, captured within 2 s and with the same
+/// Pairs each RAW with a JPG of the same folder and name, captured within 2 s and with the same
 /// aspect ratio when those are known. The stars stay independent unless `stars_synced` was set.
 fn pair_raw_jpeg(mut db: bsqlite.Database) -> u64 needs { std.sys.Fs } fails { apheresis.Error } {
     let (raws, jpegs) = pair_candidates(mut db)?
@@ -66,7 +66,7 @@ fn pair_candidates(
         r#"SELECT p.id, p.root_id, p.rel_path, p.format, p.captured_epoch_ms, m.width, m.height
             FROM photos p
             LEFT JOIN photo_meta m ON m.photo_id = p.id
-            WHERE p.format IN ('ARW','NEF','JPG')
+            WHERE p.format IN ('ARW','NEF','DNG','JPG')
             ORDER BY p.id"#,
         [],
     )?

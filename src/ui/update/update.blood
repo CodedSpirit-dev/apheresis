@@ -171,6 +171,17 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .RunSuggest => s.run_suggest()
         .Accept(id) => s.accept(id)
         .AcceptAll => { for id in s.suggest.ids.clone() { s.accept(id) } }
+
+        // The service that suggests them
+        .OpenLink => s.open_link()
+        .CloseLink => s.close_link()
+        .SetService(service) => s.set_service(service)
+        .SetAddress(text) => s.change_link(.Some(text), .None)
+        .SetAiModel(text) => s.change_link(.None, .Some(text))
+        .SetKey(text) => s.link.key = text
+        .KeepKey => s.keep_key()
+        .ForgetKey => s.forget_key()
+        .CheckLink => s.check_link()
     }
     if s.comparing { s.look_closer() }
 }

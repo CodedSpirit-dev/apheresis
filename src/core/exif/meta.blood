@@ -89,7 +89,7 @@ fn rational(data: [u8], tiff: Tiff, tag: u64) -> Option<f64> {
     if den == 0 { .None } else { .Some(num.to_f64() / den.to_f64()) }
 }
 
-/// Reads the metadata of a JPEG, PNG, WEBP or TIFF/EP (ARW, NEF) file.
+/// Reads the metadata of a JPEG, PNG, WEBP, HEIC or TIFF/EP (ARW, NEF, DNG) file.
 pub fn read_meta(data: [u8]) -> Meta {
     let .Some(tiff) = parse(data) else { return Meta {} }
     let offset = text(data, tiff, OFFSET_ORIGINAL) ?? (text(data, tiff, OFFSET_DIGITIZED) ?? (text(data, tiff, OFFSET_TIME) ?? ""))

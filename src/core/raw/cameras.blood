@@ -1,0 +1,122 @@
+namespace apheresis.raw
+
+// The compressions that Sony and Nikon made for their own files.
+
+/// Groups of 16 values of the same colour use 16 bytes: the largest, the smallest and the steps between.
+const SONY_GROUP: u64 = 16
+
+/// The curve of Sony: each part of it, between the places of the file, rises twice as fast as the one before.
+fn sony_curve(places: Vec<f64>) -> Vec<u16> {
+    let out: Vec<u16> = Vec.filled(4096, 0)
+    let (from, value): (u64, u64) = (0, 0)
+    for part in 0..5 {
+        let to = if part < places.len() && part < 4 { (places[part].to_u64() >> 2) & 0xFFF } else { 4095 }
+        for i in from + 1..std.num.max(to, from) + 1 {
+            value += 1u64 << part
+            out[i] = value.to_u16()
+        }
+        from = std.num.max(to, from)
+    }
+    out
+}
+
+fn place_sony(data: [u8], layout: Layout, mut out: Vec<u16>) fails { apheresis.Error } {
+    let (w, h) = (layout.width, layout.height)
+    let start = layout.tiles[0].at
+    if layout.tiles[0].len < w * h { fail missing("the sensor data is cut") }
+    for y in 0..h {
+        let line = start + y * w
+        // Two groups cover the same 32 pixels: the even ones and the odd ones.
+        for g in 0..w / SONY_GROUP {
+            let at = line + g * SONY_GROUP
+            let head = apheresis.uint_at(data, at, 4, true) ?? 0
+            let (high, low) = (head & 0x7FF, head >> 11 & 0x7FF)
+            let (high_at, low_at) = (head >> 22 & 15, head >> 26 & 15)
+            let shift: u64 = 0
+            while shift < 4 && (0x80u64 << shift) + low <= high { shift += 1 }
+            let bit: u64 = 30
+            let x = g / 2 * 32 + g % 2
+            for i in 0..SONY_GROUP {
+                let value = if i == high_at { high } else if i == low_at { low } else {
+                    let from = at + (bit >> 3)
+                    let pair = data[from].to_u64() | (if from + 1 < data.len() { data[from + 1].to_u64() << 8 } else { 0 })
+                    bit += 7
+                    std.num.min(((pair >> (bit - 7 & 7) & 0x7F) << shift) + low, 0x7FF)
+                }
+                if x + i * 2 < w { out[y * w + x + i * 2] = layout.curve[value << 1] }
+            }
+        }
+    }
+}
+
+/// How many codes of each length there are, and what each one means: `steps not written << 4 | bits`.
+const NIKON_12_LOSSY: [u8; 29] = [0, 1, 5, 1, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0, 0, 0, 5, 4, 3, 6, 2, 7, 1, 0, 8, 9, 11, 10, 12]
+const NIKON_12_LOSSLESS: [u8; 29] = [0, 1, 4, 2, 3, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10, 11, 12]
+const NIKON_14_LOSSY: [u8; 31] = [0, 1, 4, 3, 1, 1, 1, 1, 1, 2, 0, 0, 0, 0, 0, 0, 5, 6, 4, 7, 8, 3, 9, 2, 1, 0, 10, 11, 12, 13, 14]
+const NIKON_14_LOSSLESS: [u8; 31] = [0, 1, 4, 2, 2, 3, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 7, 6, 8, 5, 9, 4, 10, 3, 11, 12, 2, 0, 1, 13, 14]
+
+/// What the maker note says about the compression: first guesses, and a curve when it loses detail.
+struct NikonTable {
+    lossless: bool
+    /// For even and odd rows, two values each.
+    guess: [i64; 4]
+    curve: Vec<u16>
+}
+
+fn read_nikon_table(data: [u8], at: u64, little: bool, bits: u64) -> NikonTable fails { apheresis.Error } {
+    let kind = apheresis.uint_at(data, at, 1, little) ?? 0
+    let version = apheresis.uint_at(data, at + 1, 1, little) ?? 0
+    let t = NikonTable { lossless: kind == 0x46, guess: [0; 4], curve: [] }
+    let next = at + 2
+    if kind == 0x49 || version == 0x58 { next += 2110 }
+    for i in 0..4 { t.guess[i] = (apheresis.uint_at(data, next + i * 2, 2, little) ?? 0).to_i64() }
+    if t.lossless { return t }
+    // Files that change of codes half way would need a second table.
+    if kind != 0x44 || version != 0x20 { fail missing("compression ${kind}.${version} of Nikon") }
+    let split = apheresis.uint_at(data, at + 562, 2, little) ?? 0
+    let count = apheresis.uint_at(data, next + 8, 2, little) ?? 0
+    if count < 2 || split != 0 { fail missing("compression ${kind}.${version} of Nikon") }
+    let top = 1u64 << bits
+    let step = top / (count - 1)
+    for i in 0..top {
+        let from = std.num.min(i / step, count - 2)
+        let a = apheresis.uint_at(data, next + 10 + from * 2, 2, little) ?? 0
+        let b = apheresis.uint_at(data, next + 12 + from * 2, 2, little) ?? 0
+        let part = std.num.min(i - from * step, step)
+        t.curve.push(((a * (step - part) + b * part) / step).to_u16())
+    }
+    t
+}
+
+fn place_nikon(data: [u8], layout: Layout, mut out: Vec<u16>) fails { apheresis.Error } {
+    let .Some((settings, little)) = layout.nikon else { fail missing("settings of Nikon") }
+    let t = read_nikon_table(data, settings, little, layout.bits)?
+    let words: [u8] = if layout.bits == 14 {
+        if t.lossless { NIKON_14_LOSSLESS[..] } else { NIKON_14_LOSSY[..] }
+    } else if t.lossless {
+        NIKON_12_LOSSLESS[..]
+    } else {
+        NIKON_12_LOSSY[..]
+    }
+    let codes = make_codes(words[0..16], words[16..])
+    let tile = layout.tiles[0]
+    let bits = Bits { at: tile.at, end: tile.at + tile.len }
+    let top = ((1u64 << layout.bits) - 1).to_i64()
+    for y in 0..layout.height {
+        let last: [i64; 2] = [0, 0]
+        for x in 0..layout.width {
+            bits.fill(data)
+            let length = bits.code(codes)
+            let difference = extended(bits.take(std.num.min(length, 16)), length)
+            let side = x & 1
+            if x < 2 {
+                t.guess[(y & 1) * 2 + side] += difference
+                last[side] = t.guess[(y & 1) * 2 + side]
+            } else {
+                last[side] += difference
+            }
+            let value = std.num.max(std.num.min(last[side], top), 0).to_u64()
+            out[y * layout.width + x] = if t.curve.is_empty() { value.to_u16() } else { t.curve[value] }
+        }
+    }
+}

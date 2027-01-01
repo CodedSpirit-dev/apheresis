@@ -322,7 +322,6 @@ fn perform(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fail
 /// Runs the steps, each on its own: one that fails leaves its shot as it was.
 fn run(
     mut db: bsqlite.Database
-    cache: str
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     steps: Vec<Step>
 ) -> (Vec<Step>, Vec<Step>, Outcome) needs { std.sys.Fs } fails { apheresis.Error } {
@@ -343,7 +342,7 @@ fn run(
         for k in 0..s.photos.len() {
             let to = s.files[k].after
             let (_, file) = apheresis.split_path(to)
-            let thumb = apheresis.card.follow(cache, store, s.files[k].before, to)
+            let thumb = apheresis.card.follow(store, s.files[k].before, to)
             last.insert(s.photos[k].id.clone(), Moved { id: s.photos[k].id.clone(), path: to.clone(), file, thumb })
         }
         ended.push(s.clone())
@@ -360,7 +359,6 @@ fn remember(mut db: bsqlite.Database, steps: Vec<Step>) needs { std.sys.Fs } fai
 /// Renames the photos as [[plan]] shows.
 pub fn apply(
     mut db: bsqlite.Database
-    cache: str
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     ids: Vec<str>
     pattern: str
@@ -373,7 +371,7 @@ pub fn apply(
     }
     let (_, steps) = work_out(mut db, ids, pieces, english)?
     if steps.is_empty() { return Outcome { can_undo: !stored_steps(mut db)?.is_empty() } }
-    let (ended, _, out) = run(mut db, cache, store, steps)?
+    let (ended, _, out) = run(mut db, store, steps)?
     remember(mut db, ended)?
     out.can_undo = !ended.is_empty()
     out
@@ -382,13 +380,12 @@ pub fn apply(
 /// Gives the photos of the last renaming their previous names back.
 pub fn undo(
     mut db: bsqlite.Database
-    cache: str
     store: std.sync.Mutex<apheresis.card.PreviewFile>
 ) -> Outcome needs { std.sys.Fs } fails { apheresis.Error } {
     let steps = stored_steps(mut db)?
     let back: Vec<Step> = []
     for i in 0..steps.len() { back.push(turned_step(steps[steps.len() - 1 - i])) }
-    let (_, left, out) = run(mut db, cache, store, back)?
+    let (_, left, out) = run(mut db, store, back)?
     // What could not go back can be tried again.
     let again: Vec<Step> = []
     for i in 0..left.len() { again.push(turned_step(left[left.len() - 1 - i])) }

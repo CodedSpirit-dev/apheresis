@@ -8,7 +8,7 @@ pub enum Out {
     Large(apheresis.session.LargeRequest)
     Model(apheresis.session.ModelCmd)
     CancelModel
-    Advise(Vec<apheresis.session.ThumbRequest>)
+    Advise(apheresis.session.AdviseCmd)
     Crop(apheresis.session.CropOrder)
     CancelCrops
     ChooseFolder(apheresis.session.Purpose)
@@ -146,4 +146,13 @@ pub enum Msg {
     RunSuggest
     Accept(str)
     AcceptAll
+    OpenLink
+    CloseLink
+    SetService(apheresis.decision.Service)
+    SetAddress(str)
+    SetAiModel(str)
+    SetKey(str)
+    KeepKey
+    ForgetKey
+    CheckLink
 }

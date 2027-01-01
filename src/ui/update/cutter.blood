@@ -22,9 +22,9 @@ fn State.load_cut(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 fn State.ask_large(mut s: State, id: str) {
     if s.large.contains(id) { return }
-    let cache = if s.album is .Some(a) { a.cache.clone() } else { "" }
     if s.at(id) is .Some(i) {
-        s.outbox.push(.Large(apheresis.session.LargeRequest { id: id.clone(), path: s.cards[i].path.clone(), cache }))
+        let (path, format) = (s.cards[i].path.clone(), s.cards[i].format.clone())
+        s.outbox.push(.Large(apheresis.session.LargeRequest { id: id.clone(), path, format }))
     }
 }
 

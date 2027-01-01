@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Apheresis
+GenericName=Photo review
+GenericName[es]=Selección de fotos
+Comment=Review, rate and organise photos
+Comment[es]=Revisa, puntúa y organiza fotos
+Exec=apheresis %f
+Icon=apheresis
+Terminal=false
+Categories=Graphics;Photography;
+Keywords=photo;raw;culling;rating;
+StartupWMClass=Apheresis

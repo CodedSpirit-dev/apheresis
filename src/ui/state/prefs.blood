@@ -5,14 +5,20 @@ namespace apheresis.app
 pub const LANG: str = "lang"
 pub const PHOTO_SIZE: str = "photo_size"
 pub const HD: str = "hd"
-pub const HD_LIMIT: str = "hd_limit"
+/// Former versions kept a percent of the original with another name.
+pub const HD_LIMIT: str = "hd_card"
 pub const EFFORT: str = "effort"
 pub const ENGINE: str = "engine"
 pub const THEME: str = "theme"
 pub const CONTRAST: str = "contrast"
 pub const ACCENT: str = "accent"
 pub const WORKSPACES: str = "workspaces"
-pub const PREFERENCES: [str; 10] = [LANG, THEME, CONTRAST, ACCENT, PHOTO_SIZE, HD, HD_LIMIT, EFFORT, ENGINE, WORKSPACES]
+pub const AI_SERVICE: str = "ai_service"
+pub const AI_ADDRESS: str = "ai_address"
+pub const AI_MODEL: str = "ai_model"
+pub const PREFERENCES: [str; 13] = [
+    LANG, THEME, CONTRAST, ACCENT, PHOTO_SIZE, HD, HD_LIMIT, EFFORT, ENGINE, WORKSPACES, AI_SERVICE, AI_ADDRESS, AI_MODEL
+]
 
 @derive(Copy, Eq)
 pub enum LangChoice { System, Es, En }
@@ -30,7 +36,7 @@ pub struct Prefs {
     pub contrast: bool = false
     pub accent: Accent = .Own
     pub hd: bool = true
-    /// Most of the original a copy can have, in percent.
+    /// Size of the copies, in percent of the biggest card.
     pub percent: u64 = apheresis.preview.HD_DEFAULT
     /// Long side of the biggest monitor, in pixels.
     pub screen: u64 = 3840
@@ -52,6 +58,9 @@ pub fn Prefs.size(p: Prefs) -> apheresis.preview.HdSize {
     apheresis.preview.HdSize { percent: if p.hd { p.percent } else { 0 }, screen: p.screen }
 }
 
+/// Pixels of the 100 %.
+pub fn Prefs.full_card(p: Prefs) -> u64 { apheresis.preview.HdSize { percent: 100, screen: p.screen }.card() }
+
 /// Reads the preferences saved before. `known` tells whether the program was used already.
 pub fn State.adopt(mut s: State, saved: Map<str, str>, system_lang: str, known: bool) {
     s.prefs.system_lang = apheresis.texts.parse_lang(system_lang)
@@ -67,6 +76,15 @@ pub fn State.adopt(mut s: State, saved: Map<str, str>, system_lang: str, known: 
     s.prefs.effort = std.num.min(saved_number(saved, EFFORT) ?? 1, 2)
     s.prefs.by_processor = (saved.lookup(ENGINE) ?? "") == "processor"
     s.prefs.drawn_by_processor = s.prefs.by_processor
+    if apheresis.decision.parse_service(saved.lookup(AI_SERVICE) ?? "") is .Some(service) {
+        let usual = apheresis.decision.connection(service)
+        let address = saved.lookup(AI_ADDRESS) ?? ""
+        s.link.to = .Some(apheresis.decision.Connection {
+            address: if service.moves() && address != "" { address } else { usual.address }
+            model: saved.lookup(AI_MODEL) ?? ""
+            service
+        })
+    }
 }
 
 /// Versions without this preference were in Spanish: whoever used one keeps it, a new user is asked.

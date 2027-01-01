@@ -19,7 +19,7 @@ These win over everything else in this file.
 - Never overwrite manual stars or discards when photos are analysed again.
 - Never write metadata without conflict detection.
 - Never use the modification date as the capture date.
-- Never load RAW files (ARW, NEF) in a webview. Announce support for a camera variant only after checking
+- Never load RAW files (ARW, NEF, DNG) in a webview. Announce support for a camera variant only after checking
   it with real files.
 - Preserve the user's photos: copy or organise them only with express authorization, and never delete them.
 - An uninterpretable gate verdict is a technical blocker. Never report it as PASS.
@@ -99,22 +99,42 @@ Each file belongs to one part, and dependencies go in one direction.
 - Good thumbnails are built later: first the ones on screen, then the rest.
 - Each file has one open connection, shared by the workers (`PreviewFile` in a `std.sync.Mutex`), because on
   Windows whoever writes locks the file.
-- Only these read the whole original: cropping, saving metadata inside the file, the HD copies and
-  comparison described below, and the search for exact copies, when size and capture date match.
+- Only these read the whole original: comparing, cropping, making the HD copies, saving metadata inside the file,
+  reading a HEIC, and the search for exact copies, when size and capture date match.
 - `previews.sqlite` and the `cache/` folder can be deleted and are built again. Regenerating previews
   keeps photos, stars, edits and group corrections.
+
+## Formats
+
+- `.jpg`, `.jpeg`, `.png`, `.webp`, `.heic`, `.heif`, `.arw`, `.nef` and `.dng`. Only `src/logic/photo/source.blood` reads an
+  original to import it.
+- **RAW:** the cards show the JPEG that the camera left inside. Comparing and cropping develop the sensor data
+  (`src/core/raw/`, all in Blood). The colours are learnt from the JPEG of the camera, or come from the matrix of a DNG. When the
+  data cannot be read, as with the High Efficiency files of Nikon, the biggest JPEG is the photo.
+- **HEIC:** the system decodes it (`native/*/heic.*`): ImageIO on macOS, WIC on Windows with the HEIF and HEVC extensions, and
+  `libheif` on Linux, loaded only when it is needed. Without a decoder, the card says what to install.
 
 ## HD copies and settings
 
 - The first load uses thumbnails. Then, with HD on, `src/bridge/hd_worker.blood` creates JPEG copies in
   `hd/<percent>-<screen>/`, inside the album, starting with the photos on screen. The folder can be deleted and is built again.
-- The percentage (40 to 100, in steps of 10) is a limit. A copy is never larger than the long side of the
-  monitor, and each photo is decoded only with the pixels it occupies. Comparison reads the original only
-  when the zoom exceeds the copy or HD is off.
+- The copies are only for the cards. The grid has two columns or more, so 100 % is half the width of the monitor: 1920
+  pixels on a 4K one and 3840 on an 8K one. The user can go down to 40 %, in steps of 10.
+- Comparing always shows the original, and makes no copy of it.
 - Settings are kept as preferences (`src/ui/state/prefs.blood`). The language is asked only when there is no
   data yet.
 - Settings offers only engines that exist: Direct3D 12 on Windows (card or processor), Vulkan on Linux and
   Metal on macOS. Photos are always decoded by the processor.
+
+## AI services
+
+- `src/core/decision/services.blood` lists them: Claude, Claude Code, OpenAI, Gemini, DeepSeek, OpenRouter, LM Studio and any
+  other server that answers as OpenAI does. They receive measured signals as text, never the photos.
+- **A key lives only in the keyring of the system** (`native/*/keys.*`): Credential Manager, Keychain or Secret Service. Never
+  write one in a file, a log, a test or a message of an error.
+- Claude Code runs the program of the user without tools, servers or notes (`src/logic/decision/claude_code.blood`). Keep it so:
+  with them, one question cost three thousand times more.
+- Do not test with the key or the account of the user without asking first. A question can cost money.
 
 ## Window
 
@@ -136,6 +156,17 @@ Each file belongs to one part, and dependencies go in one direction.
   and `native/macos/` builds the real ones. The answer is the number of an entry, which is again a message of `ui`.
 - A new action of the program also needs its entry in `src/ui/native/menu_bar.blood`.
 - `native/macos/bundle/make_app.sh` makes `Apheresis.app` on a Mac, with its icon.
+
+## Installers
+
+| System | Script | Result |
+| --- | --- | --- |
+| Windows | `native/windows/installer/make_installer.sh` | `Apheresis-windows-setup.exe`, for one user, without administrator |
+| macOS | `native/macos/installer/make_pkg.sh` | `Apheresis-macos-arm64.pkg` |
+| Ubuntu, Debian, Arch | `native/linux/make_packages.sh` | a `.deb`, a `.pkg.tar.zst`, and the last one with a graphical installer |
+
+- They take the version from `package.blood`. Uninstalling never touches albums, photos or settings.
+- Publish a version only after it was installed and used in the window of each system.
 
 ## Crop and rename
 

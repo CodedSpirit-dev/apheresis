@@ -37,7 +37,7 @@ fn suggestions(mut v: ui.View<Msg>, s: State) {
     for x in m.list { if x.stars.is_some() { any_stars = true } }
     modal_with(mut v, s, "suggest", s.t(.SuggestTitle), 580.0, s.win.h - 160.0, FOOT_H, .CloseSuggest, |mut v| {
         paragraph(mut v, "about", s.t(.SuggestDescription), s.look.muted)
-        provider(mut v, s)
+        service_used(mut v, s)
         line(mut v, s, "l1")
         model(mut v, s)
         if m.error != "" { paragraph(mut v, "error", m.error, s.look.red) }
@@ -49,30 +49,37 @@ fn suggestions(mut v: ui.View<Msg>, s: State) {
             leave(mut v, s, .CloseSuggest)
             if any_stars { press(mut v, s, "all", s.t(.SuggestAcceptAll), .Secondary, true, .AcceptAll) }
             let run = if m.busy { s.t(.SuggestRunning) } else { s.t1(.SuggestRun, "n", "${m.ids.len()}") }
-            let can_run = !m.busy && s.provider.is_some() && !m.ids.is_empty()
+            let can_run = !m.busy && s.link.to.is_some() && !m.ids.is_empty()
             press(mut v, s, "run", run, .Primary, can_run, .RunSuggest)
         }
     })
 }
 
 /// Who answers, and what leaves this computer.
-fn provider(mut v: ui.View<Msg>, s: State) {
-    let .Some(p) = s.provider else {
-        paragraph(mut v, "none", s.t(.SuggestNotConfigured), s.look.muted)
-        return
+fn service_used(mut v: ui.View<Msg>, s: State) {
+    if s.link.to is .Some(to) {
+        let place = s.t(if apheresis.decision.is_local(to.address) { .SuggestLocal } else { .SuggestRemote })
+        say(mut v, "service", "${link_text(s)} · $place", 12.0, s.look.text, ui.FACE_MEDIUM)
+        paragraph(mut v, "sent", s.t1(.SuggestSent, "fields", signal_names()), s.look.muted)
+    } else { paragraph(mut v, "none", s.t(.SuggestNotConfigured), s.look.muted) }
+    v.row("set-up", ui.Box { w: .Hug }) { mut v =>
+        press(mut v, s, "link", s.t(if s.link.to.is_some() { .LinkChange } else { .LinkSetUp }), .Secondary, true, .OpenLink)
     }
-    let place = s.t(if p.remote { .SuggestRemote } else { .SuggestLocal })
-    say(mut v, "provider", "$place · ${p.model}", 12.0, s.look.text, ui.FACE_MEDIUM)
-    paragraph(mut v, "sent", p.data_sent, s.look.muted)
+}
+
+/// The stars and what they come from, or why there are none.
+fn reason(s: State, x: apheresis.decision.Suggestion) -> str {
+    if x.problem is .Some(p) { return "${s.t(.SuggestAbstained)}. ${problem_text(s, p)}" }
+    let sure = if x.confidence is .Some(c) { " (p=${apheresis.signals.fixed(c, 2)})" } else { "" }
+    "${s.t1(.SuggestStars, "n", "${x.stars ?? 0}")}$sure · ${x.evidence}"
 }
 
 fn suggestion(mut v: ui.View<Msg>, s: State, i: u64) {
     let x = s.suggest.list[i]
-    let reason = if x.stars.is_none() { "${s.t(.SuggestAbstained)}: ${x.reason}" } else { x.reason.clone() }
     v.row_at("suggestion", i, ui.Box { gap: 12.0, align: .Center }) { mut v =>
         v.col("text", ui.Box { gap: 2.0 }) { mut v =>
             say(mut v, "file", s.name(x.photo_id), 13.0, s.look.text, ui.FACE_MEDIUM)
-            paragraph(mut v, "reason", reason, s.look.muted)
+            paragraph(mut v, "reason", reason(s, x), s.look.muted)
         }
         if x.stars is .Some(n) {
             let accepted = s.suggest.accepted.contains(x.photo_id)
@@ -80,4 +87,9 @@ fn suggestion(mut v: ui.View<Msg>, s: State, i: u64) {
             press(mut v, s, "accept", text, .Secondary, !accepted, .Accept(x.photo_id.clone()))
         }
     }
+}
+
+fn signal_names() -> str {
+    let out: Vec<str> = [f.clone() for f in apheresis.signals.FIELDS]
+    std.text.join(out, ", ")
 }

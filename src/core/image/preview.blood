@@ -1,7 +1,8 @@
 namespace apheresis.preview
 
-// Previews and thumbnails. RAW files (ARW, NEF) are shown through the JPEG the camera embeds in
-// them; the sensor data itself is not developed. Colour profiles are not converted.
+// Previews and thumbnails. The cards show RAW files (ARW, NEF, DNG) through the JPEG the camera embeds
+// in them, which is fast. The whole photo is developed from the sensor data, and so is the thumbnail of
+// a RAW without a JPEG. Colour profiles are not converted.
 
 /// Long edge of a grid thumbnail, in pixels.
 pub const THUMB_MAX_EDGE: u32 = 640
@@ -12,7 +13,7 @@ pub const PREVIEW_MIN_EDGE: u32 = 1280
 const DECODE_MIN_EDGE: u32 = 960
 
 const THUMB_QUALITY: u32 = 82
-const LARGE_QUALITY: u32 = 92
+const DEVELOPED_QUALITY: u32 = 95
 
 /// Thumbnail with its provenance.
 pub struct Preview {
@@ -23,20 +24,12 @@ pub struct Preview {
     /// Real dimensions of the file (sensor image for a RAW).
     pub full_width: u32
     pub full_height: u32
-    /// `embedded-jpeg` or `native`.
+    /// `embedded-jpeg`, `raw-develop` or `native`.
     pub origin: str
     pub source_width: u32
     pub source_height: u32
     /// The thumbnail itself.
     pub image: image.Image
-}
-
-/// Biggest available image of a photo, for inspection at 100 %.
-pub struct LargePreview {
-    pub jpeg: Vec<u8>
-    pub width: u32
-    pub height: u32
-    pub origin: str
 }
 
 /// One JPEG found inside a TIFF/EP file.
@@ -82,6 +75,8 @@ pub fn jpeg_dims(data: [u8]) -> Option<(u32, u32)> {
             continue
         }
         if marker == 0xD9 || marker == 0xDA { return .None }
+        // The sensor data of some RAW files is a JPEG without loss, which is not a picture.
+        if marker == 0xC3 { return .None }
         if marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
             let h = apheresis.uint_at(data, i + 5, 2, false) ?? 0
             let w = apheresis.uint_at(data, i + 7, 2, false) ?? 0
@@ -245,18 +240,8 @@ pub fn head_is_enough(head: [u8]) -> bool {
     long_edge(c.width, c.height) >= PREVIEW_MIN_EDGE
 }
 
-fn embedded_in(path: str, data: [u8], largest: bool) -> (Candidate, u32, u32) fails { apheresis.Error } {
-    let .Some(found) = find_embedded(data) else {
-        fail apheresis.Error.invalid("preview", "$path is not a readable TIFF/EP file")
-    }
-    let .Some(c) = choose(found, largest) else {
-        fail apheresis.Error.invalid("preview", "$path has no usable embedded JPEG")
-    }
-    (c, found.width, found.height)
-}
-
 /// Decodes a big JPEG at a half, a quarter or an eighth, never under `edge`.
-fn decode_reaching(data: [u8], edge: u32) -> image.Image fails { image.Error } {
+pub fn decode_reaching(data: [u8], edge: u32) -> image.Image fails { image.Error } {
     if jpeg_dims(data) is .Some(d) {
         let long = long_edge(d.0, d.1)
         for scale in [1u32, 2u32, 4u32] {
@@ -285,12 +270,36 @@ fn photo_size(meta: apheresis.exif.Meta, sensor_w: u32, sensor_h: u32) -> (u32, 
 pub fn build(path: str, format: str, data: [u8]) -> Preview fails { apheresis.Error } {
     let meta = apheresis.exif.read_meta(data)
     let orientation = meta.orientation ?? 1
-    if apheresis.is_raw(format) {
-        let (c, sensor_w, sensor_h) = embedded_in(path, data, false)?
-        let (w, h) = photo_size(meta, sensor_w, sensor_h)
+    if !apheresis.is_raw(format) { return render(path, data, orientation, "native", 0, 0)? }
+    if find_embedded(data) is .Some(found) && choose(found, false) is .Some(c) && long_edge(c.width, c.height) >= THUMB_MAX_EDGE {
+        let (w, h) = photo_size(meta, found.width, found.height)
         return render(path, data[c.at..c.at + c.len], orientation, "embedded-jpeg", w, h)?
     }
-    render(path, data, orientation, "native", 0, 0)?
+    developed(path, data, orientation)?
+}
+
+/// The thumbnail of a RAW without a JPEG of enough size.
+fn developed(path: str, data: [u8], orientation: i64) -> Preview fails { apheresis.Error } {
+    let img = apheresis.raw.picture(data)?
+    try { preview_of(img, orientation, "raw-develop", img.w, img.h)? } catch { e =>
+        fail apheresis.Error.invalid("preview", "unreadable image in $path: $e")
+    }
+}
+
+/// The thumbnail of a photo that measures `w` by `h`, made of a picture of it.
+fn preview_of(img: image.Image, orientation: i64, origin: str, w: u32, h: u32) -> Preview fails { image.Error } {
+    let thumb = thumbnail(img, orientation)?
+    Preview {
+        thumb_jpeg: image.jpeg_encode(thumb, THUMB_QUALITY)?
+        thumb_width: thumb.w
+        thumb_height: thumb.h
+        full_width: w
+        full_height: h
+        origin: origin.clone()
+        source_width: w
+        source_height: h
+        image: thumb
+    }
 }
 
 fn render(
@@ -303,51 +312,58 @@ fn render(
 ) -> Preview fails { apheresis.Error } {
     try {
         let (img, source_width, source_height) = decode_small(data)?
-        let thumb = thumbnail(img, orientation)?
         Preview {
-            thumb_jpeg: image.jpeg_encode(thumb, THUMB_QUALITY)?
-            thumb_width: thumb.w
-            thumb_height: thumb.h
             full_width: if full_width > 0 { full_width } else { source_width }
             full_height: if full_height > 0 { full_height } else { source_height }
-            origin: origin.clone()
-            source_width
-            source_height
-            image: thumb
+            ..preview_of(img, orientation, origin, source_width, source_height)?
         }
     } catch { e => fail apheresis.Error.invalid("preview", "unreadable image in $path: $e") }
 }
 
-/// Where the biggest image of a file is: the largest embedded JPEG of a RAW, or the photo itself.
-/// Needs the whole file.
-pub fn biggest(path: str, format: str, data: [u8]) -> (u64, u64, str) fails { apheresis.Error } {
-    if !apheresis.is_raw(format) { return (0, data.len(), "native") }
-    let (c, _, _) = embedded_in(path, data, true)?
-    (c.at, c.at + c.len, "embedded-jpeg")
+/// A picture big enough for the cards, not turned yet, and its orientation: the largest embedded JPEG of
+/// a RAW, or the photo itself. Needs the whole file.
+pub fn biggest(path: str, format: str, data: [u8]) -> (Vec<u8>, i64) fails { apheresis.Error } {
+    let orientation = apheresis.exif.read_meta(data).orientation ?? 1
+    if !apheresis.is_raw(format) { return (data.to_vec(), orientation) }
+    if largest_jpeg(data) is .Some(jpeg) && reaches(jpeg, PREVIEW_MIN_EDGE) { return (jpeg, orientation) }
+    let img = apheresis.raw.picture(data)?
+    let jpeg = try { image.jpeg_encode(img, DEVELOPED_QUALITY)? } catch { e => fail apheresis.Error.invalid("preview", "$path: $e") }
+    (jpeg, orientation)
 }
 
-/// Decodes the biggest image of a file, upright.
-pub fn decode_full(path: str, format: str, data: [u8]) -> image.Image fails { apheresis.Error } {
-    let (from, to, _) = biggest(path, format, data)?
+/// The largest JPEG inside a RAW.
+fn largest_jpeg(data: [u8]) -> Option<Vec<u8>> {
+    let .Some(found) = find_embedded(data) else { return .None }
+    let .Some(c) = choose(found, true) else { return .None }
+    .Some(data[c.at..c.at + c.len].to_vec())
+}
+
+fn reaches(jpeg: [u8], edge: u32) -> bool {
+    let (w, h) = jpeg_dims(jpeg) ?? (0u32, 0u32)
+    long_edge(w, h) >= edge
+}
+
+/// The JPEG that says how the colours and the shot of a photo are. Empty when a RAW has none.
+pub fn description(format: str, data: [u8]) -> Vec<u8> {
+    if apheresis.is_raw(format) { largest_jpeg(data) ?? [] } else { data.to_vec() }
+}
+
+/// The whole photo, upright, and its origin. A RAW is developed. When that is not possible, its biggest
+/// JPEG is the photo.
+pub fn decode_full(path: str, format: str, data: [u8]) -> (image.Image, str) fails { apheresis.Error } {
+    if apheresis.is_raw(format) && (try apheresis.raw.picture(data)).ok() is .Some(img) {
+        return (orient(img, apheresis.exif.read_meta(data).orientation ?? 1), "raw-develop")
+    }
+    let (photo, origin) = if !apheresis.is_raw(format) {
+        (data.to_vec(), "native")
+    } else if largest_jpeg(data) is .Some(jpeg) {
+        (jpeg, "embedded-jpeg")
+    } else {
+        fail apheresis.Error.invalid("preview", "$path has no usable embedded JPEG")
+    }
     try {
-        orient(image.decode(data[from..to], caps())?, apheresis.exif.read_meta(data).orientation ?? 1)
+        (orient(image.decode(photo, caps())?, apheresis.exif.read_meta(data).orientation ?? 1), origin)
     } catch { e =>
         fail apheresis.Error.invalid("preview", "unreadable image in $path: $e")
     }
-}
-
-/// Builds the inspection image.
-pub fn build_large(path: str, format: str, data: [u8]) -> LargePreview fails { apheresis.Error } {
-    let (from, to, origin) = biggest(path, format, data)?
-    // An upright JPEG is handed over untouched.
-    if (apheresis.exif.read_meta(data).orientation ?? 1) == 1 && jpeg_dims(data[from..to]) is .Some(d) {
-        return LargePreview { jpeg: data[from..to].to_vec(), width: d.0, height: d.1, origin }
-    }
-    let img = decode_full(path, format, data)?
-    let jpeg = try {
-        image.jpeg_encode(img, LARGE_QUALITY)?
-    } catch { e =>
-        fail apheresis.Error.invalid("preview", "unreadable image in $path: $e")
-    }
-    LargePreview { jpeg, width: img.w, height: img.h, origin }
 }

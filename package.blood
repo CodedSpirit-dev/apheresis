@@ -1,6 +1,6 @@
 Package {
     name: "apheresis"
-    version: "0.1.0-alpha"
+    version: "0.1.1-alpha"
     toolchain: "0.0.29"
     entry: "apheresis.main.main"
     deps: [
@@ -14,18 +14,28 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "apheresis_choose_folder", "apheresis_screen_edge", "apheresis_system_language", "apheresis_draw_on_processor"
+            "apheresis_choose_folder", "apheresis_screen_edge", "apheresis_system_language", "apheresis_draw_on_processor", "apheresis_ask_window_frame"
             "apheresis_system_look", "apheresis_window_look"
+            "apheresis_heic_open", "apheresis_heic_take", "apheresis_key_save", "apheresis_key_read"
             "apheresis_mac_*"
         ]
         links: [
-            Link { c_sources: ["native/windows/folder_dialog.c", "native/windows/machine.c", "native/macos/elsewhere.c"] }
-            Link { target: "windows", libs: ["ole32", "shell32", "uuid", "user32", "advapi32", "dwmapi"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+            Link {
+                c_sources: [
+                    "native/windows/folder_dialog.c", "native/windows/machine.c", "native/windows/heic.c", "native/windows/keys.c"
+                    "native/linux/machine.c", "native/linux/heic.c", "native/linux/keys.c", "native/macos/elsewhere.c"
+                ]
+            }
+            Link {
+                target: "windows"
+                libs: ["ole32", "shell32", "uuid", "user32", "advapi32", "dwmapi", "windowscodecs"]
+                ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+            }
             Link {
                 target: "macos"
-                c_sources: ["native/macos/menus.m", "native/macos/window.m", "native/macos/system.m"]
+                c_sources: ["native/macos/menus.m", "native/macos/window.m", "native/macos/system.m", "native/macos/heic.m", "native/macos/keys.m"]
                 c_flags: ["-std=c23", "-fobjc-arc"]
-                frameworks: ["AppKit", "QuartzCore"]
+                frameworks: ["AppKit", "ImageIO", "Security", "QuartzCore"]
             }
         ]
     }

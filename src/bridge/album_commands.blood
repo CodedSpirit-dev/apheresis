@@ -70,12 +70,10 @@ fn perform(
             emit(out, Event.RenamePlan(apheresis.rename.plan(mut a.db, ids, pattern, english)?))
         }
         .Rename { ids, pattern, english } => {
-            let cache = apheresis.album.cache_dir(a.root)
-            emit(out, Event.Renamed(apheresis.rename.apply(mut a.db, cache, store, ids, pattern, english)?))
+            emit(out, Event.Renamed(apheresis.rename.apply(mut a.db, store, ids, pattern, english)?))
         }
         .UndoRename => {
-            let cache = apheresis.album.cache_dir(a.root)
-            emit(out, Event.Renamed(apheresis.rename.undo(mut a.db, cache, store)?))
+            emit(out, Event.Renamed(apheresis.rename.undo(mut a.db, store)?))
         }
         // The rest belong to the worker, not to the album.
         _ => {}

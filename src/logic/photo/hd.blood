@@ -1,6 +1,6 @@
 namespace apheresis.card
 
-// HD copies of the photos, in a folder beside the file of previews: `hd/50-3840/`.
+// HD copies of the photos, in a folder beside the file of previews: `hd/card-1920/`.
 // They take gigabytes, so they are plain files: deleting them frees the disk at once.
 
 /// Earlier versions kept the previews apart, and their copies in a folder with the same name.
@@ -28,7 +28,7 @@ pub fn hd_folder(store: std.sync.Mutex<PreviewFile>) -> str needs { std.sys.Fs }
     folder
 }
 
-fn hd_name(size: apheresis.preview.HdSize) -> str { "${size.percent}-${size.screen}" }
+fn hd_name(size: apheresis.preview.HdSize) -> str { "card-${size.card()}" }
 
 pub fn hd_file(folder: str, size: apheresis.preview.HdSize, k: str) -> str {
     std.path.join(std.path.join(folder, hd_name(size)), "$k.jpg")
@@ -54,7 +54,7 @@ pub fn hd_copy(
     path: str
     format: str
     size: apheresis.preview.HdSize
-) -> Vec<u8> needs { std.sys.Fs } fails { apheresis.Error } {
+) -> Vec<u8> needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     let (picture, orientation) = apheresis.source.biggest(path, format)?
     apheresis.preview.hd_copy(path, picture, orientation, size)?
 }

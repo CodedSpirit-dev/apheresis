@@ -27,17 +27,29 @@ fn described(jpeg: [u8], w: u32, h: u32) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
+/// The JPEG with a TIFF block as its EXIF data, corrected for an upright photo of `w` by `h`.
+pub fn with_exif(jpeg: Vec<u8>, block: [u8], w: u32, h: u32) -> Vec<u8> {
+    let size = block.len() + 8
+    let head: Vec<u8> = [0xFF, 0xE1, (size >> 8).to_u8(), (size & 255).to_u8()]
+    for b in b"Exif\x00\x00" { head.push(b) }
+    with_segments(jpeg, apheresis.exif.for_copy(block.to_vec(), w, h, head))
+}
+
 /// The copy with the EXIF block and the colour profile of the JPEG it comes from. Any other source
 /// leaves it as it is.
 pub fn describe(copy: Vec<u8>, source: [u8], w: u32, h: u32) -> Vec<u8> {
     if apheresis.preview.jpeg_dims(source).is_none() || apheresis.preview.jpeg_dims(copy).is_none() {
         return copy.clone()
     }
-    // After the JFIF header, which goes first.
-    let at: u64 = if copy[3] == 0xE0 { 4 + (apheresis.uint_at(copy, 4, 2, false) ?? 0) } else { 2 }
-    let out = std.bytes.Bytes.with_capacity(copy.len() + 65536)
-    out.push_bytes(copy[0..at])
-    out.push_bytes(described(source, w, h))
-    out.push_bytes(copy[at..])
+    with_segments(copy, described(source, w, h))
+}
+
+/// The JPEG with more segments after its JFIF header, which goes first.
+fn with_segments(jpeg: [u8], more: [u8]) -> Vec<u8> {
+    let at: u64 = if jpeg[3] == 0xE0 { 4 + (apheresis.uint_at(jpeg, 4, 2, false) ?? 0) } else { 2 }
+    let out = std.bytes.Bytes.with_capacity(jpeg.len() + more.len())
+    out.push_bytes(jpeg[0..at])
+    out.push_bytes(more)
+    out.push_bytes(jpeg[at..])
     std.bytes.Bytes.into_vec(move out)
 }

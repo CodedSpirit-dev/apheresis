@@ -43,6 +43,12 @@ fn settings_body(mut v: ui.View<Msg>, s: State) {
     line(mut v, s, "l3")
     topic(mut v, s, "display", s.t(.SettingsDisplay))
     hd_settings(mut v, s)
+    line(mut v, s, "l4")
+    topic(mut v, s, "ai", s.t(.LinkTitle))
+    v.row("ai-row", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        say_in(mut v, "used", link_text(s), 12.0, s.look.muted, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+        press(mut v, s, "link", s.t(.LinkSetUp), .Secondary, true, .OpenLink)
+    }
     line(mut v, s, "l2")
     topic(mut v, s, "speed", s.t(.SettingsSpeed))
     engine_settings(mut v, s)
@@ -81,7 +87,7 @@ fn hd_settings(mut v: ui.View<Msg>, s: State) {
         v.row("limits", ui.Box { gap: 6.0 }) { mut v =>
             for n in apheresis.preview.HD_PERCENTS { choice(mut v, s, "p$n", "$n %", p.percent == n, .SetHdLimit(n)) }
         }
-        paragraph(mut v, "limit-about", s.t1(.SettingsHdLimitAbout, "screen", "${p.screen}"), s.look.muted)
+        paragraph(mut v, "limit-about", s.t1(.SettingsHdLimitAbout, "card", "${p.full_card()}"), s.look.muted)
     }
     paragraph(mut v, "hd-state", hd_state(s), if p.error != "" { s.look.red } else { s.look.amber })
     if !p.hd {

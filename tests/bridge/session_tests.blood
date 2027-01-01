@@ -29,7 +29,7 @@ test "folders have one spelling and one album" {
 }
 
 test "opens a folder, reviews it, groups it and saves, all through messages" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-session")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let store = apheresis.card.PreviewFile.none()
@@ -142,7 +142,7 @@ test "opens a folder, reviews it, groups it and saves, all through messages" {
 }
 
 test "pixel workers decode thumbnails and the large image" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-pixels")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let store = apheresis.card.PreviewFile.none()
@@ -170,21 +170,21 @@ test "pixel workers decode thumbnails and the large image" {
                 std.tasks.Task.join_ok(move grid)
                 std.tasks.Task.join_ok(move pane)
             }
-            let _ = small.try_send(.Show([ThumbRequest { id: "x", path: found[0].path.clone(), format: "PNG", key: key.clone() }]))
+            let _ = small.try_send(.Show([ThumbRequest { id: "x", path: found[0].path.clone(), format: "PNG", key }]))
             let t = next(out)?
             if t is .Thumb { id, fine, pixels } { assert fine && id == "x" && pixels.w == 64 && pixels.rgba.len() == 64 * 48 * 4 } else { assert false }
             for _ in 0..2 {
-                let _ = big.try_send(LargeRequest { id: "x", path: found[0].path.clone(), cache: cache.clone() })
+                let _ = big.try_send(LargeRequest { id: "x", path: found[0].path.clone(), format: "PNG" })
                 let l = next(out)?
                 if l is .Large { origin, pixels, .. } { assert origin == "native" && pixels.h == 48 } else { assert false }
             }
-            let _ = big.try_send(LargeRequest { id: "y", path: "missing.png", cache: cache.clone() })
+            let _ = big.try_send(LargeRequest { id: "y", path: "missing.png", format: "PNG" })
             assert next(out)? is .LargeFailed { .. }
         }
     }
 }
 test "a load can be cancelled and the album still answers" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, apheresis.system.Heic } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-cancel")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let store = apheresis.card.PreviewFile.none()
@@ -217,7 +217,7 @@ test "a load can be cancelled and the album still answers" {
 }
 
 test "network workers: size, download and suggestions" {
-    provide { std.sys.Host, std.tasks.PoolTasks, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.Client.Stub(.empty()), apheresis.system.Heic, apheresis.system.Keyring } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-net")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let store = apheresis.card.PreviewFile.none()
@@ -229,14 +229,13 @@ test "network workers: size, download and suggestions" {
         let cancel = std.sync.Atomic.new(false)
         let cmds: std.sync.Channel<ModelCmd> = std.sync.Channel.new(0)
         defer std.sync.Channel.release(move cmds)
-        let asks: std.sync.Channel<Vec<ThumbRequest>> = std.sync.Channel.new(0)
+        let asks: std.sync.Channel<AdviseCmd> = std.sync.Channel.new(0)
         defer std.sync.Channel.release(move asks)
         let out: std.sync.Channel<Event> = std.sync.Channel.new(0)
         defer std.sync.Channel.release(move out)
-        let config: Option<apheresis.decision.Config> = .Some(apheresis.decision.config("http://127.0.0.1:9", "m", .None))
         scope {
             let a = fork { models(dirs, cmds, cancel, out) }
-            let b = fork { advisor(config, store, asks, out) }
+            let b = fork { advisor(apheresis.decision.Program {}, .None, store, asks, out) }
             defer {
                 std.sync.Channel.close(cmds)
                 std.sync.Channel.close(asks)
@@ -250,7 +249,8 @@ test "network workers: size, download and suggestions" {
             while e is .ModelProgress(_) { e = next(out)? }
             if e is .ModelDone { path, outcome } { assert outcome is .Completed && std.sys.Fs.read(path)? == [1u8, 2u8, 3u8] } else { assert false }
             // The provider fails: the photo gets an answer without stars.
-            let _ = asks.try_send([ThumbRequest { id: "x", path: std.path.join(tmp.path(), "a.png"), format: "PNG", key: "k" }])
+            let _ = asks.try_send(.Use(apheresis.decision.Connection { service: .Other, address: "http://127.0.0.1:9/v1", model: "m" }))
+            let _ = asks.try_send(.Ask([ThumbRequest { id: "x", path: std.path.join(tmp.path(), "a.png"), format: "PNG", key: "k" }]))
             let got = next(out)?
             if got is .Suggested(list) { assert list.len() == 1 && list[0].photo_id == "x" && list[0].stars.is_none() } else { assert false }
         }

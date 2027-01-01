@@ -1,0 +1,38 @@
+namespace apheresis.source
+
+/// The samples live in `fixtures/` and are not versioned, so absence skips them.
+test "a HEIC photo is read upright with its metadata, or the error says what to install" {
+    provide { std.sys.Host, apheresis.system.Heic } {
+        for (name, wide) in [("upright", true), ("turned", false)] {
+            let path = "fixtures/heic/$name.heic"
+            if !std.sys.Fs.exists(path)? {
+                std.sys.Stdio.eprintln("[skipped] fixture absent: $path")
+                continue
+            }
+            let got = try whole(path, "HEIC")
+            if got is .Err(e) {
+                assert e.message().contains("install")
+                continue
+            }
+            let .Ok(jpeg) = move got else { continue }
+            let .Some((w, h)) = apheresis.preview.jpeg_dims(jpeg) else { fail std.NotFound {} }
+            let meta = apheresis.exif.read_meta(jpeg)
+            assert w > h == wide && meta.orientation == .Some(1) && meta.camera_model == .Some("Sample")
+            assert apheresis.preview.build(path, "HEIC", jpeg)?.origin == "native"
+        }
+    }
+}
+
+test "a DNG without a JPEG gives a thumbnail, a copy for the cards and the whole photo" {
+    provide { std.sys.Host, apheresis.system.Heic } {
+        let path = "fixtures/dng/hdrplus_0006_163256.dng"
+        if std.sys.Fs.exists(path)? {
+            let small = apheresis.card.thumbnail(path, "DNG")?
+            assert small.origin == "raw-develop" && small.full_width == 4048 && small.full_height == 3044
+            let (jpeg, _) = biggest(path, "DNG")?
+            assert apheresis.preview.jpeg_dims(jpeg) == .Some((4048u32, 3044u32))
+            let (photo, origin) = apheresis.card.large(path, "DNG")?
+            assert origin == "raw-develop" && photo.w.to_u64() * photo.h.to_u64() == 4048 * 3044
+        } else { std.sys.Stdio.eprintln("[skipped] fixture absent: $path") }
+    }
+}

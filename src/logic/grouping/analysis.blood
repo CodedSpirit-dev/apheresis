@@ -105,7 +105,7 @@ struct Described {
 }
 
 /// The descriptor comes from the preview of the photo, never from the original.
-fn compute(store: std.sync.Mutex<apheresis.card.PreviewFile>, job: Job) -> Described needs { std.sys.Fs } {
+fn compute(store: std.sync.Mutex<apheresis.card.PreviewFile>, job: Job) -> Described needs { std.sys.Fs, apheresis.system.Heic } {
     let f = job.photo.file
     let out = Described {}
     if job.photo.needs_hash && (try apheresis.system.read(f.path)).ok() is .Some(data) {
@@ -130,7 +130,7 @@ pub fn describe(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     photos: [PhotoRow]
     mut report: Report
-) needs { std.sys.Fs, std.tasks.Tasks } fails { apheresis.Error } {
+) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let jobs: Vec<Job> = []
     for p in photos {
         if !p.analyzable { continue }
@@ -202,7 +202,7 @@ pub fn forget_descriptors(mut db: bsqlite.Database) needs { std.sys.Fs } fails {
 pub fn analyze(
     mut db: bsqlite.Database
     store: std.sync.Mutex<apheresis.card.PreviewFile>
-) -> Report needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+) -> Report needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let report = Report {}
     describe(mut db, store, photos(mut db)?, mut report)?
     regroup(mut db, mut report)?

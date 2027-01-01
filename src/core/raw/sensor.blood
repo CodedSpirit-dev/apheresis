@@ -1,0 +1,83 @@
+namespace apheresis.raw
+
+// The values of the sensor, one colour in each pixel, ready to be mixed into a picture.
+
+const FULL: f32 = 65535.0
+
+/// The part of the sensor with the photo. Grey has the same value in the three colours, and 65535 is
+/// the most light the camera can measure.
+pub struct Sensor {
+    pub w: u64
+    pub h: u64
+    pub values: Vec<u16>
+    /// 0 red, 1 green, 2 blue, for a square of 2 by 2, by rows.
+    pub colours: [u8; 4]
+}
+
+/// Values without compression: 8 or 16 bits, or others one after the other from the highest bit.
+fn place_plain(data: [u8], tile: Tile, layout: Layout, mut out: Vec<u16>) fails { apheresis.Error } {
+    let line = (tile.w * layout.bits + 7) / 8
+    if layout.bits < 8 || layout.bits > 16 || line * tile.h > tile.len { fail missing("the sensor data is cut") }
+    for y in 0..tile.h {
+        if tile.y + y >= layout.height { return }
+        let from = tile.at + y * line
+        let bits = Bits { at: from, end: from + line }
+        let to = (tile.y + y) * layout.width + tile.x
+        for x in 0..std.num.min(tile.w, layout.width - tile.x) {
+            out[to + x] = if layout.bits == 16 && layout.little {
+                data[from + x * 2].to_u16() | data[from + x * 2 + 1].to_u16() << 8
+            } else {
+                bits.fill(data)
+                bits.take(layout.bits).to_u16()
+            }
+        }
+    }
+}
+
+fn unpack(data: [u8], layout: Layout) -> Vec<u16> fails { apheresis.Error } {
+    let out: Vec<u16> = Vec.filled(layout.width * layout.height, 0)
+    match layout.packing {
+        .Sony => place_sony(data, layout, mut out)?
+        .Nikon => place_nikon(data, layout, mut out)?
+        .LosslessJpeg => for tile in layout.tiles { place_jpeg(data, tile, layout.width, layout.height, mut out)? }
+        .Plain => for tile in layout.tiles { place_plain(data, tile, layout, mut out)? }
+    }
+    if layout.packing == .Sony || layout.curve.is_empty() { return out }
+    for i in 0..out.len() { out[i] = layout.curve[std.num.min(out[i].to_u64(), layout.curve.len() - 1)] }
+    out
+}
+
+/// The brightest value there is, when the camera stops before the limit of its bits.
+fn brightest(values: Vec<u16>, declared: f32) -> f32 {
+    let top: u16 = 0
+    for v in values { if v > top { top = v } }
+    let seen = top.to_f32()
+    if seen > declared * 0.8 && seen < declared { seen } else { declared }
+}
+
+/// Reads the sensor of a RAW file.
+pub fn read_sensor(data: [u8], layout: Layout) -> Sensor fails { apheresis.Error } {
+    let all = unpack(data, layout)?
+    let white = brightest(all, layout.white)
+    let least = std.num.min(std.num.min(layout.balance[0], layout.balance[1]), layout.balance[2])
+    let gain: [f32; 4] = [0.0; 4]
+    for i in 0..4 {
+        let span = white - layout.black[i]
+        if !(span > 0.0) || !(least > 0.0) { fail missing("levels of black and white") }
+        gain[i] = layout.balance[layout.colours[i].to_u64()] / least / span * FULL
+    }
+    let (left, top, w, h) = (layout.crop[0], layout.crop[1], layout.crop[2], layout.crop[3])
+    let values: Vec<u16> = Vec.filled(w * h, 0)
+    for y in 0..h {
+        let (from, to) = ((top + y) * layout.width + left, y * w)
+        let row = (top + y & 1) * 2
+        for x in 0..w {
+            let place = row + (left + x & 1)
+            let light = (all[from + x].to_f32() - layout.black[place]) * gain[place]
+            values[to + x] = if light <= 0.0 { 0 } else if light >= FULL { 65535 } else { light.to_u16() }
+        }
+    }
+    let colours: [u8; 4] = [0u8; 4]
+    for i in 0..4 { colours[i] = layout.colours[((top + i / 2 & 1) * 2) + (left + i % 2 & 1)] }
+    Sensor { w, h, values, colours }
+}

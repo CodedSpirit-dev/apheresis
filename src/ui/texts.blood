@@ -13,6 +13,7 @@ pub fn parse_lang(code: str) -> Lang { if code == "en" { .En } else { .Es } }
 @derive(Copy)
 pub enum Key {
     CommonNoData
+    CommonNoWindow
     MenuFile
     MenuEdit
     MenuView
@@ -155,6 +156,8 @@ pub enum Key {
     SuggestTitle
     SuggestDescription
     SuggestNotConfigured
+    SuggestSent
+    SuggestStars
     SuggestLocal
     SuggestRemote
     SuggestRun
@@ -169,6 +172,43 @@ pub enum Key {
     SuggestModelSize
     SuggestModelSaved
     SuggestAcceptAll
+    LinkTitle
+    LinkSetUp
+    LinkChange
+    LinkAbout
+    LinkNone
+    LinkService
+    LinkOther
+    LinkAddress
+    LinkKey
+    LinkKeyKept
+    LinkKeyForNow
+    LinkKeyGoes
+    LinkKeyOptional
+    LinkKeep
+    LinkForget
+    LinkModel
+    LinkModelHint
+    LinkMoreModels
+    LinkCheck
+    LinkChecking
+    LinkWorks
+    LinkClaudeCode
+    LinkCost
+    ProblemNoKey
+    ProblemKeyRejected
+    ProblemNoCredit
+    ProblemNotFound
+    ProblemTooMany
+    ProblemLate
+    ProblemUnreachable
+    ProblemNoProgram
+    ProblemSignedOut
+    ProblemDeclined
+    ProblemUnusable
+    ProblemNoEvidence
+    ProblemNoModel
+    ProblemCode
     SidebarActiveAlbum
     SidebarAlbums
     SidebarSession
@@ -226,6 +266,8 @@ pub enum Key {
     PhotoMarkForCompare
     PhotoPendingWrites
     PhotoError
+    PhotoNeedsExtensions
+    PhotoNeedsLibheif
     PhotoNotRated
     PhotoRatingOf
     PhotoRate
@@ -327,6 +369,10 @@ pub enum Key {
 fn both(k: Key) -> (str, str) {
     match k {
         .CommonNoData => ("Sin datos", "No data")
+        .CommonNoWindow => (
+            "Apheresis no puede dibujar su ventana. Instala un controlador Vulkan para tu tarjeta gráfica y ábrelo otra vez.",
+            "Apheresis cannot draw its window. Install a Vulkan driver for your graphics card and open it again.",
+        )
         .MenuFile => ("Archivo", "File")
         .MenuEdit => ("Edición", "Edit")
         .MenuView => ("Ver", "View")
@@ -468,7 +514,9 @@ fn both(k: Key) -> (str, str) {
         .EditorStateConflict => ("Conflicto: el archivo cambió fuera de Apheresis", "Conflict: file changed outside Apheresis")
         .SuggestTitle => ("Sugerencias de estrellas", "Star suggestions")
         .SuggestDescription => ("Sugerencias orientativas a partir de señales medidas. Tu valoración no cambia hasta que aceptes.", "Advisory suggestions from measured signals. Your own ratings are never changed until you accept.")
-        .SuggestNotConfigured => ("No hay proveedor de decisiones configurado. La revisión, el agrupamiento y los metadatos funcionan sin él. Define APHERESIS_DECISION_BASE_URL y APHERESIS_DECISION_MODEL para activar las sugerencias.", "No decision provider is configured. Review, grouping and metadata work without one. Set APHERESIS_DECISION_BASE_URL and APHERESIS_DECISION_MODEL to enable suggestions.")
+        .SuggestNotConfigured => ("No hay ningún servicio de IA conectado. La revisión, el agrupamiento y los metadatos funcionan sin él.", "No AI service is connected. Review, grouping and metadata work without one.")
+        .SuggestSent => ("Se envían la pregunta, las opciones y estas señales medidas, cuando se conocen: {fields}. No se envían fotos, vistas previas, nombres, rutas, metadatos ni tus valoraciones.", "The question, the options and these measured signals are sent, when they are known: {fields}. Photos, previews, names, paths, metadata and your ratings are not sent.")
+        .SuggestStars => ("{n} estrella|{n} estrellas", "{n} star|{n} stars")
         .SuggestLocal => ("Endpoint local", "Local endpoint")
         .SuggestRemote => ("Servicio remoto", "Remote service")
         .SuggestRun => ("Sugerir para {n} foto|Sugerir para {n} fotos", "Suggest for {n} photo|Suggest for {n} photos")
@@ -481,8 +529,45 @@ fn both(k: Key) -> (str, str) {
         .SuggestDownload => ("Descargar", "Download")
         .SuggestCancel => ("Cancelar", "Cancel")
         .SuggestModelSize => ("Tamaño de descarga: {size}", "Download size: {size}")
-        .SuggestModelSaved => ("Guardado en {path}. Sírvelo con un servidor local compatible con OpenAI y define APHERESIS_DECISION_BASE_URL.", "Saved to {path}. Serve it with an OpenAI-compatible local server and set APHERESIS_DECISION_BASE_URL.")
+        .SuggestModelSaved => ("Guardado en {path}. Ábrelo con LM Studio u otro servidor compatible con OpenAI y conéctalo.", "Saved to {path}. Open it with LM Studio or another OpenAI-compatible server and connect it.")
         .SuggestAcceptAll => ("Aceptar todas", "Accept all")
+        .LinkTitle => ("Servicio de IA", "AI service")
+        .LinkSetUp => ("Conectar…", "Connect…")
+        .LinkChange => ("Cambiar…", "Change…")
+        .LinkAbout => ("El servicio sugiere estrellas a partir de señales medidas. No recibe tus fotos.", "The service suggests stars from measured signals. It does not receive your photos.")
+        .LinkNone => ("Ninguno", "None")
+        .LinkService => ("Servicio", "Service")
+        .LinkOther => ("Otro servidor compatible con OpenAI", "Other OpenAI-compatible server")
+        .LinkAddress => ("Dirección, con la versión: http://localhost:8080/v1", "Address, with the version: http://localhost:8080/v1")
+        .LinkKey => ("Clave de API", "API key")
+        .LinkKeyKept => ("Hay una clave guardada en el llavero de tu sistema.", "There is a key in the keyring of your system.")
+        .LinkKeyForNow => ("El llavero de tu sistema no guardó la clave. Dura hasta que cierres Apheresis.", "The keyring of your system did not keep the key. It lasts until you close Apheresis.")
+        .LinkKeyGoes => ("La clave se guarda en el llavero de tu sistema, no en un archivo, y solo se envía a este servicio.", "The key is kept in the keyring of your system, not in a file, and it is only sent to this service.")
+        .LinkKeyOptional => ("Este servidor puede funcionar sin clave.", "This server can work without a key.")
+        .LinkKeep => ("Guardar clave", "Save key")
+        .LinkForget => ("Borrar clave", "Delete key")
+        .LinkModel => ("Modelo", "Model")
+        .LinkModelHint => ("Nombre del modelo", "Name of the model")
+        .LinkMoreModels => ("Hay {n} más. Escribe parte del nombre para encontrarlo.", "There are {n} more. Write part of the name to find it.")
+        .LinkCheck => ("Comprobar conexión", "Check connection")
+        .LinkChecking => ("Comprobando…", "Checking…")
+        .LinkWorks => ("Conectado. {n} modelo disponible.|Conectado. {n} modelos disponibles.", "Connected. {n} model available.|Connected. {n} models available.")
+        .LinkClaudeCode => ("Usa el programa Claude Code de este equipo y tu propia sesión. Apheresis no lee esa sesión.", "It uses the Claude Code program of this computer and your own session. Apheresis does not read that session.")
+        .LinkCost => ("El servicio puede cobrar cada pregunta: una por foto.", "The service can charge for each question: one per photo.")
+        .ProblemNoKey => ("Falta la clave de API", "The API key is missing")
+        .ProblemKeyRejected => ("El servicio no acepta la clave", "The service does not accept the key")
+        .ProblemNoCredit => ("La cuenta del servicio no tiene saldo", "The account of the service has no credit")
+        .ProblemNotFound => ("El servicio no conoce ese modelo o esa dirección", "The service does not know that model or address")
+        .ProblemTooMany => ("El servicio pide esperar: demasiadas preguntas", "The service asks to wait: too many questions")
+        .ProblemLate => ("El servicio no contestó a tiempo", "The service did not answer in time")
+        .ProblemUnreachable => ("No se puede llegar al servicio", "The service cannot be reached")
+        .ProblemNoProgram => ("Claude Code no está instalado en este equipo", "Claude Code is not installed on this computer")
+        .ProblemSignedOut => ("Abre Claude Code e inicia sesión", "Open Claude Code and sign in")
+        .ProblemDeclined => ("El servicio no quiso contestar", "The service declined to answer")
+        .ProblemUnusable => ("La respuesta no se entiende", "The answer cannot be understood")
+        .ProblemNoEvidence => ("No hay señales medidas", "There are no measured signals")
+        .ProblemNoModel => ("Elige un modelo", "Choose a model")
+        .ProblemCode => ("El servicio contestó con el error {n}", "The service answered with error {n}")
         .SidebarActiveAlbum => ("Álbum activo", "Active album")
         .SidebarAlbums => ("Álbumes", "Albums")
         .SidebarSession => ("Sesión", "Session")
@@ -540,6 +625,8 @@ fn both(k: Key) -> (str, str) {
         .PhotoMarkForCompare => ("Marcar {file} para comparar", "Mark {file} for comparison")
         .PhotoPendingWrites => ("Metadatos pendientes de escritura", "Metadata writes pending")
         .PhotoError => ("No se puede leer esta foto", "This photo cannot be read")
+        .PhotoNeedsExtensions => ("Instala las extensiones HEIF y HEVC de Microsoft Store", "Install the HEIF and HEVC extensions of Microsoft Store")
+        .PhotoNeedsLibheif => ("Instala libheif con su complemento libde265", "Install libheif with its libde265 plugin")
         .PhotoNotRated => ("Sin valorar", "Not rated")
         .PhotoRatingOf => ("Calificación {n} de 5", "Rating {n} of 5")
         .PhotoRate => ("Puntuar con {n} de 5", "Rate with {n} of 5")
@@ -631,8 +718,8 @@ fn both(k: Key) -> (str, str) {
         .SettingsDisplay => ("Visualización", "Display")
         .SettingsHd => ("Fotos en HD", "HD photos")
         .SettingsHdAbout => ("Las fotos aparecen primero en miniatura. Las copias HD se crean después, sin interrumpirte, empezando por las que están en pantalla.", "Photos show first as thumbnails. The HD copies are made afterwards, without interrupting you, starting with the ones on screen.")
-        .SettingsHdLimit => ("Calidad máxima, según el tamaño original", "Maximum quality, as a part of the original size")
-        .SettingsHdLimitAbout => ("Es un límite. Cada foto se dibuja con los píxeles que ocupa en pantalla, y ninguna copia pasa de los {screen} píxeles de tu monitor. Al ampliar en Comparar se usa el original.", "This is a limit. Each photo is drawn with the pixels it takes on screen, and no copy goes over the {screen} pixels of your monitor. Zooming in Compare uses the original.")
+        .SettingsHdLimit => ("Tamaño de las copias", "Size of the copies")
+        .SettingsHdLimitAbout => ("El 100 % son {card} píxeles de ancho: lo más que ocupa una foto de la cuadrícula en tu monitor. Comparar y recortar usan siempre la foto original, sin copias.", "100 % is {card} pixels wide: the most a photo of the grid takes on your monitor. Compare and crop always use the original photo, without copies.")
         .SettingsHdOff => ("Desactivado: se ven las miniaturas.", "Off: the thumbnails are shown.")
         .SettingsHdWaiting => ("Las copias empiezan cuando el álbum termina de cargar.", "The copies start when the album finishes loading.")
         .SettingsHdProgress => ("{done} de {total} copias listas · ocuparán unos {size}", "{done} of {total} copies ready · they will take about {size}")

@@ -29,10 +29,6 @@ fn paragraph(mut v: ui.View<Msg>, key: str, text: str, color: u32) {
     say_in(mut v, key, text, 12.0, color, ui.FACE_REGULAR, .Hug)
 }
 
-fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, color: u32) {
-    v.system_symbol(key, name, size + 2.0, size, 0u8, .Color { color: ink(color) })
-}
-
 fn line(mut v: ui.View<Msg>, s: State, key: str) {
     let st = v.style(ui.Style { bg: .Some(ink(s.look.line)) })
     v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: st })

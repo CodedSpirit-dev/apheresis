@@ -1,60 +1,92 @@
 namespace apheresis.decision
 
-/// `.None` when the URL or the model is missing: the feature is off.
+// Asks the service the user chose, through the network or through Claude Code.
+
+/// The version of the Claude API these requests are written for.
+const CLAUDE_VERSION: str = "2026-10-21"
+const ASK_MS: u64 = 60_000
+const CHECK_MS: u64 = 15_000
+
+/// A connection from the environment. `.None` when the URL or the model is missing.
 pub fn config_from_env() -> Option<Config> needs { std.sys.Env } {
     let .Some(url) = apheresis.system.env("APHERESIS_DECISION_BASE_URL") else { return .None }
     let .Some(model) = apheresis.system.env("APHERESIS_DECISION_MODEL") else { return .None }
-    .Some(config(url, model, apheresis.system.env("APHERESIS_DECISION_API_KEY")))
+    let c = config(Connection { service: .Other, address: url, model }, apheresis.system.env("APHERESIS_DECISION_API_KEY"))
+    // This address never had the version.
+    .Some(config(Connection { address: "${c.to.address}/v1", ..c.to.clone() }, c.api_key))
 }
 
-fn ask(c: Config, prompt: str, options: u64) -> Answer needs { http.Client } fails { Refusal } {
-    let req = http.ClientRequest.post("${c.base_url}/v1/chat/completions")
-        .with_json_body(request_body(c, prompt))
-        .with_timeout(http.ClientTimeout { total_ms: 30_000 })
-    if c.api_key is .Some(key) {
-        req = try {
-            req.with_bearer(key)?
-        } catch { _ =>
-            fail Refusal { reason: "provider error: the API key is not a valid header" }
+fn send(
+    c: Config
+    move request: http.ClientRequest
+    total_ms: u64
+) -> str needs { http.Client } fails { Refusal } {
+    let key = c.api_key ?? ""
+    if key == "" && c.to.service.needs_key() { fail Refusal { problem: .NoKey } }
+    let req = request.with_timeout(http.ClientTimeout { total_ms })
+    try {
+        if c.to.service == .Claude {
+            req = req.with_header("x-api-key", key)?.with_header("anthropic-version", CLAUDE_VERSION)?
+        } else if key != "" { req = req.with_bearer(key)? }
+    } catch { _ => fail Refusal { problem: .KeyRejected } }
+    try {
+        http.Client.execute(req)?.filter_status_ok()?.text()?
+    } catch { e => fail Refusal { problem: failure(e) } }
+}
+
+/// What an HTTP failure means. It never holds headers, so the key cannot leak into it.
+pub fn failure(e: http.ClientError) -> Problem {
+    if http.ClientError.status(e) is .Some(code) {
+        return match code.to_u64() {
+            401 | 403 => .KeyRejected
+            402 => .NoCredit
+            404 => .NotFound
+            429 => .TooManyQuestions
+            n => .Code(n)
         }
     }
-    let body = try {
-        http.Client.execute(req)?.filter_status_ok()?.text()?
-    } catch { e => fail Refusal { reason: "provider error: ${failure(e)}" } }
-    parse_reply(body, options)?
+    match e {
+        .Request { kind, .. } => if kind is .Timeout { .. } { .Late } else { .Unreachable }
+        .Response { .. } => .Unusable
+    }
 }
 
-/// Short text of an HTTP failure; it never includes headers, so the key cannot leak into it.
-pub fn failure(e: http.ClientError) -> str {
-    if http.ClientError.status(e) is .Some(code) { return "HTTP $code" }
-    match e {
-        .Request { kind, .. } => match kind {
-            .Timeout { .. } => "the server did not answer in time"
-            .Tls { detail, .. } => "secure connection failed: $detail"
-            .Dns { host, .. } => "cannot find $host"
-            .InvalidUrl { .. } => "the address is not valid"
-            .Cancelled => "cancelled"
-            _ => "cannot reach the server"
-        }
-        .Response { .. } => "unusable response"
+fn ask(c: Config, prompt: str, options: u64) -> Answer needs { http.Client, std.sys.Fs, std.sys.Process } fails { Refusal } {
+    if c.to.model.trim() == "" { fail Refusal { problem: .NoModel } }
+    let reply = match c.to.service {
+        .ClaudeCode => ask_claude_code(c.program, c.to.model, prompt)?
+        .Claude => send(c, http.ClientRequest.post("${c.to.address}/messages").with_json_body(request_body(c, prompt)), ASK_MS)?
+        _ => send(c, http.ClientRequest.post("${c.to.address}/chat/completions").with_json_body(request_body(c, prompt)), ASK_MS)?
+    }
+    parse_reply(c.to.service, reply, options)?
+}
+
+/// Whether the service answers, and the models it offers. It costs nothing.
+pub fn check(c: Config) -> Vec<str> needs { http.Client, std.sys.Fs, std.sys.Process } fails { Refusal } {
+    if c.to.service == .ClaudeCode { return check_claude_code(c.program)? }
+    // OpenRouter lists its models to anybody, so the key is looked at apart.
+    if c.to.service == .OpenRouter { let _ = send(c, http.ClientRequest.get("${c.to.address}/key"), CHECK_MS)? }
+    let all = if c.to.service == .Claude { "?limit=100" } else { "" }
+    try {
+        parse_models(send(c, http.ClientRequest.get("${c.to.address}/models$all"), CHECK_MS)?)
+    } catch { Refusal { problem } =>
+        // Gemini answers 400 to a bad key. This request has nothing else that can be wrong.
+        fail Refusal { problem: if c.to.service == .Gemini && problem == .Code(400) { .KeyRejected } else { problem } }
     }
 }
 
 /// Asks for 1-5 stars from this photo's known signals. Nothing is written: the user accepts a
 /// suggestion through the normal rating path.
-pub fn suggest(c: Config, photo_id: str, s: apheresis.signals.Signals) -> Suggestion needs { http.Client } {
+pub fn suggest(
+    c: Config
+    photo_id: str
+    s: apheresis.signals.Signals
+) -> Suggestion needs { http.Client, std.sys.Fs, std.sys.Process } {
     let facts = apheresis.signals.facts(s)
-    if facts.is_empty() {
-        return Suggestion { photo_id: photo_id.clone(), stars: .None, reason: "not enough evidence" }
-    }
-    let evidence: Vec<str> = []
-    for f in facts { evidence.push("${f.name}=${f.value}") }
+    if facts.is_empty() { return Suggestion { photo_id: photo_id.clone(), stars: .None, problem: .Some(.NoEvidence) } }
+    let evidence = std.text.join(["${f.name}=${f.value}" for f in facts], ", ")
     try {
         let a = ask(c, build_prompt(facts, STARS_QUESTION, ["1", "2", "3", "4", "5"]), 5)?
-        let stars = a.best.to_i64() + 1
-        let confidence = apheresis.signals.fixed(a.confidence, 2)
-        let from = std.text.join(evidence, ", ")
-        let reason = "${c.model} suggests $stars star(s) (p=$confidence) from $from"
-        Suggestion { photo_id: photo_id.clone(), stars: .Some(stars), reason }
-    } catch { Refusal { reason } => Suggestion { photo_id: photo_id.clone(), stars: .None, reason } }
+        Suggestion { photo_id: photo_id.clone(), stars: .Some(a.best.to_i64() + 1), confidence: a.confidence, evidence }
+    } catch { Refusal { problem } => Suggestion { photo_id: photo_id.clone(), stars: .None, problem: .Some(problem), evidence } }
 }

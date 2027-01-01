@@ -18,7 +18,7 @@ fn hd_jpeg(
     folder: str
     size: apheresis.preview.HdSize
     r: ThumbRequest
-) -> Vec<u8> needs { std.sys.Fs } fails { apheresis.Error } {
+) -> Vec<u8> needs { std.sys.Fs, apheresis.system.Heic } fails { apheresis.Error } {
     if apheresis.card.hd_size(folder, size, r.key).is_some() {
         return apheresis.system.read(apheresis.card.hd_file(folder, size, r.key))?
     }
@@ -31,13 +31,13 @@ fn sharp(
     folder: str
     size: apheresis.preview.HdSize
     r: SharpRequest
-) -> Option<apheresis.card.Pixels> needs { std.sys.Fs } {
+) -> Option<apheresis.card.Pixels> needs { std.sys.Fs, apheresis.system.Heic } {
     let .Some(jpeg) = (try hd_jpeg(folder, size, r.photo)).ok() else { return .None }
     let .Some(img) = (try apheresis.preview.for_screen(r.photo.path, jpeg, r.edge.to_u32())).ok() else { return .None }
     .Some(apheresis.card.Pixels { w: img.w, h: img.h, rgba: img.pixels })
 }
 
-fn copy(folder: str, size: apheresis.preview.HdSize, r: ThumbRequest) -> Copied needs { std.sys.Fs } {
+fn copy(folder: str, size: apheresis.preview.HdSize, r: ThumbRequest) -> Copied needs { std.sys.Fs, apheresis.system.Heic } {
     if apheresis.card.hd_size(folder, size, r.key) is .Some(n) { return .Kept(n) }
     let .Some(jpeg) = (try apheresis.card.hd_copy(r.path, r.format, size)).ok() else { return .BadPhoto }
     match try apheresis.card.keep_hd(folder, size, r.key, jpeg) {
@@ -90,7 +90,7 @@ fn HdQueue.obey(mut q: HdQueue, cmd: HdCmd) needs { std.sys.Fs } {
 }
 
 /// Sends the next pictures of the screen.
-fn HdQueue.show_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks } {
+fn HdQueue.show_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.shown + SHARP_TOGETHER, q.show.len())
     let batch: Vec<SharpRequest> = [(q.show[i].clone()) for i in q.shown..to]
     let (folder, size) = (q.folder.clone(), q.size)
@@ -105,7 +105,7 @@ fn HdQueue.show_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.s
 }
 
 /// Passes over the copies that already exist, or builds the next ones.
-fn HdQueue.fill_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks } {
+fn HdQueue.fill_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let limit = std.num.min(q.filled + COUNTED_TOGETHER, q.fill.len())
     while q.filled < limit && apheresis.card.hd_size(q.folder, q.size, q.fill[q.filled].key) is .Some(n) {
         q.bytes += n
@@ -125,7 +125,7 @@ fn HdQueue.fill_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.s
 }
 
 /// Builds a few copies. Returns why they cannot be written, or nothing.
-fn HdQueue.build_next(mut q: HdQueue) -> str needs { std.sys.Fs, std.tasks.Tasks } {
+fn HdQueue.build_next(mut q: HdQueue) -> str needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let to = std.num.min(q.filled + HD_QUIET[q.effort], q.fill.len())
     let batch: Vec<ThumbRequest> = [(q.fill[i].clone()) for i in q.filled..to]
     let (folder, size) = (q.folder.clone(), q.size)
@@ -146,7 +146,7 @@ pub fn sharpener(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     cmds: std.sync.Channel<HdCmd>
     out: std.sync.Channel<Event>
-) needs { std.sys.Fs, std.tasks.Tasks } {
+) needs { std.sys.Fs, std.tasks.Tasks, apheresis.system.Heic } {
     let queue = HdQueue {}
     loop {
         match next_command(cmds, queue.has_work()) {

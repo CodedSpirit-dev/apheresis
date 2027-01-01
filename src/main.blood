@@ -11,7 +11,7 @@ const IDLE_WAIT_MS: u64 = 80
 const TURNS_TO_IDLE: u64 = 20
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, apheresis.system.Native } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, apheresis.system.Native, apheresis.system.Heic, apheresis.system.Keyring } {
         provide { http.DnsLookup, tls.awslc.Sys, tls.awslc.Live } {
             // The user types these addresses: a model server at home has no certificate.
             provide { http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }) } {
@@ -59,13 +59,9 @@ fn first_state(
     let used_before = apheresis.system.is_file(std.path.join(dirs.data, "registry.json"))
     s.adopt(saved, apheresis.system.language(), used_before)
     s.prefs.screen = apheresis.system.screen_edge()
-    if config is .Some(c) {
-        s.provider = .Some(apheresis.app.Provider {
-            remote: c.remote
-            model: c.model.clone()
-            data_sent: apheresis.decision.data_sent(c)
-        })
-    }
+    // What the user set up in the window goes before the environment.
+    if s.link.to.is_none() && config is .Some(c) { s.link.to = .Some(c.to.clone()) }
+    if s.link.to is .Some(to) { s.outbox.push(.Advise(.Use(to.clone()))) }
     s
 }
 
@@ -116,7 +112,7 @@ fn deliver(
     review: std.sync.Channel<apheresis.session.Cmd>
     large: std.sync.Channel<apheresis.session.LargeRequest>
     models: std.sync.Channel<apheresis.session.ModelCmd>
-    advise: std.sync.Channel<Vec<apheresis.session.ThumbRequest>>
+    advise: std.sync.Channel<apheresis.session.AdviseCmd>
     crops: std.sync.Channel<apheresis.session.CropOrder>
     folders: std.sync.Channel<apheresis.session.Purpose>
     hd: std.sync.Channel<apheresis.session.HdCmd>
@@ -127,7 +123,7 @@ fn deliver(
         match request {
             .Session(c) => { let _ = review.try_send(c.clone()) }
             .Large(photo) => { let _ = large.try_send(photo.clone()) }
-            .Advise(photos) => { let _ = advise.try_send(photos.clone()) }
+            .Advise(c) => { let _ = advise.try_send(c.clone()) }
             .ForgetHd => { let _ = hd.try_send(.Forget) }
             .Model(m) => {
                 if m is .Download { .. } { cancel_download.store(false, .Release) }
@@ -157,14 +153,17 @@ fn deliver(
 /// Starts the workers, shows the window and stays until it is closed.
 fn start() needs {
     std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.tasks.Tasks
-    http.Client, ui.WindowHost, apheresis.system.Native
+    http.Client, ui.WindowHost, apheresis.system.Native, apheresis.system.Heic, apheresis.system.Keyring
 } {
     let data = apheresis.system.data_folder(apheresis.system.DATA_ID)
     if apheresis.registry.former_data(data) is .Some(old) { data = apheresis.registry.adopt(old, data) }
     let dirs = apheresis.session.Dirs { data }
     let config = apheresis.decision.config_from_env()
     let s = first_state(dirs, config)
+    let program = apheresis.decision.claude_code(dirs.data)
+    let key = if config is .Some(c) && s.link.to == .Some(c.to.clone()) { c.key() } else { Option<str>.None }
     // The window takes the engine when it opens.
+    apheresis.system.ask_window_frame()
     if s.prefs.by_processor { apheresis.system.draw_on_processor() }
 
     let review: std.sync.Channel<apheresis.session.Cmd> = std.sync.Channel.new(0)
@@ -175,7 +174,7 @@ fn start() needs {
     defer std.sync.Channel.release(move large)
     let models: std.sync.Channel<apheresis.session.ModelCmd> = std.sync.Channel.new(0)
     defer std.sync.Channel.release(move models)
-    let advise: std.sync.Channel<Vec<apheresis.session.ThumbRequest>> = std.sync.Channel.new(0)
+    let advise: std.sync.Channel<apheresis.session.AdviseCmd> = std.sync.Channel.new(0)
     defer std.sync.Channel.release(move advise)
     let crops: std.sync.Channel<apheresis.session.CropOrder> = std.sync.Channel.new(0)
     defer std.sync.Channel.release(move crops)
@@ -199,7 +198,7 @@ fn start() needs {
         let thumbnailer = fork { apheresis.session.thumbs(store, thumbs, out) }
         let viewer = fork { apheresis.session.viewer(large, out) }
         let downloader = fork { apheresis.session.models(dirs, models, cancel_download, out) }
-        let advisor = fork { apheresis.session.advisor(config, store, advise, out) }
+        let advisor = fork { apheresis.session.advisor(program, key, store, advise, out) }
         let cropper = fork { apheresis.session.cropper(crops, cancel_crops, out) }
         let chooser = fork { apheresis.session.chooser(folders, out) }
         let sharpener = fork { apheresis.session.sharpener(store, hd, out) }
@@ -225,30 +224,34 @@ fn start() needs {
             std.tasks.Task.join_ok(move sharpener)
         }
 
-        show_window(
+        let shown = show_window(
             mut s, dirs, review, thumbs, large, models, advise, crops, folders, hd, out, cancel_download, cancel_crops,
         )
+        if !shown { apheresis.system.show_problem(s.t(.CommonNoWindow)) }
     }
 }
 
 /// The windows there are now.
 fn windows(s: apheresis.app.State, mut shell: ui.app.Shell<apheresis.app.Win, apheresis.app.Msg>) {
+    // The whole window fits on a small monitor: 1152 by 640 on one of 1280 by 800.
+    let edge = s.prefs.screen.to_f32()
     let toolbar: ui.app.Toolbar = if s.look.mac { .Unified { sidebar_w: 0.0 } } else { .None }
     shell.window_with(.Photos, s.window_title(), ui.app.WindowSpec {
         kind: .Standard {
-            initial_size: ui.Size { w: 1440.0, h: 900.0 }
+            initial_size: ui.Size { w: std.num.min(1440.0, edge * 0.9), h: std.num.max(std.num.min(900.0, edge * 0.5), 600.0) }
             min: .Some(ui.Size { w: 960.0, h: 600.0 })
             toolbar
         }
     })
     shell.on_change(|info| apheresis.app.Msg.Resized(info))
     if s.look.mac && s.prefs.open {
-        shell.window_with(.Settings, s.t(.SettingsTitle), ui.app.WindowSpec.standard(600.0, 660.0))
+        shell.window_with(.Settings, s.t(.SettingsTitle), ui.app.WindowSpec.standard(600.0, 710.0))
         shell.on_close(.CloseSettings)
     }
 }
 
-/// Opens the window and moves pictures and messages between it and the workers, once per turn.
+/// Opens the window and moves pictures and messages between it and the workers, once per turn. False
+/// when the system gives no window to draw on.
 fn show_window(
     mut s: apheresis.app.State
     dirs: apheresis.session.Dirs
@@ -256,14 +259,14 @@ fn show_window(
     thumbs: std.sync.Channel<apheresis.session.ThumbCmd>
     large: std.sync.Channel<apheresis.session.LargeRequest>
     models: std.sync.Channel<apheresis.session.ModelCmd>
-    advise: std.sync.Channel<Vec<apheresis.session.ThumbRequest>>
+    advise: std.sync.Channel<apheresis.session.AdviseCmd>
     crops: std.sync.Channel<apheresis.session.CropOrder>
     folders: std.sync.Channel<apheresis.session.Purpose>
     hd: std.sync.Channel<apheresis.session.HdCmd>
     out: std.sync.Channel<apheresis.session.Event>
     cancel_download: std.sync.Atomic<bool>
     cancel_crops: std.sync.Atomic<bool>
-) needs { std.sys.Fs, std.sys.Clock, ui.WindowHost, apheresis.system.Native } {
+) -> bool needs { std.sys.Fs, std.sys.Clock, ui.WindowHost, apheresis.system.Native } {
     let r = ui.app.Runner.open<apheresis.app.Win, apheresis.app.Msg>()
     defer r.close()
     let shown = apheresis.pictures.Shown {}
@@ -277,6 +280,7 @@ fn show_window(
         |id, st, mut v| if id == .Settings { apheresis.app.draw_settings(st, mut v) } else { apheresis.app.draw(st, mut v) },
         |mut st, move msg, mut cmds| apheresis.app.update(mut st, move msg, mut cmds),
     ) {
+        if r.has_open_error(.Photos) && !r.is_open(.Photos) { return false }
         let changed = receive_events(mut r, mut s, mut shown, out, thumbs, hd)
         s.settle()
         let now = std.sys.Clock.now()
@@ -293,4 +297,5 @@ fn show_window(
         quiet_turns = if changed { 0 } else { quiet_turns + 1 }
         r.set_idle_wait_ms(if quiet_turns < TURNS_TO_IDLE { BUSY_WAIT_MS } else { IDLE_WAIT_MS })
     }
+    true
 }

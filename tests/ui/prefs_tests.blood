@@ -39,24 +39,22 @@ test "HD is asked for only when a card needs it, and only up to its limit" {
     for x in list { assert x.1.to_f64() >= s.card_w() && x.1 < 1500 }
     // On a dense screen the same card needs more, but never over the limit.
     s.win.scale = 3.0
-    s.prefs.percent = 40
-    for x in s.sharp_photos() { assert x.1 == 2400 }
-    s.prefs.screen = 1920
+    s.prefs.percent = 50
+    for x in s.sharp_photos() { assert x.1 == 960 }
+    s.prefs.screen = 7680
     for x in s.sharp_photos() { assert x.1 == 1920 }
     s.prefs.hd = false
     assert s.sharp_photos().is_empty()
 }
 
-test "comparing reads the original only when zooming beyond the HD copy" {
+test "comparing draws the original of each photo, asked for once, and no copies" {
     let s = big_album(4)
     s.marked.insert("p0")
     s.marked.insert("p1")
     s.start_compare()
     s.look_closer()
-    assert s.outbox.is_empty() && s.sharp_photos().len() == 0 + (if s.inspected_edge("p0") > THUMB_ENOUGH { 2 } else { 0 })
-    s.zoom(12.0)
     s.look_closer()
-    s.look_closer()
+    assert s.sharp_photos().is_empty()
     assert s.outbox.len() == 2 && s.outbox[0] is .Large(_)
 }
 

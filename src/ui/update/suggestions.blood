@@ -33,14 +33,14 @@ fn State.download_model(mut s: State) {
 }
 
 fn State.run_suggest(mut s: State) {
-    if s.suggest.busy || s.provider.is_none() || s.suggest.ids.is_empty() { return }
+    if s.suggest.busy || s.link.to.is_none() || s.suggest.ids.is_empty() { return }
     let photos: Vec<apheresis.session.ThumbRequest> = []
     for id in s.suggest.ids {
         if s.at(id) is .Some(i) { photos.push(apheresis.session.request(s.cards[i])) }
     }
     s.suggest.busy = true
     s.suggest.error = ""
-    s.outbox.push(.Advise(photos))
+    s.outbox.push(.Advise(.Ask(photos)))
 }
 
 fn State.accept(mut s: State, id: str) {

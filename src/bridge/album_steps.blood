@@ -28,7 +28,7 @@ fn step_load(
     mut l: Load
     out: std.sync.Channel<Event>
 ) -> bool
-    needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let total = l.files.len()
     if l.at == 0 { let _ = apheresis.importer.mark_missing(mut a.db, l.root_id, l.files)? }
     let to = std.num.min(l.at + BATCH, total)
@@ -65,7 +65,7 @@ fn step_analysis(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     mut x: Analysis
     out: std.sync.Channel<Event>
-) -> bool needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+) -> bool needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, apheresis.system.Heic } fails { apheresis.Error } {
     let total = x.photos.len()
     if x.at < total {
         let to = std.num.min(x.at + BATCH, total)

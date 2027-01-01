@@ -2,16 +2,25 @@ namespace apheresis.preview
 
 fn plain(w: u32, h: u32) -> image.Image { image.Image { w, h, pixels: Vec.filled(w.to_u64() * h.to_u64() * 4, 120u8) } }
 
-test "a copy never goes over the percent, the monitor or the original" {
-    let photo = image.jpeg_encode(plain(2000, 1000), 90)?
-    let half = hd_copy("x", photo, 1, HdSize { percent: 50, screen: 3840 })?
-    assert (jpeg_dims(half) ?? (0u32, 0u32)) == (1000u32, 500u32)
-    let small_screen = hd_copy("x", photo, 1, HdSize { percent: 100, screen: 800 })?
-    assert (jpeg_dims(small_screen) ?? (0u32, 0u32)) == (800u32, 400u32)
+test "the 100 % is the biggest card of the monitor" {
+    let uhd = HdSize { percent: 100, screen: 3840 }
+    let uhd8 = HdSize { percent: 100, screen: 7680 }
+    assert uhd.card() == 1920 && uhd8.card() == 3840 && HdSize { percent: 50, screen: 3840 }.card() == 960
+    // A photo of 33 megapixels, lying and standing: the card cuts the second one, so it needs more height.
+    assert uhd.reach(7008, 4672) == 1920 && uhd8.reach(7008, 4672) == 3840
+    assert uhd.reach(4672, 7008) == 2880
+    // A copy never grows.
+    assert uhd.reach(1000, 600) == 1000 && uhd.reach(0, 0) == 1
+}
+
+test "a copy covers its card and never goes over the original" {
+    let photo = image.jpeg_encode(plain(1500, 1000), 90)?
+    let half = hd_copy("x", photo, 1, HdSize { percent: 50, screen: 2000 })?
+    assert (jpeg_dims(half) ?? (0u32, 0u32)) == (500u32, 333u32)
     // Nothing to reduce: the very same bytes.
     assert hd_copy("x", photo, 1, HdSize { percent: 100, screen: 3840 })? == photo
-    // A sideways photo is written upright.
-    assert (jpeg_dims(hd_copy("x", photo, 6, HdSize { percent: 50, screen: 3840 })?) ?? (0u32, 0u32)) == (500u32, 1000u32)
+    // A sideways photo is written upright, and as wide as the card.
+    assert (jpeg_dims(hd_copy("x", photo, 6, HdSize { percent: 50, screen: 2000 })?) ?? (0u32, 0u32)) == (500u32, 750u32)
 }
 
 test "the screen gets the pixels it asked for" {

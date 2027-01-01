@@ -27,14 +27,12 @@ test "copies follow their photo, are pruned and can be deleted" {
 
 /// The camera files live in `fixtures/` and are not versioned, so absence skips it.
 test "the biggest picture of a RAW is found without reading the whole file" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, apheresis.system.Heic } {
         let seen: u64 = 0
         for folder in ["fixtures/nef", "fixtures/arw"] {
             for f in (try apheresis.importer.scan(folder, true)).ok() ?? [] {
                 let data = apheresis.system.read(f.path)?
-                let (from, to, _) = apheresis.preview.biggest(f.path, f.format, data)?
-                let (picture, orientation) = apheresis.source.biggest(f.path, f.format)?
-                assert picture == data[from..to].to_vec() && orientation == (apheresis.exif.read_meta(data).orientation ?? 1)
+                assert apheresis.source.biggest(f.path, f.format)? == apheresis.preview.biggest(f.path, f.format, data)?
                 seen += 1
             }
         }
