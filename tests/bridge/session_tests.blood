@@ -24,7 +24,7 @@ test "folders have one spelling and one album" {
     assert apheresis.normal_folder(" C:\\Fotos\\Boda\\ ") == "C:/Fotos/Boda"
     assert apheresis.normal_folder("C:\\") == "C:/"
     assert apheresis.folder_name("C:/Fotos/Boda") == "Boda"
-    assert album_root("d", "C:/a") != album_root("d", "C:/b")
+
     assert apheresis.plain_name("model.gguf") && !apheresis.plain_name("../model") && !apheresis.plain_name("a\\b") && !apheresis.plain_name("c:x") && !apheresis.plain_name("..")
 }
 
@@ -39,7 +39,7 @@ test "opens a folder, reviews it, groups it and saves, all through messages" {
         photo(dir, "a.png", 200)?
         photo(dir, "b.png", 201)?
         std.sys.write_text(std.path.join(dir, "broken.ARW"), "garbage")?
-        let place = std.path.join(tmp.path(), "vistas")
+        let place = apheresis.normal_folder(dir)
         let dirs = Dirs { data: std.path.join(tmp.path(), "data") }
         let cmds: std.sync.Channel<Cmd> = std.sync.Channel.new(0)
         defer std.sync.Channel.release(move cmds)
@@ -52,21 +52,22 @@ test "opens a folder, reviews it, groups it and saves, all through messages" {
                 std.tasks.Task.join_ok(move worker)
             }
             // A folder that does not exist is an error and leaves no album.
-            let _ = cmds.try_send(Cmd.Open { folder: std.path.join(tmp.path(), "nope"), recursive: true })
-            assert next(out)? is .Opening { .. }
+            let _ = cmds.try_send(Cmd.Create { folder: std.path.join(tmp.path(), "nope"), name: "x", place: tmp.path().clone(), recursive: true })
+            assert next(out)? is .Opening
             assert next(out)? is .Failed { .. }
             let _ = cmds.try_send(.ListAlbums)
             let none = next(out)?
             if none is .Albums(list) { assert list.is_empty() } else { assert false }
 
-            // A new folder asks where its previews go, and opens with the answer.
-            let _ = cmds.try_send(Cmd.Open { folder: dir.clone(), recursive: true })
+            // A new folder is looked at, and its album is created inside it.
+            let _ = cmds.try_send(Cmd.LookAt { folder: place.clone(), recursive: true })
             let asked = next(out)?
-            if asked is .AskPlace { folder, name, .. } { assert folder == apheresis.normal_folder(dir) && name == "Boda" } else { assert false }
-            let _ = cmds.try_send(Cmd.Create { folder: dir.clone(), name: "Boda de Ana", place: place.clone() })
-            assert next(out)? is .Opening { .. }
+            if asked is .Looked(look) { assert look.photos == 3 && look.bytes > 0 && look.albums.is_empty() } else { assert false }
+            let _ = cmds.try_send(Cmd.Create { folder: dir.clone(), name: "Boda de Ana", place: place.clone(), recursive: true })
+            assert next(out)? is .Opening
             let opened = next(out)?
-            assert apheresis.system.is_file(std.path.join(place, "Boda de Ana.apheresis"))
+            let root = "$place/Boda de Ana.apheresis"
+            assert apheresis.system.is_file("$root/album.sqlite") && apheresis.system.is_file("$root/previews.sqlite")
             if opened is .Opened { name, threshold } { assert name == "Boda de Ana" && threshold == 75 } else { assert false }
             let first = next(out)?
             let ids: Vec<str> = []
@@ -112,8 +113,11 @@ test "opens a folder, reviews it, groups it and saves, all through messages" {
             assert std.sys.Fs.exists(std.path.join(dir, "b.xmp"))? || std.sys.Fs.exists(std.path.join(dir, "b.png.xmp"))?
 
             // Reopening keeps the stars, the preference and the threshold.
-            let _ = cmds.try_send(Cmd.Open { folder: dir.clone(), recursive: true })
-            assert next(out)? is .Opening { .. }
+            let _ = cmds.try_send(Cmd.LookAt { folder: place.clone(), recursive: true })
+            let known = next(out)?
+            if known is .Looked(look) { assert look.photos == 3 && look.albums.len() == 1 && look.albums[0].root == root } else { assert false }
+            let _ = cmds.try_send(Cmd.OpenAlbum(root.clone()))
+            assert next(out)? is .Opening
             let again = next(out)?
             if again is .Opened { crop_ratio, threshold } { assert (crop_ratio ?? "") == "4:5" && threshold == 60 } else { assert false }
             let cards2 = next(out)?
@@ -122,7 +126,7 @@ test "opens a folder, reviews it, groups it and saves, all through messages" {
 
             // New previews reopen the album: same photos, same stars, same groups.
             let _ = cmds.try_send(.RegeneratePreviews)
-            assert next(out)? is .Opening { .. }
+            assert next(out)? is .Opening
             assert next(out)? is .Opened { .. }
             let rebuilt = next(out)?
             if rebuilt is .Cards { cards } { assert cards.len() == 3 && cards[0].id == ids[0] && cards[0].rating == 4 && cards[0].thumb != "" } else { assert false }
@@ -194,7 +198,7 @@ test "a load can be cancelled and the album still answers" {
         let out: std.sync.Channel<Event> = std.sync.Channel.new(0)
         defer std.sync.Channel.release(move out)
         // Both wait before the worker starts, so the cancel always meets a load in progress.
-        let _ = cmds.try_send(Cmd.Create { folder: dir.clone(), name: "Muchas", place: tmp.path().clone() })
+        let _ = cmds.try_send(Cmd.Create { folder: dir.clone(), name: "Muchas", place: tmp.path().clone(), recursive: true })
         let _ = cmds.try_send(.CancelLoad)
         scope {
             let worker = fork { review(dirs, store, cmds, out) }
@@ -202,7 +206,7 @@ test "a load can be cancelled and the album still answers" {
                 std.sync.Channel.close(cmds)
                 std.tasks.Task.join_ok(move worker)
             }
-            assert next(out)? is .Opening { .. }
+            assert next(out)? is .Opening
             assert next(out)? is .Opened { .. }
             assert next(out)? is .Loaded { cancelled: true }
             let _ = cmds.try_send(.ListAlbums)

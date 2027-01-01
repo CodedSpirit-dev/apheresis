@@ -1,0 +1,65 @@
+namespace apheresis.container
+
+fn photo_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$path/sub")?
+    std.sys.write_text("$path/a.JPG", "a")?
+    std.sys.write_text("$path/sub/b.JPG", "b")?
+}
+
+test "an album lives beside its photos, is never scanned and moves with them" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-container")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let base = apheresis.normal_folder(tmp.path())
+        let folder = "$base/Boda"
+        photo_folder(folder)?
+        assert albums_in(folder).is_empty()
+        let a = create(Source { folder: folder.clone(), recursive: false }, "Boda: día 1", folder)?
+        let root = a.root.clone()
+        apheresis.album.Album.close(move a)
+        assert root == "$folder/Boda- día 1.apheresis" && albums_in(folder) == [root.clone()]
+        // A second import gets its own folder.
+        assert free_path(folder, "Boda: día 1") == "$folder/Boda- día 1 2.apheresis"
+        // Pictures inside the album are not photos of the folder.
+        std.sys.write_text("$root/cache/copy.JPG", "x")?
+        assert apheresis.importer.scan(folder, true)?.len() == 2
+
+        std.sys.Fs.rename(folder, "$base/Movida")?
+        let moved = apheresis.album.open("$base/Movida/Boda- día 1.apheresis")?
+        defer apheresis.album.Album.close(move moved)
+        let found = source(mut moved)?
+        assert found.folder == "$base/Movida" && !found.recursive
+    }
+}
+
+test "an album of an earlier version stays where it was, with its previews" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-earlier")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let base = apheresis.normal_folder(tmp.path())
+        let root = "$base/data/albums/0123"
+        let a = apheresis.album.create(root, "Boda")?
+        defer apheresis.album.Album.close(move a)
+        let _ = apheresis.importer.register_root(mut a.db, "$base/Fotos")?
+        let found = source(mut a)?
+        assert found.folder == "$base/Fotos" && found.recursive
+        let entry = apheresis.registry.Entry { id: "a", name: "Boda", path: root.clone(), previews: "$base/Boda.apheresis" }
+        assert previews_file(entry) == "$root/previews.sqlite"
+        std.sys.write_text(entry.previews, "x")?
+        assert previews_file(entry) == entry.previews
+    }
+}
+
+test "a folder that does not exist leaves no album behind" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-nowhere")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let base = apheresis.normal_folder(tmp.path())
+        let made = try create(Source { folder: "$base/nope", recursive: true }, "x", base)
+        if move made is .Ok(a) {
+            apheresis.album.Album.close(move a)
+            assert false
+        }
+        assert albums_in(base).is_empty()
+    }
+}

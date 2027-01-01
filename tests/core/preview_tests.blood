@@ -92,6 +92,12 @@ test "real RAW files give a thumbnail and a large view" {
             assert long_edge(p.thumb_width, p.thumb_height) == 640
             assert long_edge(large.width, large.height) >= long_edge(p.source_width, p.source_height)
             if rel.starts_with("nef") { assert p.full_width == 8280 && p.full_height == 5520 }
+            // One of these two keeps its sensor data with padding; both photos measure the same.
+            if rel.starts_with("arw/ILCE-7M4") {
+                assert p.full_width == 7008 && p.full_height == 4672
+                let .Some(first) = quick(format, head) else { fail std.NotFound {} }
+                assert first.full_width == 7008 && first.full_height == 4672
+            }
         }
     }
 }

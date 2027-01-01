@@ -26,6 +26,11 @@ pub fn normal_folder(folder: str) -> str {
     f
 }
 
+/// An album is a folder with this ending.
+pub const ALBUM_ENDING: str = ".apheresis"
+
+pub fn is_album_folder(name: str) -> bool { name.ends_with(ALBUM_ENDING) }
+
 /// Last part of a folder, for display.
 pub fn folder_name(folder: str) -> str {
     let (_, name) = split_path(folder)

@@ -1,7 +1,13 @@
 namespace apheresis.card
 
-// HD copies of the photos, in a folder beside the file of previews: `Boda.apheresis-hd/50-3840/`.
+// HD copies of the photos, in a folder beside the file of previews: `hd/50-3840/`.
 // They take gigabytes, so they are plain files: deleting them frees the disk at once.
+
+/// Earlier versions kept the previews apart, and their copies in a folder with the same name.
+fn hd_beside(previews: str) -> str {
+    let (folder, name) = apheresis.split_path(previews)
+    if name == PREVIEWS_NAME { "${folder}hd" } else { "$previews-hd" }
+}
 
 /// Folder of the copies of the open album; empty when there is none.
 pub fn hd_folder(store: std.sync.Mutex<PreviewFile>) -> str needs { std.sys.Fs } {
@@ -15,7 +21,7 @@ pub fn hd_folder(store: std.sync.Mutex<PreviewFile>) -> str needs { std.sys.Fs }
                     "SELECT value FROM about WHERE key = 'file'",
                     [],
                 )?
-                if apheresis.db.get_text(rows, 0, 0) is .Some(path) { folder = "$path-hd" }
+                if apheresis.db.get_text(rows, 0, 0) is .Some(path) { folder = hd_beside(path) }
             }
         }
     }

@@ -6,7 +6,7 @@ test "albums, names and preferences persist" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let reg = load(tmp.path())?
         assert reg.preferences.default_similarity_pct == 75
-        reg.add(Entry { id: "a", name: "Milo · tarde en el parque", path: "/photos/milo" })?
+        reg.albums.push(Entry { id: "a", name: "Milo · tarde en el parque", path: "/photos/milo" })
         reg.preferences.default_similarity_pct = 60
         reg.save(tmp.path())?
         let again = load(tmp.path())?
@@ -28,11 +28,9 @@ test "missing fields take defaults and a damaged file is an error" {
     }
 }
 
-test "duplicates are refused, and removing or renaming needs a known id" {
+test "removing or renaming needs a known id" {
     let reg = Registry {}
-    reg.add(Entry { id: "1", name: "A", path: "/x" })?
-    assert (try reg.add(Entry { id: "1", name: "B", path: "/y" })).is_err()
-    assert (try reg.add(Entry { id: "2", name: "C", path: "/x" })).is_err()
+    reg.albums.push(Entry { id: "1", name: "A", path: "/x" })
     reg.rename("1", "Z")?
     assert reg.albums[0].name == "Z"
     assert (try reg.rename("9", "Z")).is_err()
@@ -52,8 +50,8 @@ test "data of the former name moves with its albums, and only once" {
         let album = "$old/albums/x"
         apheresis.album.Album.close(apheresis.album.create(album, "Boda")?)
         let reg = Registry {}
-        reg.add(Entry { id: "a", name: "Boda", path: album })?
-        reg.add(Entry { id: "b", name: "Other", path: "/elsewhere/b" })?
+        reg.albums.push(Entry { id: "a", name: "Boda", path: album })
+        reg.albums.push(Entry { id: "b", name: "Other", path: "/elsewhere/b" })
         reg.save(old)?
         assert adopt(old, new) == new && !std.sys.Fs.exists(old)?
         let moved = load(new)?.albums
@@ -74,7 +72,7 @@ test "data of an earlier version is recognised by its ending and its albums" {
         let root = tmp.path().replace("\\", "/")
         let current = "$root/apheresis"
         let reg = Registry {}
-        reg.add(Entry { id: "a", name: "Boda", path: "$root/x" })?
+        reg.albums.push(Entry { id: "a", name: "Boda", path: "$root/x" })
         // Other programs, and folders without albums, are left alone.
         reg.save("$root/com.other.program")?
         Registry {}.save("$root/com.example.apheresis")?
@@ -86,5 +84,17 @@ test "data of an earlier version is recognised by its ending and its albums" {
         // The current folder is never taken for an earlier one.
         assert adopt(former_data(current) ?? "", current) == current
         assert former_data(current) == .Some("$root/com.example.frame")
+    }
+}
+
+test "the last album opened goes first, and a moved one is listed once" {
+    provide { std.sys.Host } {
+        let reg = Registry {}
+        reg.remember(Entry { id: "a", name: "A", path: "/gone/a" })
+        reg.remember(Entry { id: "b", name: "B", path: "/gone/b" })
+        reg.remember(Entry { id: "a", name: "A", path: "/new/a" })
+        assert reg.albums.len() == 2 && reg.albums[0].path == "/new/a" && reg.albums[1].id == "b"
+        reg.remember(Entry { id: "b", name: "B", path: "/gone/b" })
+        assert reg.albums.len() == 2 && reg.albums[0].id == "b"
     }
 }

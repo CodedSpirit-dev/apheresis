@@ -1,0 +1,32 @@
+namespace apheresis.app
+
+// The lists macOS opens over the window.
+
+const LIST_FIRST: u64 = 2000
+
+pub fn native_list(s: State, which: Picker) -> Entries {
+    let e = Entries { first: LIST_FIRST }
+    if which == .Photo {
+        photo_entries(mut e, s, true)
+        return e
+    }
+    for c in choices(s, which) { e.add(Entry { title: c.text.clone(), msg: .Some(c.msg.clone()), checked: c.on }) }
+    if which is .Filter(_) {
+        e.line()
+        e.add(Entry { title: s.title(.FiltersMulti), msg: .Some(.ToggleMulti), checked: s.multi })
+    }
+    e
+}
+
+/// The message with Command held: one more value for the filter, and not another one instead.
+pub fn adding(move msg: Msg) -> Msg {
+    match move msg {
+        .PickFilter { field, value, .. } => .PickFilter { field, value, additive: true }
+        other => other
+    }
+}
+
+/// The lists of the settings window.
+pub fn in_settings(which: Picker) -> bool {
+    which == .Language || which == .Theme || which == .Contrast || which == .HdLimit || which == .Effort
+}

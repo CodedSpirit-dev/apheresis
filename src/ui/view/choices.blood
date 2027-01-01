@@ -1,0 +1,107 @@
+namespace apheresis.app
+
+// What each list offers. The window draws them in place, and macOS opens them as its own menus.
+
+struct Choice { pub text: str, pub on: bool, pub msg: Msg }
+
+const EFFORTS: [apheresis.texts.Key; 3] = [.SettingsEffortLow, .SettingsEffortNormal, .SettingsEffortHigh]
+
+fn choices(s: State, which: Picker) -> Vec<Choice> {
+    match which {
+        .Album => album_choices(s)
+        .Quick => [Choice { text: quick_text(s, q), on: q == s.quick, msg: .SetQuick(q) } for q in QUICKS]
+        .Folder => folder_choices(s)
+        .Offered => offered_choices(s)
+        .Filter(field) => filter_choices(s, field)
+        .Mode(at) => [
+            Choice { text: mode_text(s, m), on: s.editor.modes[at] == m, msg: .SetMode { at, mode: m } } for m in apheresis.form.MODES
+        ]
+        .Destination => [
+            Choice { text: destination_text(s, d), on: s.editor.destination == d, msg: .SetDestination(d) } for d in DESTINATIONS
+        ]
+        .Language => language_choices(s)
+        .Theme => [Choice { text: theme_text(s, t), on: s.prefs.theme == t, msg: .SetTheme(t) } for t in THEMES]
+        .Contrast => [
+            Choice { text: contrast_text(s, high), on: s.prefs.contrast == high, msg: .SetContrast(high) } for high in [false, true]
+        ]
+        .HdLimit => [
+            Choice { text: "$n %", on: s.prefs.percent == n, msg: .SetHdLimit(n) } for n in apheresis.preview.HD_PERCENTS
+        ]
+        .Effort => [
+            Choice { text: s.t(EFFORTS[n]), on: s.prefs.effort == n, msg: .SetEffort(n) } for n in 0..EFFORTS.len()
+        ]
+        // It is not a list of values: see `photo_entries`.
+        .Photo => []
+    }
+}
+
+fn album_choices(s: State) -> Vec<Choice> {
+    let open = if s.album is .Some(a) { a.root.clone() } else { "" }
+    [Choice { text: a.name.clone(), on: a.root == open, msg: .OpenAlbum(a.root.clone()) } for a in s.albums]
+}
+
+fn language_choices(s: State) -> Vec<Choice> {
+    let own = if s.prefs.system_lang == .Es { "Español" } else { "English" }
+    [
+        Choice { text: "${s.t(.SettingsSystem)} ($own)", on: s.prefs.lang == .System, msg: .SetLanguage(.System) }
+        Choice { text: "Español", on: s.prefs.lang == .Es, msg: .SetLanguage(.Es) }
+        Choice { text: "English", on: s.prefs.lang == .En, msg: .SetLanguage(.En) }
+    ]
+}
+
+fn theme_text(s: State, t: Theme) -> str {
+    s.t(match t { .System => .SettingsSystem, .Light => .SettingsLight, .Dark => .SettingsDark })
+}
+
+fn contrast_text(s: State, high: bool) -> str { s.t(if high { .SettingsContrastHigh } else { .SettingsContrastNormal }) }
+
+/// Name of a colour, for who cannot see it.
+fn accent_text(s: State, a: Accent) -> str {
+    s.t(match a {
+        .Own => if s.desktop.accent != 0 { .AccentSystem } else { .AccentOwn }
+        .Blue => .AccentBlue
+        .Purple => .AccentPurple
+        .Pink => .AccentPink
+        .Red => .AccentRed
+        .Orange => .AccentOrange
+        .Yellow => .AccentYellow
+        .Green => .AccentGreen
+        .Grey => .AccentGrey
+    })
+}
+
+/// The value of a list that always has one.
+fn chosen_text(s: State, which: Picker) -> str {
+    for x in choices(s, which) { if x.on { return x.text.clone() } }
+    ""
+}
+
+fn folder_choices(s: State) -> Vec<Choice> {
+    let out: Vec<Choice> = [Choice { text: s.t(.SidebarQuickAllFolders), on: s.folder == "", msg: .SetFolder("") }]
+    for f in s.folders {
+        out.push(Choice { text: apheresis.folder_name(f), on: s.folder == f, msg: .SetFolder(f.clone()) })
+    }
+    out
+}
+
+/// Which filters the panel offers, to add or take out.
+fn offered_choices(s: State) -> Vec<Choice> {
+    let fields: Vec<apheresis.filters.Field> = [f for f in apheresis.filters.FIELDS if f != .Rating]
+    [Choice { text: field_text(s, f), on: s.shelf.layout.offers(f), msg: .ToggleOffered(f) } for f in fields]
+}
+
+fn filter_choices(s: State, field: apheresis.filters.Field) -> Vec<Choice> {
+    let chosen = s.filters.get(field)
+    let out: Vec<Choice> = [Choice { text: s.t(.FiltersAll), on: chosen.is_empty(), msg: .ClearFilter(field) }]
+    for ix in 0..s.options.len() {
+        if apheresis.filters.FIELDS[ix] != field { continue }
+        for value in s.options[ix] {
+            out.push(Choice {
+                text: value_text(s, field, value)
+                on: chosen.contains(value)
+                msg: .PickFilter { field, value: value.clone(), additive: s.multi }
+            })
+        }
+    }
+    out
+}

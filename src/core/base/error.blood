@@ -13,6 +13,19 @@ pub enum Error {
     Invalid { field: str, detail: str }
 }
 
+/// Reasons the window explains in the words of the user; the rest show their message.
+@derive(Copy, Eq)
+pub enum Cause { AlbumInUse, NotAnAlbum, NewerAlbum, Other }
+
+pub fn Error.cause(e: Error) -> Cause {
+    match e {
+        .AlbumInUse { .. } => .AlbumInUse
+        .NotAnAlbum { .. } => .NotAnAlbum
+        .SchemaUnsupported { .. } => .NewerAlbum
+        _ => .Other
+    }
+}
+
 pub fn Error.message(e: Error) -> str {
     match e {
         .AlbumInUse { root } => "The album at $root is in use by another Apheresis process"

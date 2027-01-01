@@ -4,7 +4,7 @@
 - **Document created:** 2026-09-23, before the first code change (ODD step 5).
 - **Delivery branch:** `feat/photo-culling` (`single-pr` strategy). The Blood implementation is developed on `feat/blood-rewrite`.
 - **Overall status:** IN PROGRESS. Open items are listed under [Open items](#open-items).
-- **Current implementation:** Blood 0.0.26, in `src/`, `tests/` and `native/`.
+- **Current implementation:** Blood 0.0.29, in `src/`, `tests/` and `native/`.
 
 **Reading notes**
 
@@ -30,7 +30,7 @@
 ### S1. Platforms and technology
 
 - S1.1 The application must be written in Blood. The only permitted exception is C code in `native/` that the operating system requires.
-- S1.2 The application must build and run on Windows and Linux. macOS must be supported; its verification is incomplete.
+- S1.2 The application must build and run on Windows and Linux. macOS must be supported; it is verified on Apple silicon (L36).
 - S1.3 The application must not require Python, ExifTool or LibRaw to be installed globally.
 - S1.4 The repository must be divided by function, with dependencies in one direction only:
 
@@ -62,7 +62,7 @@
 - S3.3 Each database must support migrations, transactions and foreign keys.
 - S3.4 Backups must be consistent. A `.sqlite` file with an active WAL must not be copied directly.
 - S3.5 An album must be locked against concurrent use by another process. The failure of one album must not prevent other albums from opening.
-- S3.6 The album logic must support open, create, rename, close, back up and restore. The current menu does not expose open album, back up or restore.
+- S3.6 The album logic must support open, create, rename, close, back up and restore. The menu opens, creates and lists albums (S24); it does not expose rename, back up or restore.
 
 ### S4. EXIF metadata
 
@@ -166,7 +166,7 @@
 
 ### S15. Fast loading and the previews file
 
-- S15.1 Each album must store its previews in one SQLite file, `<album>.apheresis`, at a location chosen by the user. The application must ask for the album name and the location on first import, and it must ask again if the file is missing.
+- S15.1 Each album must store its previews in one SQLite file, `previews.sqlite`, inside the album folder (S24). A missing file must be built again without a question.
 - S15.2 The key of a preview must be the path, size and date of the file. Reopening an album must load the stored previews and read only the changed photos.
 - S15.3 Import must first read the first 256 KB of each photo and must read more only when the EXIF data or the embedded small image is missing.
 - S15.4 Photos must appear, and grouping must progress, while the folder is still being discovered.
@@ -178,6 +178,9 @@
 - S16.1 Vertical scroll bars must be visible at the right side of the content they move, both in the grid and in the side panel.
 - S16.2 The horizontal scroll bar must share the bottom strip with the photo-size control.
 - S16.3 The photo on screen must be retained when the size changes or new groups arrive.
+- S16.4 The side panel must scroll vertically.
+- S16.5 The wheel with Alt (Option on macOS) must move the grid sideways.
+- S16.6 A notched wheel must move smoothly and stop softly. A trackpad must follow the fingers.
 
 ### S17. Crop export
 
@@ -198,16 +201,18 @@
 - S19.4 The selected percentage must be an upper limit. The long side of a copy must be the smaller of that percentage of the original and the long side of the monitor.
 - S19.5 A photo must be decoded only at the resolution that it occupies on screen. The thumbnail must be used while it is sufficient.
 - S19.6 The original must be read for a comparison only when the zoom exceeds the HD copy or HD is off.
-- S19.7 Copies must be stored next to the previews file, in `<album>.apheresis-hd/<percent>-<screen>/`. A change of the limit must remove the copies made for the previous limit.
+- S19.7 Copies must be stored inside the album folder, in `hd/<percent>-<screen>/`. A change of the limit must remove the copies made for the previous limit.
 - S19.8 The progress, the number of ready copies and their disk usage must be visible. The user must be able to delete the copies of an album when HD is off.
 
 ### S20. Settings
 
 - S20.1 The top bar must provide a Settings section, also available with Ctrl+, that contains language, display and engine options.
 - S20.2 The user must be able to select whether the window is drawn by the graphics card or by the processor. The dialog must name the graphics interface in use and state that the change applies at the next start.
-- S20.3 The dialog must offer only engines that exist in the platform: Direct3D 12 on Windows, Vulkan on Linux and Metal on macOS. Blood 0.0.26 does not provide Vulkan on Windows.
+- S20.3 The dialog must offer only engines that exist in the platform: Direct3D 12 on Windows, Vulkan on Linux and Metal on macOS. Blood 0.0.29 does not provide Vulkan on Windows.
 - S20.4 The user must be able to select the processor usage for HD generation: low, normal or high. The dialog must state that photo decoding always uses the processor.
 - S20.5 All settings must persist between sessions.
+- S20.6 The user must be able to choose the theme (system, light or dark), the accent colour and the contrast (normal or high). The change must be seen at once.
+- S20.7 Main and secondary text must keep a contrast of at least 4.5:1 in every theme, and of 7:1 in high contrast.
 
 ### S21. Language
 
@@ -226,6 +231,49 @@
 - S23.1 Strict TDD is not required. Each task must have proportional functional checks with recorded evidence.
 - S23.2 Delivery must follow the `single-pr` strategy with Conventional Commit work units.
 - S23.3 A gate result that cannot be interpreted must be reported as a technical blocker and never as PASS.
+
+### S24. New album and album folder
+
+- S24.1 A new album must start with one card: folder of the photos, subfolders, number and size of the photos, name, and place of the album.
+- S24.2 The album must be a folder, `<name>.apheresis`, with its database, previews, HD copies, cache and private metadata. Its default place must be the folder of the photos.
+- S24.3 The album must be found again with its photos when the folder that holds both moves.
+- S24.4 Importing a folder that has an album must ask whether to open it or to import the folder again. Importing again must create a separate album and must not change the first one.
+- S24.5 The File menu must list the recent albums.
+- S24.6 An album must not be created from a folder without photos.
+
+### S25. Save button
+
+- S25.1 A Save button must appear beside Compare only while there are changes that are not in the files of the photos, with their number. Ctrl+S must do the same.
+- S25.2 Save must write the XMP sidecar of each changed photo, with the rules of S12. Any edit, not only stars, must count from the first time.
+
+### S26. Filters on and off, and workspaces
+
+- S26.1 An icon beside Filters must turn all of them on and off. Turned off, their values must be kept.
+- S26.2 The user must be able to choose which filters the panel offers. A filter that is not offered must not hide photos.
+- S26.3 View → Workspaces must open a list when the pointer goes over it, with the default view, the saved ones, save the current view, and return to the original.
+- S26.4 A workspace must store which filters are offered and whether they are on. It must not store the chosen values, which belong to each album.
+
+### S27. Language of the repository
+
+- S27.1 Everything that is not text of the window must be in English. The README must have an English part followed by a Spanish part.
+
+### S28. Native window on macOS
+
+- S28.1 On macOS the window must follow the Human Interface Guidelines of Apple. `docs/design/ui-guide.md` records how.
+- S28.2 Menu bar, toolbar, sidebar, lists, contextual menus and folder dialog must be those of the system, not drawings.
+- S28.3 The accent colour must be the one of the user. Every action must be in the menu bar.
+- S28.4 The program must be available as `Apheresis.app`, with its name and icon.
+- S28.5 Windows and Linux must keep the look of the visual guide.
+
+### S29. Window sizes
+
+- S29.1 The window must be usable from 960 × 600 to the whole screen.
+- S29.2 The buttons of a dialog must stay in sight at any size.
+
+## Requested features
+
+Every feature requested by the user is listed, with its specification and its user test, in
+[`odd/qa/user-view.md`](../qa/user-view.md), from F1 to F30. That list also records the edge cases and the defects found.
 
 ## Tasks
 
@@ -306,7 +354,7 @@ The Route column identifies the current code. For T01 to T14, the original imple
 | T14 | Documentation closure | S14 | `README.md`, `AGENTS.md`, this document | Complete | 2026-10-10 |
 | T14.1 | README and honest status of evidence | S14.1 | `README.md` | Complete | See T14 |
 
-### T15 to T24: Blood implementation and later requirements
+### T15 to T30: Blood implementation and later requirements
 
 | ID | Task | Specs | Route | Status | Commit or evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -316,17 +364,23 @@ The Route column identifies the current code. For T01 to T14, the original imple
 | T18 | Rename from Frame to Apheresis | S8.2 | Whole repository | Complete | `87de2b3`. `blood test --release` 92/92 (L23) |
 | T19 | Ratio preview in the grid, crop export, pattern rename and Linux | S1.2, S10.6, S17, S18 | `src/core/image/crop.blood`, `src/logic/photo/crops.blood`, `src/core/naming/`, `src/logic/photo/rename.blood` | Complete on Windows; Linux folder selector and crop export from the window untested | `1bf1f46`, `5d334e8`, `95b6db7`. Linux (WSL) 116/116 (L24) |
 | T20 | Fast load, previews file, scroll bars and photo size | S15, S16 | `src/logic/photo/ingest.blood`, `previews.blood`, `src/ui/state/scrolling.blood` | Complete | `5d334e8`, `95b6db7`. Windows 116/116 (L25) |
-| T21 | Scroll bars at the right, window title, grouped view and star filter | S8.2, S8.7, S8.8, S8.9, S16.1 | `src/ui/view/scroll_bars.blood`, `star_filter.blood`, `src/ui/state/layout.blood` | Complete on Windows; macOS and Linux untested | `53a2b13` (L26, L27) |
-| T22 | HD copies generated in the background | S19 | `src/core/image/hd.blood`, `src/logic/photo/hd.blood`, `src/bridge/hd_worker.blood`, `src/ui/state/sharp.blood` | Complete on Windows; macOS and Linux untested | `53a2b13` (L26, L28) |
-| T23 | Settings, engine selection and first-run language | S20, S21 | `src/ui/view/settings.blood`, `src/ui/state/prefs.blood`, `native/windows/machine.c` | Complete on Windows; macOS and Linux untested | `53a2b13` (L26, L29) |
-| T24 | Code legibility rules, simplification of the code and `AGENTS.md` in English | S1.4 | `docs/human-legibility.md`, `AGENTS.md`, `src/`, `tests/architecture_tests.blood` | Complete on Windows; macOS and Linux untested | `3890b88` (L30) |
+| T21 | Scroll bars at the right, window title, grouped view and star filter | S8.2, S8.7, S8.8, S8.9, S16.1 | `src/ui/view/scroll_bars.blood`, `star_filter.blood`, `src/ui/state/layout.blood` | Complete on Windows and macOS (L36); Linux untested | `53a2b13` (L26, L27) |
+| T22 | HD copies generated in the background | S19 | `src/core/image/hd.blood`, `src/logic/photo/hd.blood`, `src/bridge/hd_worker.blood`, `src/ui/state/sharp.blood` | Complete on Windows and macOS (L36); Linux untested | `53a2b13` (L26, L28) |
+| T23 | Settings, engine selection and first-run language | S20, S21 | `src/ui/view/settings.blood`, `src/ui/state/prefs.blood`, `native/windows/machine.c` | Complete on Windows and macOS (L36); Linux untested | `53a2b13` (L26, L29) |
+| T24 | Code legibility rules, simplification of the code and `AGENTS.md` in English | S1.4 | `docs/human-legibility.md`, `AGENTS.md`, `src/`, `tests/architecture_tests.blood` | Complete on Windows and macOS (L36); Linux untested | `3890b88` (L30) |
+| T25 | Side-panel scroll, Alt + wheel, filters on and off, album folder, new-album card, recent albums, Save button and workspaces | S16, S24, S25, S26 | `src/logic/album/container.blood`, `src/core/view/workspace.blood`, `src/ui/view/place.blood`, `workspaces.blood` | Complete on Windows and macOS (L36); Linux untested | `main` (L33) |
+| T26 | Blood 0.0.29 and its new functions | S1.1, S16.6 | `package.blood`, `src/ui/state/gliding.blood`, `src/core/image/crop.blood` | Complete on Windows and macOS (L36); Linux untested | `main` (L34) |
+| T27 | User tests of every feature and edge case, and correction of 12 defects | All | `odd/qa/user-view.md`, `src/ui/`, `src/logic/metadata/edits.blood` | Complete on Windows, with the open points listed there | `main` (L35) |
+| T28 | Documents in English and bilingual README | S14, S27 | `README.md`, `docs/`, `fixtures/README.md` | Complete | `main` (L35) |
+| T29 | Native window and `.app` on macOS | S28 | `native/macos/`, `src/mac.blood`, `src/ui/native/`, `src/ui/view/controls.blood`, `mac_settings.blood` | Complete on macOS with Apple silicon | `main` (L37) |
+| T30 | Themes, accent colour, contrast and window sizes | S20.6, S20.7, S29 | `src/ui/state/palette.blood`, `src/ui/view/`, `native/` | Complete on Windows and macOS; Linux untested | `main` (L38) |
 
 ### Open items
 
 1. **Windows package (T13.3):** remove or include the `VCRUNTIME140.dll` dependency, and provide an application icon, a portable zip or installer, and a signature.
 2. **Unverified in Blood:** suggestions and model download over a real network.
 3. **Schema v2:** store the export hash and modification time as columns of `pending_writes`. They are currently stored in `album_info`.
-4. **macOS:** compile, test and review the folder selector.
+4. **macOS:** sign and notarize the `.app` with an Apple developer account, and test Intel processors, full screen, VoiceOver and the folder dialog by hand.
 5. **Linux:** re-verify after T21 to T24, and test the folder selector.
 6. **Grouping quality (T07):** calibrate the 0.5/0.30 weights with the reference of L12. The origin of that reference must be confirmed by the user.
 7. **Camera variants:** ARW is verified only for ILCE-1, ILCE-7M3 and ILCE-7M4, and NEF only for NIKON Z 8.
@@ -345,7 +399,10 @@ The Route column identifies the current code. For T01 to T14, the original imple
 | DecisionProvider | `Choice`, `Bool` and `Score` types over state and typed questions, with probabilities, confidence and explicit abstention. Local provider through an OpenAI-compatible endpoint (`top_logprobs`). Model format `[State]/[Question]/[Options]`, maximum 26/20 options. The Hugging Face model is an independent Jev-style reproduction; it is not Jev and has no vision | Read 2026-09-23: `https://typesafe.ai/blog/introducing-system-one-models-and-jev`, `https://docs.typesafe.ai/introduction`, `https://huggingface.co/chaoliangUNSW/Jev-Style-Qwen3.5-2B-Decision-GGUF` |
 | Implementation language | Blood replaces Tauri, Vue and Rust | User decision; removal on 2026-12-29 |
 | HD quality limit | The percentage is an upper limit, additionally bounded by the monitor. The default is 50 % | User requirement, 2026-12-31; default value selected during implementation |
-| Rendering engines | Only the engines provided by Blood 0.0.26 are offered (S20.3) | 2026-12-31 |
+| Rendering engines | Only the engines provided by Blood 0.0.29 are offered (S20.3) | 2026-12-31 |
+| Place of the album | A `.apheresis` folder inside the folder of the photos, by default | User requirement, 2026-12-31 |
+| Content of a workspace | Filters offered and on or off, without values | Decision during implementation, 2026-12-31 |
+| Save button | It writes sidecars, never inside the photo; embedding remains in the metadata editor | Decision during implementation, 2026-12-31 |
 
 **Historical technology decisions (previous implementation, 2026-09-23)**
 
@@ -557,3 +614,43 @@ The package, namespaces, texts, environment variables and data folder were renam
 - **Data folder:** its name is now `apheresis`. An earlier folder is recognised by its ending (`.apheresis` or `.frame`) and its albums, and `adopt` moves it.
 - **Privacy:** personal folders, inventories and per-photo results were removed from the documents.
 - **Evidence:** `blood check` passed and `blood test --release` passed 128/128 on Windows, with a new test for the earlier data folder. The program header reports the window subsystem.
+
+### L33. 2026-12-31: album folder, Save button, filters and workspaces
+
+- **Change:** S16.4, S16.5, S24, S25 and S26. An album was a folder in the data of the application plus a previews file where the user chose; now it is one folder beside the photos.
+- **Compatibility:** albums of earlier versions stay in place and open.
+- **Evidence:** `blood test --release` passed 140/140 on Windows with Blood 0.0.26, with new tests for the container, the workspaces and the pointer.
+
+### L34. 2026-12-31: Blood 0.0.29
+
+- **Used:** `image.crop` instead of our own function; `motion.WheelEase` for the wheel; the hand cursor; `export_bytes` for backups; `sorted_by_key` and `sort`; `assert_close` and `assert_contains`; native links per system in `package.blood`; and TLS with AWS-LC.
+- **Not used:** `@sealed` (there is one package), the log simulator (the application writes no logs), the range slider (no filter is a range) and the new packages for other kinds of file.
+- **Windows:** the first build must run in PowerShell, because GNU `tar` of Git Bash cannot read the AWS-LC zip.
+- **Evidence:** `blood check` passed and `blood test --release` passed 143/143.
+
+### L35. 2026-12-31: user tests and documents
+
+- **Tests:** 28 features and 23 edge cases in `odd/qa/user-view.md`, on the real window with copies of photos. The 14 originals kept their SHA-256.
+- **Result:** 12 defects found and corrected. The most serious: keys acted on a hidden photo after a discard, and a title in a photo never saved did not count as pending.
+- **Documents:** the visual guide and the fixtures were translated to English, and the README has both languages.
+- **Evidence:** `blood check` passed and `blood test --release` passed 149/149 on Windows. All the corrections were seen in the window.
+
+### L36. 2026-12-31: macOS
+
+- **System:** macOS 27.3 arm64, Blood 0.0.29. `blood check` passed; `blood test --release` passed 149/149 on macOS and on Windows.
+- **Window:** the list is in the macOS section of `odd/qa/user-view.md`. The 8 originals kept their SHA-256.
+- **Corrected:** the top bar leaves room for the buttons of the window (`bar_start` in `top_bar.blood`), and the size of a RAW is the one of the photo, not of the padded sensor data (`photo_size` in `preview.blood`). The second one affected every system.
+- **Limit:** previews kept before this change keep the wrong size until they are regenerated.
+
+### L37. 2026-12-31: native window on macOS
+
+- **Change:** S28. AppKit draws the menus, toolbar, sidebar, lists, settings window frame and folder dialog; the program draws the photos and the remaining controls with the measures of Apple. `osascript` is no longer used.
+- **Title:** S8.2 (only "Apheresis") stays on Windows and Linux. On macOS the title is the name of the album, as the guide of Apple asks.
+- **Background work:** the program tells macOS while it imports or makes copies, so that App Nap does not slow it down.
+- **Evidence:** `blood test --release` passed 157/157 on macOS 27.3 and on Windows 11. Window tests in the macOS section of `odd/qa/user-view.md`. The 7 originals kept their SHA-256. The start screen and the settings of Windows were seen without changes.
+
+### L38. 2026-12-31: themes, contrast and window sizes
+
+- **Change:** S20.6, S20.7 and S29. Settings has a light and a dark theme, nine colours and a high contrast. Greys and secondary text of the dark theme are lighter than before. The smallest window is now 960 × 600; it was 1100 × 700.
+- **Defects corrected:** D15 to D21 of `odd/qa/user-view.md`.
+- **Evidence:** `blood test --release` passed 162/162 on macOS 27.3 and on Windows 11. Window tests in the sizes section of `odd/qa/user-view.md`.

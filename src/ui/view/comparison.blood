@@ -23,7 +23,7 @@ fn crop_marks(mut v: ui.View<Msg>, pane: apheresis.compare.Size, f: apheresis.co
             border_w: 1.0,
             border_color: ui.Color.srgb(255u8, 255u8, 255u8, 0.7),
         })
-        say(mut v, "ratio", label, 11.0, TEXT, ui.FACE_MEDIUM)
+        say(mut v, "ratio", label, 11.0, WHITE, ui.FACE_MEDIUM)
     }
 }
 
@@ -50,8 +50,8 @@ fn pane(mut v: ui.View<Msg>, s: State, ix: u64) {
     let st = v.style(ui.Style {
         radius: 8.0,
         border_w: 2.0,
-        border: .Some(ink(if active { AMBER } else { LINE })),
-        bg: .Some(ink(0x0D0D0F)),
+        border: .Some(ink(if active { s.look.accent } else { s.look.line })),
+        bg: .Some(ink(s.look.stage)),
         clip_children: true,
     })
     v.col_at(
@@ -85,7 +85,7 @@ fn pane(mut v: ui.View<Msg>, s: State, ix: u64) {
             }
         }
         v.row("caption", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-            say(mut v, "file", file, 12.0, if active { TEXT } else { MUTED }, ui.FACE_REGULAR)
+            say_in(mut v, "file", file, 12.0, if active { s.look.text } else { s.look.muted }, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
         }
     }
 }
@@ -98,25 +98,14 @@ fn zoom_text(s: State) -> str {
 }
 
 fn compare_tools(mut v: ui.View<Msg>, s: State) {
-    let linked = s.compare.linked
     let zoom = s.shown_view(s.compare.active).zoom
     let max = apheresis.compare.max_zoom(s.image_size(s.compare.panes[s.compare.active].id), s.pane())
     v.row("tools", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0 }) { mut v =>
-        tool(
-            mut v,
-            "link",
-            "link",
-            s.t(if linked { .CompareSyncDisable } else { .CompareSyncEnable }),
-            linked,
-            true,
-            .ToggleLink,
-        )
-        tool(mut v, "crop", "crop", s.t(.CompareCrop), s.crop != "none", true, .ToggleMenu(.Crop))
-        if s.crop != "none" { small(mut v, "ratio", s.crop) }
-        tool(mut v, "reset", "arrow.counterclockwise", s.t(.CompareReset), false, true, .ResetViews)
+        if !s.look.mac { view_tools(mut v, s) }
         v.space()
         tool(
             mut v,
+            s,
             "less",
             "minus",
             s.t(.CompareZoomOut),
@@ -124,19 +113,38 @@ fn compare_tools(mut v: ui.View<Msg>, s: State) {
             zoom > apheresis.compare.ZOOM_MIN,
             .ZoomBy(1.0 / apheresis.compare.ZOOM_STEP),
         )
-        ui.kit.slider(
+        slider(
             mut v,
+            s,
             "zoom",
             s.t(.CompareZoom),
             zoom.to_f32(),
             ui.kit.SliderSpec { min: 1.0, max: max.to_f32(), step: 0.05, width: 160.0 },
-            .Dark,
             |z| .ZoomTo(z.to_f64()),
         )
-        tool(mut v, "more", "plus", s.t(.CompareZoomIn), false, zoom < max, .ZoomBy(apheresis.compare.ZOOM_STEP))
-        let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink(MUTED)), text_align: .Some(.Right) })
+        tool(mut v, s, "more", "plus", s.t(.CompareZoomIn), false, zoom < max, .ZoomBy(apheresis.compare.ZOOM_STEP))
+        let st = v.style(ui.Style { text_align: .Some(.Right), ..words(12.0, s.look.muted, ui.FACE_REGULAR) })
         v.text_box("percent", zoom_text(s), .Fixed { pt: 190.0 }, .Fixed { pt: 16.0 }, st)
     }
+}
+
+/// On macOS the title and the way out are in the toolbar.
+fn compare_head(mut v: ui.View<Msg>, s: State) {
+    v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center }) { mut v =>
+        say(mut v, "title", s.t(.CompareTitle), 20.0, s.look.text, ui.FACE_SEMIBOLD)
+        v.space()
+        tool(mut v, s, "close", "xmark", s.t(.CompareClose), false, true, .CloseCompare)
+    }
+}
+
+/// What macOS has in its toolbar.
+fn view_tools(mut v: ui.View<Msg>, s: State) {
+    let linked = s.compare.linked
+    let link = s.t(if linked { .CompareSyncDisable } else { .CompareSyncEnable })
+    tool(mut v, s, "link", "link", link, linked, true, .ToggleLink)
+    tool(mut v, s, "crop", "crop", s.t(.CompareCrop), s.crop != "none", true, .ToggleMenu(.Crop))
+    if s.crop != "none" { small(mut v, s, "ratio", s.crop) }
+    tool(mut v, s, "reset", "arrow.counterclockwise", s.t(.CompareReset), false, true, .ResetViews)
 }
 
 fn comparison(mut v: ui.View<Msg>, s: State) {
@@ -145,15 +153,12 @@ fn comparison(mut v: ui.View<Msg>, s: State) {
         "compare",
         ui.Box { w: .Fill, h: .Fill, gap: COMPARE_GAP.to_f32(), pad: ui.Insets.all(COMPARE_PAD.to_f32()) },
     ) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center }) { mut v =>
-            say(mut v, "title", s.t(.CompareTitle), 20.0, TEXT, ui.FACE_SEMIBOLD)
-            v.space()
-            tool(mut v, "close", "xmark", s.t(.CompareClose), false, true, .CloseCompare)
-        }
+        if !s.look.mac { compare_head(mut v, s) }
         compare_tools(mut v, s)
         v.row("help", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
             small(
                 mut v,
+                s,
                 "text",
                 if s.compare.linked {
                     s.t(.CompareHelpLinked)

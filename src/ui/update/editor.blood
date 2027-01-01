@@ -44,9 +44,29 @@ fn State.set_destination(mut s: State, destination: apheresis.export.Destination
 }
 
 /// Writes the files of every photo that still has changes to save.
-fn State.save_pending(mut s: State) {
-    if s.editor.busy { return }
+fn State.save_pending(mut s: State, destination: apheresis.export.Destination) {
+    if s.editor.busy || s.album.is_none() { return }
     s.editor.busy = true
     s.editor.error = ""
-    s.ask(.Save { ids: [], destination: s.editor.destination, force: false })
+    s.ask(.Save { ids: [], destination, force: false })
+}
+
+/// What came of a save. With the editor closed, only what was not saved is worth telling.
+fn State.saved(mut s: State, reports: Vec<apheresis.export.Report>) {
+    s.editor.busy = false
+    s.editor.reports = reports.clone()
+    if s.editor.open { return }
+    s.save_error = ""
+    for r in reports {
+        if r.state == "saved" { continue }
+        s.save_error = "${s.name(r.photo_id)}: ${state_text(s, r.state)}${if r.message is .Some(m) { " · $m" } else { "" }}"
+        return
+    }
+}
+
+/// Photos with changes that are not in their files yet.
+pub fn State.unsaved(s: State) -> u64 {
+    let n: u64 = 0
+    for c in s.cards { if c.pending_metadata { n += 1 } }
+    n
 }

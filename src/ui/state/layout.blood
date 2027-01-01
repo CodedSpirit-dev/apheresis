@@ -32,7 +32,7 @@ const MAX_NEAR: f64 = 190.0
 
 /// Width of the grid between its bar and the edge of the window.
 pub fn State.grid_w(s: State) -> f64 {
-    let w = s.win.w.to_f64() - SIDE_W - apheresis.scroll.BAR
+    let w = s.win.w.to_f64() - s.side_w() - apheresis.scroll.BAR
     if w < 1.0 { 1.0 } else { w }
 }
 
@@ -53,7 +53,7 @@ pub fn State.card_w(s: State) -> f64 { s.fit().1 }
 pub fn State.image_h(s: State) -> f64 { (s.card_w() / 1.5).floor() }
 
 pub fn State.grid_h(s: State) -> f64 {
-    let h = s.win.h.to_f64() - TOP_H - HEAD_H - STRIP_H
+    let h = s.win.h.to_f64() - s.top_h() - s.head_h() - STRIP_H
     if h < 1.0 { 1.0 } else { h }
 }
 
@@ -109,12 +109,13 @@ fn State.lay_out(mut s: State) {
     }
     s.rows = rows
     s.tops = tops
-    s.scroll_to(s.scroll)
-    s.scroll_bar_to(.Across, s.scroll_x)
+    s.place(.Down, s.scroll)
+    s.place(.Across, s.scroll_x)
 }
 
 /// Works out sections, counts and filter values after a change of photos, groups or view.
 pub fn State.refresh(mut s: State) {
+    let place = s.active_place() ?? 0
     s.stale = false
     s.count_selections()
     s.list_folders()
@@ -122,6 +123,31 @@ pub fn State.refresh(mut s: State) {
     s.list_filter_values(in_view)
     s.make_sections(in_view)
     s.lay_out()
+    if s.active_place().is_none() { s.activate_shown(place) }
+}
+
+/// Photos in the order of the grid.
+pub fn State.shown(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for section in s.sections { for i in section.photos { out.push(i) } }
+    out
+}
+
+/// Place of the active photo among the ones shown.
+fn State.active_place(s: State) -> Option<u64> {
+    let .Some(active) = s.active_at() else { return .None }
+    let shown = s.shown()
+    for place in 0..shown.len() { if shown[place] == active { return .Some(place) } }
+    .None
+}
+
+/// The keys act on the active photo, so it is always one the user can see: when it leaves the grid,
+/// the one that takes its place is next.
+fn State.activate_shown(mut s: State, place: u64) {
+    let shown = s.shown()
+    s.active = .None
+    if shown.is_empty() { return }
+    s.active = .Some(s.cards[shown[std.num.min(place, shown.len() - 1)]].id.clone())
 }
 
 fn State.count_selections(mut s: State) {
@@ -140,18 +166,19 @@ fn State.list_folders(mut s: State) {
         let folder = apheresis.parent(card.path)
         if folder != "" && seen.insert(folder.clone()) { folders.push(folder) }
     }
-    folders.sort_by { a, b => a.cmp(b) }
+    folders.sort()
     s.folders = folders
 }
 
 /// Values to choose in every filter, and how many photos have each number of stars.
 fn State.list_filter_values(mut s: State, in_view: Vec<u64>) {
     let cards: Vec<apheresis.card.Card> = [(s.cards[i].clone()) for i in in_view]
+    let in_use = s.filters_in_use()
     let options: Vec<Vec<str>> = []
-    for field in apheresis.filters.FIELDS { options.push(apheresis.filters.options(cards, s.filters, field)) }
+    for field in apheresis.filters.FIELDS { options.push(apheresis.filters.options(cards, in_use, field)) }
     s.options = options
 
-    let other_filters = s.filters.clone()
+    let other_filters = in_use.clone()
     other_filters.set(.Rating, [])
     s.by_stars = [0, 0, 0, 0, 0, 0]
     for card in cards {
@@ -164,9 +191,10 @@ fn State.list_filter_values(mut s: State, in_view: Vec<u64>) {
 fn State.make_sections(mut s: State, in_view: Vec<u64>) {
     let viewed = Set.new<u64>()
     let passing = Set.new<u64>()
+    let in_use = s.filters_in_use()
     for i in in_view {
         let _ = viewed.insert(i)
-        if apheresis.filters.matches(s.cards[i], s.filters) { let _ = passing.insert(i) }
+        if apheresis.filters.matches(s.cards[i], in_use) { let _ = passing.insert(i) }
     }
     s.visible = passing.len()
 

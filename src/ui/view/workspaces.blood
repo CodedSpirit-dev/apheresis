@@ -1,0 +1,52 @@
+namespace apheresis.app
+
+// The list of workspaces, which opens beside the View menu, and the question for the name of a new one.
+
+const WORKSPACES_W: f32 = 260.0
+
+/// Line of the View menu that opens the list when the pointer goes over it, or with a click.
+fn workspaces_entry(mut v: ui.View<Msg>, s: State) {
+    let st = v.style(ui.Style {
+        radius: 4.0,
+        bg: .Some(ink(if s.workspaces_open { s.look.chosen } else { s.look.card })),
+        hover_bg: .Some(ink(s.look.chosen)),
+        pad: ui.Insets.xy(8.0, 0.0),
+    })
+    v.row("workspaces", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, style: st }) { mut v =>
+        clickable(mut v, .ShowWorkspaces)
+        say(mut v, "label", s.t(.MenuWorkspaces), 13.0, s.look.text, ui.FACE_REGULAR)
+        v.space()
+        symbol(mut v, "arrow", "chevron.right", 10.0, s.look.muted)
+    }
+    let open = s.workspaces_open
+    v.on_input_masked(ui.InputMask.of(.Move)) { move _ev => if open { .Pass } else { .Send(Msg.ShowWorkspaces) } }
+}
+
+fn workspaces_list(mut v: ui.View<Msg>, s: State) {
+    let shelf = s.shelf
+    entry(mut v, s, "original", s.t(.WorkspaceOriginal), "", true, shelf.is_original(), .RevertWorkspace)
+    for i in 0..shelf.saved.len() {
+        let name = shelf.saved[i].name
+        entry(mut v, s, "saved$i", name, "", true, shelf.name == name, .PickWorkspace(name.clone()))
+    }
+    line(mut v, s, "l1")
+    entry(mut v, s, "save", s.t(.WorkspaceSave), "", true, false, .NameWorkspace)
+    entry(mut v, s, "revert", s.t(.WorkspaceRevert), "", !shelf.is_original(), false, .RevertWorkspace)
+    if shelf.name != "" {
+        entry(mut v, s, "delete", s.t1(.WorkspaceDelete, "name", shelf.name), "", true, false, .DeleteWorkspace)
+    }
+}
+
+fn name_workspace(mut v: ui.View<Msg>, s: State) {
+    let .Some(name) = s.naming else { return }
+    let usable = !name.trim().is_empty()
+    modal_with(mut v, s, "naming", s.t(.WorkspaceName), 420.0, s.win.h - 120.0, FOOT_H, .CloseNaming, |mut v| {
+        paragraph(mut v, "about", s.t(.WorkspaceAbout), s.look.muted)
+        input(mut v, s, "name", s.t(.WorkspaceName), name, false, |move text| .SetWorkspaceName(move text))
+    }, |mut v| {
+        foot_row(mut v) { mut v =>
+            press(mut v, s, "cancel", s.t(.PlaceCancel), quiet_kind(s), true, .CloseNaming)
+            press(mut v, s, "save", s.t(.WorkspaceKeep), .Primary, usable, .SaveWorkspace)
+        }
+    })
+}

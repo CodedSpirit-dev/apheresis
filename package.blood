@@ -1,23 +1,37 @@
 Package {
     name: "apheresis"
     version: "0.0.1-alpha"
-    toolchain: "0.0.26"
+    toolchain: "0.0.29"
     entry: "apheresis.main.main"
     deps: [
-        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "image", source: .Blood }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
     ffi: Ffi {
-        symbols: ["apheresis_choose_folder", "apheresis_screen_edge", "apheresis_system_language", "apheresis_draw_on_processor"]
-        common: Link { c_sources: ["native/windows/folder_dialog.c", "native/windows/machine.c"] }
-        windows: Link { libs: ["ole32", "shell32", "uuid", "user32"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+        symbols: [
+            "apheresis_choose_folder", "apheresis_screen_edge", "apheresis_system_language", "apheresis_draw_on_processor"
+            "apheresis_system_look", "apheresis_window_look"
+            "apheresis_mac_*"
+        ]
+        links: [
+            Link { c_sources: ["native/windows/folder_dialog.c", "native/windows/machine.c", "native/macos/elsewhere.c"] }
+            Link { target: "windows", libs: ["ole32", "shell32", "uuid", "user32", "advapi32", "dwmapi"], ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+            Link {
+                target: "macos"
+                c_sources: ["native/macos/menus.m", "native/macos/window.m", "native/macos/system.m"]
+                c_flags: ["-std=c23", "-fobjc-arc"]
+                frameworks: ["AppKit", "QuartzCore"]
+            }
+        ]
     }
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }
+        Grant { source: .Blood, via: ["http", "tls"], caps: [.Fs] }
+        Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] }
     ]
 }

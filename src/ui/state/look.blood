@@ -1,0 +1,50 @@
+namespace apheresis.app
+
+// How each system draws its programs. On macOS the menus, the toolbar and the lists belong to the
+// system, and the window follows the guide of Apple.
+
+/// The windows of the program. Only macOS has its settings in one of their own.
+@derive(Copy, Eq)
+pub enum Win { Photos, Settings }
+
+/// Height of the toolbar of macOS, under its window buttons and its title.
+pub const MAC_TOP_H: f64 = 52.0
+const MAC_SIDE_W: f64 = 284.0
+/// Gap macOS leaves around its sidebar.
+pub const MAC_EDGE: f64 = 8.0
+const MAC_HEAD_H: f64 = 44.0
+
+/// Height of what is over the content: the bar of the menus or the toolbar.
+pub fn State.top_h(s: State) -> f64 { if s.look.mac { MAC_TOP_H } else { TOP_H } }
+
+/// Width of the side panel; 0 while it is hidden.
+pub fn State.side_w(s: State) -> f64 {
+    if s.side_hidden { 0.0 } else if s.look.mac { MAC_SIDE_W + MAC_EDGE } else { SIDE_W }
+}
+
+/// Height of the title over the grid. On macOS the title is in the toolbar.
+pub fn State.head_h(s: State) -> f64 { if s.look.mac { MAC_HEAD_H } else { HEAD_H } }
+
+/// Title of the window: the program, or on macOS what the window shows.
+pub fn State.window_title(s: State) -> str {
+    if !s.look.mac { return "Apheresis" }
+    if s.comparing { return s.t(.CompareTitle) }
+    if s.cutting().is_some() { return s.t(.CutTitle) }
+    if s.album is .Some(a) { a.name.clone() } else { "Apheresis" }
+}
+
+/// Second line of the title on macOS.
+pub fn State.window_about(s: State) -> str {
+    if s.cutting() is .Some(id) { return s.name(id) }
+    if s.comparing { return std.text.join([(s.name(p.id)) for p in s.compare.panes], ", ") }
+    if s.album.is_none() { return "" }
+    if s.limits() > 0 { return s.t1(.MainVisibleOf, "n", "${s.visible}").replace("{total}", "${s.cards.len()}") }
+    s.t1(.MainVisible, "n", "${s.visible}")
+}
+
+/// Whether the workers are busy with something the user waits for.
+pub fn State.is_working(s: State) -> bool {
+    if s.loading || s.analysis.is_some() || s.cutter.busy || s.renamer.busy || s.suggest.downloading { return true }
+    let .Some(c) = s.prefs.progress else { return false }
+    s.prefs.hd && c.done < c.total
+}

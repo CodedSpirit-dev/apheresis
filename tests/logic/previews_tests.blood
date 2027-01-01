@@ -64,23 +64,20 @@ test "previews can be deleted and built again; the photos are not touched" {
     }
 }
 
-test "a file of previews keeps its album, avoids strangers and forgets what is gone" {
+test "a file of previews keeps its pictures and forgets what is gone" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("apheresis-file")?
         defer std.r#test.TempDir.close_quiet(move tmp)
         let place = tmp.path()
         let store = apheresis.card.PreviewFile.none()
         defer apheresis.card.PreviewFile.release(move store)
-        let path = apheresis.card.file_for(place, "Boda: día 1", "/fotos/boda")
+        let path = std.path.join(place, "a.sqlite")
         apheresis.card.open(store, path, "/fotos/boda")?
         apheresis.card.keep(store, [apheresis.card.Made { key: "a", info: apheresis.card.Info { width: .Some(9) }, small: .Some([1u8]), thumb: .None }, apheresis.card.Made { key: "b", info: apheresis.card.Info {}, small: .Some([2u8]), thumb: .None }])?
         assert !apheresis.card.has_thumb(store, "a")
         apheresis.card.improve(store, [("a", [7u8, 8u8])])?
         apheresis.card.prune(store, ["a"])?
         apheresis.card.PreviewFile.close(store)
-        // The same album finds its file again; another one with that name gets its own.
-        assert apheresis.card.file_for(place, "Boda: día 1", "/fotos/boda") == path
-        assert apheresis.card.file_for(place, "Boda: día 1", "/fotos/otra") != path
         apheresis.card.open(store, path, "/fotos/boda")?
         if apheresis.card.picture(store, "a") is .Some(p) { assert p.0 == [7u8, 8u8] && p.1 } else { assert false }
         assert apheresis.card.picture(store, "b").is_none()

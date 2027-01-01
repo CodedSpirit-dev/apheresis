@@ -16,12 +16,64 @@ pub enum Key {
     MenuFile
     MenuEdit
     MenuView
+    MenuNewAlbum
+    MenuRecentAlbums
+    MenuWorkspaces
+    WorkspaceOriginal
+    WorkspaceSave
+    WorkspaceKeep
+    WorkspaceRevert
+    WorkspaceDelete
+    WorkspaceAbout
+    WorkspaceName
+    FiltersTurnOn
+    FiltersTurnOff
+    FiltersOffered
+    MainSave
+    PlaceFrom
+    PlaceNoFolder
+    PlaceSubfolders
+    PlaceLooking
+    PlaceNoPhotos
+    PlaceFound
+    PlaceKnown
+    PlaceKnownAbout
+    PlaceOpen
+    PlaceAgain
     MenuImportFolder
     MenuRegeneratePreviews
     MenuOpenAlbum
     MenuBackupAlbum
     MenuRestoreAlbum
     MenuQuit
+    MenuQuitMac
+    MenuPhoto
+    MenuWindow
+    MenuHelp
+    MenuHelpPage
+    MenuMinimize
+    MenuZoom
+    MenuFront
+    MenuAbout
+    MenuSettings
+    MenuServices
+    MenuHide
+    MenuHideOthers
+    MenuShowAll
+    MenuNewAlbumMac
+    MenuOpenRecent
+    MenuNoRecent
+    MenuClose
+    MenuSave
+    MenuCut
+    MenuCopy
+    MenuPaste
+    MenuShowSide
+    MenuHideSide
+    MenuFullScreen
+    MenuRate
+    MenuCompare
+    DialogClose
     MenuUndo
     MenuRedo
     MenuSelectAll
@@ -45,6 +97,7 @@ pub enum Key {
     MainLoadingExploring
     MainLoadingProgress
     MainEmptyTitle
+    MainEmptyView
     MainEmptyClear
     MainCompare
     MainNextGroup
@@ -180,6 +233,9 @@ pub enum Key {
     PhotoRestore
     ErrorsAnalysis
     ErrorsSaveState
+    ErrorsAlbumInUse
+    ErrorsNotAnAlbum
+    ErrorsNewerAlbum
     GroupsSimilarShots
     GroupsUngrouped
     GroupsAllShots
@@ -250,7 +306,12 @@ pub enum Key {
     SettingsHdProgress
     SettingsHdReady
     SettingsHdError
-    SettingsHdForget
+    SettingsHdForget, SettingsDelete
+    SettingsLook
+    SettingsTheme, SettingsLight, SettingsDark
+    SettingsContrast, SettingsContrastNormal, SettingsContrastHigh
+    SettingsAccent, AccentOwn, AccentSystem, AccentBlue, AccentPurple, AccentPink, AccentRed, AccentOrange
+    AccentYellow, AccentGreen, AccentGrey
     SettingsSpeed
     SettingsEngine
     SettingsByCard
@@ -269,12 +330,64 @@ fn both(k: Key) -> (str, str) {
         .MenuFile => ("Archivo", "File")
         .MenuEdit => ("Edición", "Edit")
         .MenuView => ("Ver", "View")
+        .MenuNewAlbum => ("Álbum nuevo…", "New album…")
+        .MenuRecentAlbums => ("Álbumes recientes", "Recent albums")
+        .MenuWorkspaces => ("Workspaces", "Workspaces")
+        .WorkspaceOriginal => ("Predeterminado", "Default")
+        .WorkspaceSave => ("Guardar vista actual…", "Save current view…")
+        .WorkspaceKeep => ("Guardar", "Save")
+        .WorkspaceRevert => ("Volver a la original", "Revert to original")
+        .WorkspaceDelete => ("Eliminar «{name}»", "Delete “{name}”")
+        .WorkspaceAbout => ("Guarda qué filtros se muestran en el panel y si están activados.", "Saves which filters the panel shows and whether they are on.")
+        .WorkspaceName => ("Nombre de la vista", "View name")
+        .FiltersTurnOn => ("Activar los filtros", "Turn the filters on")
+        .FiltersTurnOff => ("Desactivar los filtros", "Turn the filters off")
+        .FiltersOffered => ("Añadir o quitar filtros", "Add or remove filters")
+        .MainSave => ("Guardar ({n})", "Save ({n})")
+        .PlaceFrom => ("Importar desde", "Import from")
+        .PlaceNoFolder => ("Elige la carpeta de tus fotos", "Choose the folder of your photos")
+        .PlaceSubfolders => ("Incluir subcarpetas", "Include subfolders")
+        .PlaceLooking => ("Buscando fotos…", "Looking for photos…")
+        .PlaceNoPhotos => ("No hay fotos compatibles en esta carpeta.", "There are no supported photos in this folder.")
+        .PlaceFound => ("{n} foto · {size}|{n} fotos · {size}", "{n} photo · {size}|{n} photos · {size}")
+        .PlaceKnown => ("Esta carpeta ya está importada", "This folder is already imported")
+        .PlaceKnownAbout => ("Abre el álbum para seguir con tus estrellas y grupos, o impórtala otra vez en un álbum nuevo que empieza de cero. El álbum actual no cambia.", "Open the album to go on with your stars and groups, or import it again into a new album that starts from nothing. The current album does not change.")
+        .PlaceOpen => ("Abrir", "Open")
+        .PlaceAgain => ("Importar otra vez", "Import again")
         .MenuImportFolder => ("Importar carpeta…", "Import folder…")
         .MenuRegeneratePreviews => ("Regenerar vistas previas", "Regenerate previews")
         .MenuOpenAlbum => ("Abrir álbum…", "Open album…")
         .MenuBackupAlbum => ("Respaldar álbum", "Back up album")
         .MenuRestoreAlbum => ("Restaurar álbum", "Restore album")
         .MenuQuit => ("Salir", "Quit")
+        .MenuQuitMac => ("Salir de Apheresis", "Quit Apheresis")
+        .MenuPhoto => ("Foto", "Photo")
+        .MenuWindow => ("Ventana", "Window")
+        .MenuHelp => ("Ayuda", "Help")
+        .MenuHelpPage => ("Ayuda de Apheresis", "Apheresis help")
+        .MenuMinimize => ("Minimizar", "Minimize")
+        .MenuZoom => ("Zoom", "Zoom")
+        .MenuFront => ("Traer todo al frente", "Bring all to front")
+        .MenuAbout => ("Acerca de Apheresis", "About Apheresis")
+        .MenuSettings => ("Ajustes…", "Settings…")
+        .MenuServices => ("Servicios", "Services")
+        .MenuHide => ("Ocultar Apheresis", "Hide Apheresis")
+        .MenuHideOthers => ("Ocultar otros", "Hide others")
+        .MenuShowAll => ("Mostrar todo", "Show all")
+        .MenuNewAlbumMac => ("Nuevo álbum…", "New album…")
+        .MenuOpenRecent => ("Abrir recientes", "Open recent")
+        .MenuNoRecent => ("No hay álbumes recientes", "No recent albums")
+        .MenuClose => ("Cerrar", "Close")
+        .MenuSave => ("Guardar", "Save")
+        .MenuCut => ("Cortar", "Cut")
+        .MenuCopy => ("Copiar", "Copy")
+        .MenuPaste => ("Pegar", "Paste")
+        .MenuShowSide => ("Mostrar barra lateral", "Show sidebar")
+        .MenuHideSide => ("Ocultar barra lateral", "Hide sidebar")
+        .MenuFullScreen => ("Usar pantalla completa", "Enter full screen")
+        .MenuRate => ("Valorar", "Rate")
+        .MenuCompare => ("Comparar", "Compare")
+        .DialogClose => ("Cerrar", "Close")
         .MenuUndo => ("Deshacer", "Undo")
         .MenuRedo => ("Rehacer", "Redo")
         .MenuSelectAll => ("Seleccionar todo", "Select all")
@@ -292,12 +405,13 @@ fn both(k: Key) -> (str, str) {
         .CropVertical => ("Vertical", "Vertical")
         .CropHorizontal => ("Horizontal", "Horizontal")
         .MainTitle => ("Revisar sesión", "Review session")
-        .MainVisible => ("{n} fotos visibles", "{n} photos visible")
+        .MainVisible => ("{n} foto visible|{n} fotos visibles", "{n} photo visible|{n} photos visible")
         .MainLoadError => ("No se pudo cargar la carpeta: {error}", "Could not load the folder: {error}")
         .MainLoadingCancel => ("Cancelar", "Cancel")
         .MainLoadingExploring => ("Explorando carpeta…", "Scanning folder…")
         .MainLoadingProgress => ("{done} de {total} fotos · {pct} %", "{done} of {total} photos · {pct} %")
         .MainEmptyTitle => ("Ninguna foto coincide con los filtros activos.", "No photo matches the active filters.")
+        .MainEmptyView => ("No hay fotos en esta vista.", "There are no photos in this view.")
         .MainEmptyClear => ("Limpiar filtros", "Clear filters")
         .MainCompare => ("Comparar ({n})", "Compare ({n})")
         .MainNextGroup => ("Siguiente grupo", "Next group")
@@ -357,7 +471,7 @@ fn both(k: Key) -> (str, str) {
         .SuggestNotConfigured => ("No hay proveedor de decisiones configurado. La revisión, el agrupamiento y los metadatos funcionan sin él. Define APHERESIS_DECISION_BASE_URL y APHERESIS_DECISION_MODEL para activar las sugerencias.", "No decision provider is configured. Review, grouping and metadata work without one. Set APHERESIS_DECISION_BASE_URL and APHERESIS_DECISION_MODEL to enable suggestions.")
         .SuggestLocal => ("Endpoint local", "Local endpoint")
         .SuggestRemote => ("Servicio remoto", "Remote service")
-        .SuggestRun => ("Sugerir para {n} fotos", "Suggest for {n} photos")
+        .SuggestRun => ("Sugerir para {n} foto|Sugerir para {n} fotos", "Suggest for {n} photo|Suggest for {n} photos")
         .SuggestRunning => ("Consultando…", "Asking…")
         .SuggestAbstained => ("Sin sugerencia", "No suggestion")
         .SuggestAccept => ("Aceptar {n} ★", "Accept {n} ★")
@@ -377,7 +491,7 @@ fn both(k: Key) -> (str, str) {
         .SidebarDiscarded => ("Descartadas", "Discarded")
         .SidebarSimilarity => ("Similitud", "Similarity")
         .SidebarSimilarityHint => ("Similitud mínima para agrupar", "Minimum similarity to group")
-        .SidebarGroups => ("{n} grupos", "{n} groups")
+        .SidebarGroups => ("{n} grupo|{n} grupos", "{n} group|{n} groups")
         .SidebarFilters => ("Filtros", "Filters")
         .SidebarFiltersHint => ("Ctrl / ⌘ + clic para varios", "Ctrl / ⌘ + click for multiple")
         .SidebarClear => ("Limpiar", "Clear")
@@ -419,13 +533,13 @@ fn both(k: Key) -> (str, str) {
         .MetaTzKnown => ("Conocida", "Known")
         .MetaTzUnknown => ("Desconocida", "Unknown")
         .MetaRating => ("Calificación", "Rating")
-        .MetaPreview => ("Preview", "Preview")
+        .MetaPreview => ("Vista previa", "Preview")
         .MetaPreviewEmbedded => ("JPEG embebido del RAW", "Embedded JPEG from RAW")
         .MetaPreviewNative => ("Imagen nativa", "Native image")
         .MetaPreviewDeveloped => ("Revelado RAW", "RAW develop")
         .PhotoMarkForCompare => ("Marcar {file} para comparar", "Mark {file} for comparison")
         .PhotoPendingWrites => ("Metadatos pendientes de escritura", "Metadata writes pending")
-        .PhotoError => ("Error", "Error")
+        .PhotoError => ("No se puede leer esta foto", "This photo cannot be read")
         .PhotoNotRated => ("Sin valorar", "Not rated")
         .PhotoRatingOf => ("Calificación {n} de 5", "Rating {n} of 5")
         .PhotoRate => ("Puntuar con {n} de 5", "Rate with {n} of 5")
@@ -433,6 +547,9 @@ fn both(k: Key) -> (str, str) {
         .PhotoRestore => ("Restaurar foto", "Restore photo")
         .ErrorsAnalysis => ("Falló el análisis de agrupamiento", "Grouping analysis failed")
         .ErrorsSaveState => ("No se pudo guardar el cambio", "Could not save the change")
+        .ErrorsAlbumInUse => ("Este álbum ya está abierto en otra ventana de Apheresis.", "This album is already open in another Apheresis window.")
+        .ErrorsNotAnAlbum => ("No se encuentra el álbum en esa carpeta, o está dañado.", "The album is not in that folder, or it is damaged.")
+        .ErrorsNewerAlbum => ("Este álbum es de una versión de Apheresis que esta no conoce.", "This album is from a version of Apheresis that this one does not know.")
         .GroupsSimilarShots => ("Tomas similares", "Similar shots")
         .GroupsUngrouped => ("Sin grupo", "Ungrouped")
         .GroupsAllShots => ("Todas las tomas", "All shots")
@@ -449,15 +566,15 @@ fn both(k: Key) -> (str, str) {
         .CutSize => ("Tamaño del marco", "Frame size")
         .CutReset => ("Volver al marco inicial", "Back to the initial frame")
         .CutPick => ("Exportar en {ratio}", "Export in {ratio}")
-        .CutExport => ("Exportar {n} copias…", "Export {n} copies…")
+        .CutExport => ("Exportar {n} copia…|Exportar {n} copias…", "Export {n} copy…|Export {n} copies…")
         .CutCancel => ("Cancelar", "Cancel")
         .CutHelp => ("Arrastra el marco para moverlo y usa la rueda para cambiar su tamaño. Marca los ratios que quieras exportar.", "Drag the frame to move it and use the wheel to resize it. Tick the ratios you want to export.")
         .CutSafe => ("Se crean copias JPEG; los originales no se modifican.", "JPEG copies are created; the originals are not changed.")
         .CutProgress => ("Recortando {done} de {total}…", "Cropping {done} of {total}…")
-        .CutDone => ("{n} copias guardadas en {folder}", "{n} copies saved in {folder}")
+        .CutDone => ("{n} copia guardada en {folder}|{n} copias guardadas en {folder}", "{n} copy saved in {folder}|{n} copies saved in {folder}")
         .CutCancelled => ("Cancelado: {n} copias guardadas en {folder}", "Cancelled: {n} copies saved in {folder}")
         .RenameTitle => ("Renombrar fotos", "Rename photos")
-        .RenameAbout => ("{n} archivos, numerados por fecha de captura. El RAW y el JPEG de una misma toma comparten nombre, y sus archivos XMP van con ellos.", "{n} files, numbered by capture date. The RAW and the JPEG of a shot share their name, and their XMP files go with them.")
+        .RenameAbout => ("{n} archivo, numerado por fecha de captura. El RAW y el JPEG de una misma toma comparten nombre, y sus archivos XMP van con ellos.|{n} archivos, numerados por fecha de captura. El RAW y el JPEG de una misma toma comparten nombre, y sus archivos XMP van con ellos.", "{n} file, numbered by capture date. The RAW and the JPEG of a shot share their name, and their XMP files go with them.|{n} files, numbered by capture date. The RAW and the JPEG of a shot share their name, and their XMP files go with them.")
         .RenamePattern => ("Patrón", "Pattern")
         .RenameExamples => ("Patrones para empezar", "Patterns to start with")
         .RenamePieces => ("Añadir una pieza", "Add a piece")
@@ -470,19 +587,19 @@ fn both(k: Key) -> (str, str) {
         .RenameTooLong => ("nombre demasiado largo: no cambia", "name too long: unchanged")
         .RenameNothing => ("nombre vacío: no cambia", "empty name: unchanged")
         .RenameMore => ("y {n} más", "and {n} more")
-        .RenameApply => ("Renombrar {n} archivos", "Rename {n} files")
+        .RenameApply => ("Renombrar {n} archivo|Renombrar {n} archivos", "Rename {n} file|Rename {n} files")
         .RenameUndo => ("Deshacer último renombrado", "Undo last renaming")
-        .RenameDone => ("{n} archivos renombrados", "{n} files renamed")
+        .RenameDone => ("{n} archivo renombrado|{n} archivos renombrados", "{n} file renamed|{n} files renamed")
         .ScrollDown => ("Desplazar las fotos hacia arriba o abajo", "Scroll the photos up or down")
         .ScrollAcross => ("Desplazar las fotos a los lados", "Scroll the photos sideways")
         .ScrollSide => ("Desplazar el panel lateral", "Scroll the side panel")
         .MainPhotoSize => ("Tamaño de las fotos", "Photo size")
         .PlaceTitle => ("Álbum nuevo", "New album")
-        .PlaceAbout => ("Las vistas previas se guardan en un archivo con el nombre del álbum. Al volver a abrirlo se cargan desde ahí y solo se buscan los cambios. Tus fotos no se tocan.", "The previews are kept in a file named after the album. When you open it again they load from there and only the changes are looked for. Your photos are not touched.")
+        .PlaceAbout => ("Se crea una carpeta con el nombre del álbum terminada en .apheresis, con su base de datos y sus miniaturas. Si mueves la carpeta de fotos, el álbum va con ella. Tus fotos no se tocan.", "A folder named after the album and ending in .apheresis is created, with its database and its thumbnails. If you move the folder of photos, the album goes with it. Your photos are not touched.")
         .PlaceName => ("Nombre del álbum", "Album name")
-        .PlaceFolder => ("Dónde guardar el archivo", "Where to keep the file")
+        .PlaceFolder => ("Dónde guardar el álbum", "Where to keep the album")
         .PlaceChoose => ("Elegir…", "Choose…")
-        .PlaceCreate => ("Abrir álbum", "Open album")
+        .PlaceCreate => ("Crear álbum", "Create album")
         .PlaceCancel => ("Cancelar", "Cancel")
         .ErrorsFolder => ("No se pudo elegir la carpeta", "Could not choose the folder")
         .MainVisibleOf => ("{n} de {total} fotos", "{n} of {total} photos")
@@ -493,6 +610,24 @@ fn both(k: Key) -> (str, str) {
         .StarsAny => ("Con estrellas", "With stars")
         .SettingsTitle => ("Ajustes", "Settings")
         .SettingsSystem => ("Sistema", "System")
+        .SettingsLook => ("Apariencia", "Appearance")
+        .SettingsTheme => ("Tema", "Theme")
+        .SettingsLight => ("Claro", "Light")
+        .SettingsDark => ("Oscuro", "Dark")
+        .SettingsContrast => ("Contraste", "Contrast")
+        .SettingsContrastNormal => ("Normal", "Normal")
+        .SettingsContrastHigh => ("Alto", "High")
+        .SettingsAccent => ("Color", "Colour")
+        .AccentOwn => ("Color de Apheresis", "Colour of Apheresis")
+        .AccentSystem => ("Color del sistema", "Colour of the system")
+        .AccentBlue => ("Azul", "Blue")
+        .AccentPurple => ("Morado", "Purple")
+        .AccentPink => ("Rosa", "Pink")
+        .AccentRed => ("Rojo", "Red")
+        .AccentOrange => ("Naranja", "Orange")
+        .AccentYellow => ("Amarillo", "Yellow")
+        .AccentGreen => ("Verde", "Green")
+        .AccentGrey => ("Gris", "Grey")
         .SettingsDisplay => ("Visualización", "Display")
         .SettingsHd => ("Fotos en HD", "HD photos")
         .SettingsHdAbout => ("Las fotos aparecen primero en miniatura. Las copias HD se crean después, sin interrumpirte, empezando por las que están en pantalla.", "Photos show first as thumbnails. The HD copies are made afterwards, without interrupting you, starting with the ones on screen.")
@@ -501,9 +636,10 @@ fn both(k: Key) -> (str, str) {
         .SettingsHdOff => ("Desactivado: se ven las miniaturas.", "Off: the thumbnails are shown.")
         .SettingsHdWaiting => ("Las copias empiezan cuando el álbum termina de cargar.", "The copies start when the album finishes loading.")
         .SettingsHdProgress => ("{done} de {total} copias listas · ocuparán unos {size}", "{done} of {total} copies ready · they will take about {size}")
-        .SettingsHdReady => ("{n} fotos listas · {size} en disco", "{n} photos ready · {size} on disk")
+        .SettingsHdReady => ("{n} foto lista · {size} en disco|{n} fotos listas · {size} en disco", "{n} photo ready · {size} on disk|{n} photos ready · {size} on disk")
         .SettingsHdError => ("No se pueden guardar las copias: {error}", "The copies cannot be saved: {error}")
         .SettingsHdForget => ("Borrar las copias HD de este álbum", "Delete the HD copies of this album")
+        .SettingsDelete => ("Borrar", "Delete")
         .SettingsSpeed => ("Motor y rendimiento", "Engine and performance")
         .SettingsEngine => ("Quién dibuja la ventana", "What draws the window")
         .SettingsByCard => ("Tarjeta gráfica ({engine})", "Graphics card ({engine})")
@@ -522,5 +658,10 @@ pub fn text(l: Lang, k: Key) -> str {
     match l { .Es => es, .En => en }
 }
 
-/// Text with one placeholder, such as `{n}`, filled in.
-pub fn fill(l: Lang, k: Key, name: str, value: str) -> str { text(l, k).replace("{$name}", value) }
+/// Text with one placeholder, such as `{n}`, filled in. A text that changes with the number is
+/// written `one|many`.
+pub fn fill(l: Lang, k: Key, name: str, value: str) -> str {
+    let forms = text(l, k).split("|")
+    let form = if value == "1" { forms[0] } else { forms[forms.len() - 1] }
+    form.replace("{$name}", value)
+}

@@ -2,31 +2,37 @@ namespace apheresis.app
 
 // The whole window.
 
-pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let page = v.style(ui.Style { bg: .Some(ink(PAGE)) })
-    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: page }) { mut v =>
-        v.col("window", ui.Box.fill()) { mut v =>
-            top_bar(mut v, s)
-            v.row("content", ui.Box.fill()) { mut v =>
-                sidebar(mut v, s)
-                let edge = v.style(ui.Style { bg: .Some(ink(LINE)) })
-                v.rect("side-line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: edge })
-                if s.cutting() is .Some(id) {
-                    cutter(mut v, s, id)
-                } else if s.comparing {
-                    comparison(mut v, s)
-                } else {
-                    v.col("main", ui.Box.fill()) { mut v =>
-                        grid_head(mut v, s)
-                        if s.visible == 0 { empty(mut v, s) } else {
-                            v.row("photos", ui.Box { h: .Fixed { pt: s.grid_h().to_f32() } }) { mut v =>
-                                grid(mut v, s)
-                                scroll_bar(mut v, "down", s, .Down, s.t(.ScrollDown))
-                            }
-                            bottom_strip(mut v, s)
-                        }
-                    }
+
+/// The screen over the grid, or the grid.
+fn work(mut v: ui.View<Msg>, s: State) {
+    let page = v.style(ui.Style { bg: .Some(ink(s.look.page)) })
+    v.col("work", ui.Box { w: .Fill, h: .Fill, style: page }) { mut v =>
+        // The toolbar of macOS lies over the window.
+        if s.look.mac { v.rect("under-toolbar", ui.Box { h: .Fixed { pt: MAC_TOP_H.to_f32() } }) }
+        if s.cutting() is .Some(id) {
+            cutter(mut v, s, id)
+        } else if s.comparing {
+            comparison(mut v, s)
+        } else {
+            grid_head(mut v, s)
+            if s.visible == 0 { empty(mut v, s) } else {
+                v.row("photos", ui.Box { h: .Fixed { pt: s.grid_h().to_f32() } }) { mut v =>
+                    grid(mut v, s)
+                    scroll_bar(mut v, "down", s, .Down, s.t(.ScrollDown))
                 }
+                bottom_strip(mut v, s)
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("window", ui.Box.fill()) { mut v =>
+            if !s.look.mac { top_bar(mut v, s) }
+            v.row("content", ui.Box.fill()) { mut v =>
+                if !s.side_hidden { sidebar(mut v, s) }
+                work(mut v, s)
             }
         }
         open_menu(mut v, s)
@@ -34,10 +40,17 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.suggest.open { suggestions(mut v, s) }
         if s.renamer.open { renamer(mut v, s) }
         if s.place.open && !s.prefs.welcome { place(mut v, s) }
-        if s.prefs.open { settings(mut v, s) }
+        if s.prefs.open && !s.look.mac { settings(mut v, s) }
+        name_workspace(mut v, s)
         if s.prefs.welcome { welcome(mut v, s) }
-        if !s.editor.open && !s.suggest.open && !s.renamer.open && !s.place.open && !s.prefs.open && !s.prefs.welcome {
-            shortcuts(mut v, s)
-        }
+        if !has_dialog(s) { shortcuts(mut v, s) }
     }
+}
+
+/// A dialog is open; the keys belong to it.
+fn has_dialog(s: State) -> bool {
+    let working = s.editor.open || s.suggest.open || s.renamer.open
+    // On macOS the settings are another window, and this one still works.
+    let settings = s.prefs.open && !s.look.mac
+    working || s.place.open || settings || s.prefs.welcome || s.naming.is_some()
 }

@@ -1,0 +1,61 @@
+namespace apheresis.app
+
+// The colours of the window: every theme, contrast and accent colour can be read.
+
+fn looks() -> Vec<Look> {
+    let out: Vec<Look> = []
+    for mac in [false, true] { for light in [false, true] { for strong in [false, true] { for a in ACCENTS {
+        out.push(look_of(Desktop { mac }, light, strong, a.color(light)))
+    } } } }
+    out
+}
+
+test "every text can be read over what is behind it" {
+    for k in looks() {
+        for back in [k.page, k.panel, k.card, k.hover] {
+            assert contrast_of(k.text, back) >= 7.0
+            assert contrast_of(k.muted, back) >= (if k.strong { 7.0 } else { 4.5 })
+            for color in [k.amber, k.red, k.green] { assert contrast_of(color, back) >= 3.9 }
+        }
+    }
+}
+
+test "symbols, chosen things and buttons stand out" {
+    for k in looks() {
+        assert contrast_of(k.star_off, k.card) >= 2.9 && contrast_of(k.accent, k.page) >= 3.0
+        assert contrast_of(k.over_main, k.main) >= 2.8 && contrast_of(k.over_accent, k.accent) >= 2.8
+        if k.strong { assert contrast_of(k.line, k.page) >= 3.0 }
+    }
+}
+
+test "the theme follows the system only when the user wants it" {
+    let s = State {}
+    s.desktop = Desktop { light: true }
+    s.dress()
+    assert !s.look.light
+    s.set_theme(.System)
+    assert s.look.light
+    s.set_theme(.Dark)
+    assert !s.look.light && s.outbox.len() == 2
+}
+
+test "the colour of the system is used until the user chooses another" {
+    let s = State {}
+    s.desktop = Desktop { mac: true, accent: 0x0A84FF }
+    s.dress()
+    assert s.look.main == 0x0A84FF && s.look.accent == 0x0A84FF
+    s.set_accent(.Green)
+    assert s.look.main == Accent.Green.color(false)
+    s.set_accent(.Own)
+    assert s.look.main == 0x0A84FF
+}
+
+test "the appearance is kept between sessions" {
+    let s = State {}
+    let saved = Map.new<str, str>()
+    saved.insert(THEME.clone(), "light")
+    saved.insert(CONTRAST.clone(), "high")
+    saved.insert(ACCENT.clone(), "purple")
+    s.adopt(saved, "es", true)
+    assert s.look.light && s.look.strong && s.look.main == Accent.Purple.color(true)
+}

@@ -1,0 +1,69 @@
+namespace apheresis.app
+
+// A list with its chosen value in sight. It opens in place, under its value; on macOS it is a menu of the
+// system over the window.
+
+/// Closed list: the value chosen and an arrow.
+fn picker_trigger(mut v: ui.View<Msg>, s: State, label: str, shown: str, quiet: bool, which: Picker) {
+    if s.look.mac {
+        pop_up_button(mut v, s, label, shown, which)
+        return
+    }
+    let st = v.style(ui.Style {
+        radius: 6.0
+        border_w: 1.0
+        border: .Some(ink(s.look.line))
+        bg: .Some(ink(s.look.card))
+        hover_bg: .Some(ink(s.look.hover))
+        pad: ui.Insets.xy(10.0, 0.0)
+    })
+    v.row("trigger", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 8.0, style: st }) { mut v =>
+        clickable(mut v, .TogglePicker(which))
+        v.describe_label(label)
+        say_in(mut v, "value", shown, 13.0, if quiet { s.look.muted } else { s.look.text }, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
+        symbol(mut v, "arrow", if s.picker == .Some(which) { "chevron.up" } else { "chevron.down" }, 10.0, s.look.muted)
+    }
+}
+
+/// Opens when the button of the mouse goes down, as the ones of the system do.
+fn pop_up_button(mut v: ui.View<Msg>, s: State, label: str, shown: str, which: Picker) {
+    let st = v.style(ui.Style { radius: 6.0, bg: .Some(veil(s, 0.045)), pad: ui.Insets { left: 9.0, right: 7.0 } })
+    v.row("trigger", ui.Box { h: .Fixed { pt: BUTTON_H }, align: .Center, gap: 6.0, style: st }) { mut v =>
+        say_in(mut v, "value", shown, 13.0, s.look.text, ui.FACE_REGULAR, .Fixed { pt: 17.0 })
+        symbol(mut v, "arrow", "chevron.up.chevron.down", 10.0, s.look.text)
+    }
+    v.describe_label(label)
+    v.on_input_masked(ui.InputMask.of(.Down)) { move ev => .Send(Msg.OpenList { which, at: ev.rect }) }
+}
+
+fn option_row(mut v: ui.View<Msg>, s: State, ix: u64, x: Choice) {
+    let st = v.style(ui.Style {
+        radius: 4.0
+        bg: .Some(ink(s.look.card))
+        hover_bg: .Some(ink(s.look.chosen))
+        pad: ui.Insets.xy(8.0, 0.0)
+    })
+    v.row_ix(ix, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0, style: st }) { mut v =>
+        clickable(mut v, x.msg.clone())
+        say_in(mut v, "text", x.text, 13.0, s.look.text, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
+        if x.on { symbol(mut v, "check", "checkmark", 11.0, s.look.accent) }
+    }
+}
+
+fn option_list(mut v: ui.View<Msg>, s: State) -> ui.StyleId {
+    v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ink(s.look.line)), bg: .Some(ink(s.look.card)), pad: ui.Insets.all(4.0) })
+}
+
+/// A list of one value; `empty` is what it shows when none is chosen.
+fn picker(mut v: ui.View<Msg>, s: State, key: str, which: Picker, label: str, empty: str) {
+    let options = choices(s, which)
+    let shown: Option<str> = .None
+    for x in options { if x.on { shown = .Some(x.text.clone()) } }
+    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+        picker_trigger(mut v, s, label, shown ?? empty, shown.is_none(), which)
+        if s.picker == .Some(which) {
+            let st = option_list(mut v, s)
+            v.col("options", ui.Box { style: st }) { mut v => for i in 0..options.len() { option_row(mut v, s, i, options[i]) } }
+        }
+    }
+}

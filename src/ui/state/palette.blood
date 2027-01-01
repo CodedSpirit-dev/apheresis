@@ -1,0 +1,211 @@
+namespace apheresis.app
+
+// The colours of the window. The user chooses the theme, the contrast and the accent colour; each
+// system adds its own greys.
+
+@derive(Copy, Eq)
+pub enum Theme { System, Light, Dark }
+
+pub const THEMES: [Theme; 3] = [.System, .Light, .Dark]
+
+pub fn Theme.code(t: Theme) -> str { match t { .System => "system", .Light => "light", .Dark => "dark" } }
+
+/// `Own` is the one of the program, or on macOS the one the user prefers for every program.
+@derive(Copy, Eq)
+pub enum Accent { Own, Blue, Purple, Pink, Red, Orange, Yellow, Green, Grey }
+
+pub const ACCENTS: [Accent; 9] = [.Own, .Blue, .Purple, .Pink, .Red, .Orange, .Yellow, .Green, .Grey]
+
+pub fn Accent.code(a: Accent) -> str {
+    match a {
+        .Own => "own"
+        .Blue => "blue"
+        .Purple => "purple"
+        .Pink => "pink"
+        .Red => "red"
+        .Orange => "orange"
+        .Yellow => "yellow"
+        .Green => "green"
+        .Grey => "grey"
+    }
+}
+
+/// How the system looks now.
+@derive(Copy, Eq)
+pub struct Desktop {
+    pub mac: bool = false
+    pub light: bool = false
+    pub contrast: bool = false
+    /// Accent colour of the user; 0 when the system does not say.
+    pub accent: u32 = 0
+}
+
+const AMBER: u32 = 0xE3B341
+const WHITE: u32 = 0xFFFFFF
+
+@derive(Copy, Eq)
+pub struct Look {
+    pub mac: bool = false
+    pub light: bool = false
+    pub strong: bool = false
+    /// Colour of what is chosen.
+    pub accent: u32 = AMBER
+    /// Colour of the main button, and of the text over it.
+    pub main: u32 = 0xDC2626
+    pub over_main: u32 = WHITE
+    pub over_accent: u32 = 0x0A0A0B
+    pub page: u32 = 0x0A0A0B
+    pub panel: u32 = 0x111114
+    pub card: u32 = 0x18181C
+    pub line: u32 = 0x34343A
+    /// Fill of the row or the button that is chosen. High contrast darkens the lines, not this.
+    pub chosen: u32 = 0x34343A
+    pub hover: u32 = 0x232328
+    pub text: u32 = 0xF2F2F4
+    pub muted: u32 = 0xA8A8B2
+    pub amber: u32 = AMBER
+    pub star: u32 = AMBER
+    pub red: u32 = 0xFCA5A5
+    pub green: u32 = 0x6EE7B7
+    /// A star that is not given.
+    pub star_off: u32 = 0x74747E
+    pub thumb: u32 = 0x62626C
+    pub thumb_hover: u32 = 0x9A9AA4
+    /// What surrounds a photo that does not fill its place.
+    pub stage: u32 = 0x0D0D0F
+}
+
+const MAC_DARK: Look = Look {
+    mac: true
+    page: 0x1E1E1E
+    panel: 0x282828
+    card: 0x323232
+    line: 0x4A4A4C
+    chosen: 0x4A4A4C
+    hover: 0x3E3E40
+    text: 0xF0F0F0
+    muted: 0xB2B2B6
+    red: 0xFF7B73
+    green: 0x30D158
+    star_off: 0x88888C
+    thumb: 0x6E6E72
+    thumb_hover: 0x98989D
+}
+
+const LIGHT: Look = Look {
+    light: true
+    main: 0xC81E1E
+    page: 0xF4F4F6
+    panel: 0xFFFFFF
+    card: 0xFFFFFF
+    line: 0xCFCFD6
+    chosen: 0xCFCFD6
+    hover: 0xE9E9EE
+    text: 0x1B1B1F
+    muted: 0x5A5A64
+    amber: 0x8F5A00
+    star: 0xBD7A00
+    red: 0xB42318
+    green: 0x1B6E36
+    star_off: 0x85858F
+    thumb: 0xA6A6B0
+    thumb_hover: 0x74747E
+    stage: 0xDEDEE3
+}
+
+/// The colours of a window. `accent` is the one of the user, or 0 for the one of the program.
+pub fn look_of(desktop: Desktop, light: bool, strong: bool, accent: u32) -> Look {
+    let k = if light { LIGHT } else if desktop.mac { MAC_DARK } else { Look {} }
+    k.mac = desktop.mac
+    if desktop.mac && light {
+        k.page = 0xFFFFFF
+        k.panel = 0xF4F4F6
+        k.card = 0xF4F4F6
+    }
+    if strong { strengthen(mut k) }
+    k.accent = k.amber
+    if accent != 0 {
+        k.accent = accent
+        k.main = accent
+    }
+    k.over_main = readable_over(k.main)
+    k.over_accent = readable_over(k.accent)
+    k
+}
+
+/// Borders that can be seen, and no grey text that is hard to read.
+fn strengthen(mut k: Look) {
+    k.strong = true
+    if k.light {
+        k.page = 0xFFFFFF
+        k.text = 0x000000
+        k.muted = 0x36363C
+        k.line = 0x77777F
+        k.amber = 0x6B4300
+        k.star = 0x9A5B00
+        k.red = 0x8E1208
+        k.green = 0x0E4F23
+        k.star_off = 0x5E5E68
+        k.thumb = 0x6A6A74
+        k.thumb_hover = 0x36363C
+    } else {
+        k.page = if k.mac { 0x121212 } else { 0x000000 }
+        k.text = 0xFFFFFF
+        k.muted = 0xD8D8DE
+        k.line = 0x85858E
+        k.amber = 0xFFD262
+        k.star = 0xFFD262
+        k.red = 0xFFB4B0
+        k.star_off = 0xB0B0B8
+        k.thumb = 0xA0A0AA
+        k.thumb_hover = 0xE0E0E6
+    }
+}
+
+/// How much is left of what cannot be used now.
+fn Look.dimmed(k: Look) -> f32 { if k.strong || k.light { 0.6 } else { 0.5 } }
+
+/// Each accent colour for a dark window and for a light one.
+pub fn Accent.color(a: Accent, light: bool) -> u32 {
+    let (dark, bright): (u32, u32) = match a {
+        .Own => (0, 0)
+        .Blue => (0x3B9BFF, 0x0061CC)
+        .Purple => (0xC77DF5, 0x8430B8)
+        .Pink => (0xFF6B9A, 0xBF1F5B)
+        .Red => (0xFF6259, 0xC1231B)
+        .Orange => (0xFF9F0A, 0xA34E00)
+        .Yellow => (0xFFD60A, 0x7A5D00)
+        .Green => (0x34D15C, 0x1B7434)
+        .Grey => (0xA6A6AC, 0x5A5A60)
+    }
+    if light { bright } else { dark }
+}
+
+fn channel(rgb: u32, shift: u32) -> f64 {
+    let c = (rgb >> shift & 255).to_f64() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).pow(2.4) }
+}
+
+fn luminance(rgb: u32) -> f64 { 0.2126 * channel(rgb, 16) + 0.7152 * channel(rgb, 8) + 0.0722 * channel(rgb, 0) }
+
+/// From 1, the same, to 21, black on white. The guides ask for 4.5 in a text and 3 in a symbol.
+pub fn contrast_of(a: u32, b: u32) -> f64 {
+    let (x, y) = (luminance(a), luminance(b))
+    if x > y { (x + 0.05) / (y + 0.05) } else { (y + 0.05) / (x + 0.05) }
+}
+
+/// White as long as it can be read: it is what both systems put on their buttons.
+fn readable_over(back: u32) -> u32 { if contrast_of(WHITE, back) >= 2.8 { WHITE } else { 0x0A0A0B } }
+
+/// Works out the colours again after a change of the preferences or of the system.
+pub fn State.dress(mut s: State) {
+    let p = s.prefs
+    let light = p.theme == .Light || p.theme == .System && s.desktop.light
+    let accent = if p.accent == .Own { s.desktop.accent } else { p.accent.color(light) }
+    s.look = look_of(s.desktop, light, p.contrast || s.desktop.contrast, accent)
+}
+
+/// The accent when the user does not choose one.
+fn State.own_accent(s: State) -> u32 {
+    if s.desktop.accent != 0 { s.desktop.accent } else { look_of(s.desktop, s.look.light, false, 0).main }
+}

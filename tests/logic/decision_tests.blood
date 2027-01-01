@@ -32,7 +32,7 @@ test "stars come with their evidence, and failures abstain without the key" {
         http.ClientStubCtrl.on_post("/v1/chat/completions", 200, OK)
         let s = suggest(local(), "ph1", measured())
         assert (s.stars ?? 0) == 2
-        assert s.reason.contains("subject_sharpness=80.0")
+        std.test.assert_contains("reason", s.reason, "subject_sharpness=80.0")
         assert suggest(local(), "ph2", apheresis.signals.Signals {}).stars.is_none()
     }
     provide { http.Client.Stub(.empty()) } {
@@ -46,7 +46,7 @@ test "stars come with their evidence, and failures abstain without the key" {
 
 test "the disclosure names every field, and only this machine is local" {
     let d = data_sent(config("https://api.example.test", "m", .None))
-    for f in apheresis.signals.FIELDS { assert d.contains(f) }
+    for f in apheresis.signals.FIELDS { std.test.assert_contains("data sent", d, f) }
     assert d.contains("remote service") && d.contains("Not sent: image pixels")
     assert !local().remote
     assert local().base_url == "http://127.0.0.1:8080"

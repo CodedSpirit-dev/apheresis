@@ -120,9 +120,9 @@ pub fn write(job: Job, folder: str) -> Vec<str> needs { std.sys.Fs } fails { aph
             img.w.to_u64(),
             img.h.to_u64(),
         )
-        let cut = apheresis.crop.cut(img, x, y, w, h)
-        let jpeg = try { image.jpeg_encode(cut, QUALITY)? } catch { e => fail apheresis.Error.invalid("crop", "$e") }
-        let copy = apheresis.crop.describe(jpeg, data[from..to], cut.w, cut.h)
+        let part = image.Rect { x: x.to_u32(), y: y.to_u32(), w: w.to_u32(), h: h.to_u32() }
+        let jpeg = try { image.jpeg_encode(image.crop(img, part)?, QUALITY)? } catch { e => fail apheresis.Error.invalid("crop", "$e") }
+        let copy = apheresis.crop.describe(jpeg, data[from..to], part.w, part.h)
         if !job.values.is_empty() { copy = apheresis.xmp.embed(copy, apheresis.xmp.apply("", job.values, [])?)? }
         let path = free_name(folder, "${stem}_${apheresis.crop.suffix(c.ratio)}")?
         apheresis.system.write(path, copy)?

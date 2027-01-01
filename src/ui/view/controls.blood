@@ -1,0 +1,218 @@
+namespace apheresis.app
+
+// Buttons, sliders, switches and choices. All of them take their colours from the look, and macOS has
+// the sizes and the shapes Apple describes.
+
+const BUTTON_H: f32 = 24.0
+
+/// The thumb of a slider of macOS is wider than it is high; on the other systems it is round.
+fn knob_w(s: State) -> f32 { if s.look.mac { 20.0 } else { 16.0 } }
+fn knob_h(s: State) -> f32 { if s.look.mac { 14.0 } else { 16.0 } }
+
+/// White over what is behind, or black in a light window: how macOS fills its controls. The package mixes
+/// light and not numbers, so a small part is already a clear grey, and black needs more.
+fn veil(s: State, alpha: f32) -> ui.Color {
+    let part = alpha * (if s.look.strong { 1.5 } else { 1.0 })
+    if s.look.light { ui.Color.srgb(0u8, 0u8, 0u8, part * 3.4) } else { ui.Color.srgb(255u8, 255u8, 255u8, part) }
+}
+
+/// Fill, border and text of a button.
+fn button_colors(s: State, kind: ui.kit.ButtonKind, enabled: bool) -> (ui.Color, ui.Color, u32) {
+    let clear = ui.Color.clear()
+    let k = s.look
+    // Faded white over a faded colour cannot be read.
+    if kind == .Primary && !enabled { return (ink(k.hover), ink(k.line), k.muted) }
+    match kind {
+        .Primary => (ink(k.main), clear, k.over_main)
+        .Ghost => (clear, clear, if k.mac { k.accent } else { k.text })
+        .Danger => (if k.mac { veil(s, 0.05) } else { ink(k.card) }, ink(if k.mac { k.line } else { k.red }), k.red)
+        .Secondary => (if k.mac { veil(s, 0.05) } else { ink(k.card) }, ink(k.line), k.text)
+    }
+}
+
+fn press_sized(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit.ButtonKind, big: bool, enabled: bool, move msg: Msg) {
+    let mac = s.look.mac
+    let (fill, border, color) = button_colors(s, kind, enabled)
+    let h: f32 = if mac { if big { 28.0 } else { BUTTON_H } } else if big { 40.0 } else { 28.0 }
+    let side: f32 = if mac && kind == .Ghost { 4.0 } else if big && !mac { 16.0 } else { 12.0 }
+    let size: f32 = if mac { 13.0 } else if big { 14.0 } else { 12.0 }
+    let over = if kind == .Primary { ink(s.look.over_main).with_alpha(0.18) } else { veil(s, 0.03) }
+    let st = v.style(ui.Style {
+        radius: if mac && big { h / 2.0 } else { 6.0 }
+        // Buttons of macOS have no border unless the user asks for more contrast.
+        border_w: if mac && !s.look.strong { 0.0 } else { 1.0 }
+        border: .Some(border)
+        bg: .Some(fill)
+        opacity: if enabled || kind == .Primary { 1.0 } else { s.look.dimmed() }
+    })
+    let inner = v.style(ui.Style {
+        radius: if mac && big { h / 2.0 } else { 6.0 }
+        hover_bg: if enabled && !mac { .Some(over) } else { .None }
+        pressed_bg: if enabled { .Some(over) } else { .None }
+        pad: ui.Insets.xy(side, 0.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: h }, align: .Center, style: st }) { mut v =>
+        v.row("press", ui.Box { w: .Hug, h: .Fill, align: .Center, justify: .Center, style: inner }) { mut v =>
+            if enabled { clickable(mut v, move msg) } else { v.describe(ui.DISABLED, "") }
+            v.describe_label(label)
+            // The guide of Apple writes the buttons in English with capitals, as the menus.
+            let name = if mac && s.lang == .En { title_case(label) } else { label.clone() }
+            say(mut v, "label", name, size, color, if mac && kind != .Primary { ui.FACE_REGULAR } else { ui.FACE_MEDIUM })
+        }
+    }
+}
+
+fn press(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit.ButtonKind, enabled: bool, move msg: Msg) {
+    press_sized(mut v, s, key, label, kind, false, enabled, move msg)
+}
+
+/// The button of a screen, bigger than the ones inside a dialog.
+fn press_big(mut v: ui.View<Msg>, s: State, key: str, label: str, kind: ui.kit.ButtonKind, enabled: bool, move msg: Msg) {
+    press_sized(mut v, s, key, label, kind, true, enabled, move msg)
+}
+
+fn slider(mut v: ui.View<Msg>, s: State, key: str, label: str, value: f32, spec: ui.kit.SliderSpec, send: |f32| -> Msg) {
+    let (w, h) = (knob_w(s), knob_h(s))
+    let at = (spec.width - w) * ui.kit.slider_ratio(value, spec)
+    let whole = v.style(ui.Style { opacity: if spec.disabled { s.look.dimmed() } else { 1.0 } })
+    v.stack(key, ui.Box { w: .Fixed { pt: spec.width }, h: .Fixed { pt: 24.0 }, style: whole }) { mut v =>
+        v.row("track", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            let done = v.style(ui.Style { radius: 2.0, bg: .Some(ink(s.look.main)) })
+            let left = v.style(ui.Style { radius: 2.0, bg: .Some(if s.look.mac { veil(s, 0.07) } else { ink(s.look.line) }) })
+            v.rect("done", ui.Box { w: .Fixed { pt: at + w / 2.0 }, h: .Fixed { pt: 4.0 }, style: done })
+            v.rect("left", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: left })
+        }
+        v.row("thumb", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            let knob = v.style(ui.Style {
+                radius: h / 2.0
+                // A white thumb over a white window needs its edge.
+                border_w: if s.look.light { 1.0 } else { 0.0 }
+                border: .Some(ink(s.look.thumb))
+                bg: .Some(ink(WHITE))
+                shadow_blur: 4.0
+                shadow_dy: 1.0
+                shadow_alpha: if s.look.light { 0.2 } else { 0.35 }
+            })
+            v.rect("before", ui.Box { w: .Fixed { pt: at }, h: .Fixed { pt: 1.0 } })
+            v.rect("knob", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: knob })
+        }
+        // The slider of the package, which cannot be seen, gives this one its drag, its keys and its
+        // description for a screen reader.
+        let hidden = v.style(ui.Style { opacity: 0.004 })
+        v.col("works", ui.Box { w: .Fill, h: .Fill, style: hidden }) { mut v =>
+            ui.kit.slider(mut v, "slider", label, value, spec, .Dark, send)
+        }
+    }
+}
+
+fn switch(mut v: ui.View<Msg>, s: State, key: str, label: str, on: bool, move msg: Msg) {
+    v.row(key, ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, gap: 8.0 }) { mut v =>
+        switch_track(mut v, s, label, on, move msg)
+        say(mut v, "label", label, 13.0, s.look.text, ui.FACE_REGULAR)
+    }
+}
+
+/// A switch without its name.
+fn switch_track(mut v: ui.View<Msg>, s: State, label: str, on: bool, move msg: Msg) {
+    let off = if s.look.mac { veil(s, 0.08) } else { ink(s.look.thumb) }
+    let st = v.style(ui.Style { radius: 9.0, bg: .Some(if on { ink(s.look.main) } else { off }), pad: ui.Insets.all(2.0) })
+    let knob = v.style(ui.Style { radius: 7.0, bg: .Some(ink(WHITE)) })
+    let side: ui.Justify = if on { .End } else { .Start }
+    v.row("track", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: side, style: st }) { mut v =>
+        clickable(mut v, move msg)
+        v.describe_label(label)
+        v.rect("knob", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 14.0 }, style: knob })
+    }
+}
+
+fn progress_bar(mut v: ui.View<Msg>, s: State, part: f32, width: f32) {
+    let back = v.style(ui.Style { radius: 3.0, bg: .Some(ink(s.look.line)), clip_children: true })
+    let done = v.style(ui.Style { radius: 3.0, bg: .Some(ink(s.look.main)) })
+    v.row("progress", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 6.0 }, style: back }) { mut v =>
+        v.rect("done", ui.Box { w: .Fixed { pt: width * ui.clamp01(part) }, h: .Fill, style: done })
+    }
+}
+
+/// One of a few values in sight; the chosen one stands out.
+fn choice(mut v: ui.View<Msg>, s: State, key: str, label: str, on: bool, move msg: Msg) {
+    choice_in(mut v, s, key, label, on, .Hug, move msg)
+}
+
+fn choice_in(mut v: ui.View<Msg>, s: State, key: str, label: str, on: bool, w: ui.Sizing, move msg: Msg) {
+    let mac = s.look.mac
+    let side: f32 = if w is .Hug { 9.0 } else { 0.0 }
+    let st = v.style(if mac {
+        ui.Style {
+            radius: 6.0
+            border_w: if s.look.strong { 1.0 } else { 0.0 }
+            border: .Some(ink(s.look.line))
+            bg: .Some(if on { ink(s.look.accent) } else { veil(s, 0.045) })
+            pressed_bg: .Some(veil(s, 0.1))
+            pad: ui.Insets.xy(side, 0.0)
+        }
+    } else {
+        ui.Style {
+            radius: 6.0
+            border_w: if on && s.look.strong { 2.0 } else { 1.0 }
+            border: .Some(ink(if on { s.look.accent } else { s.look.line }))
+            bg: .Some(if on { ui.Color.over_srgb(ink(s.look.card), ink(s.look.accent), 0.13) } else { ink(s.look.card) })
+            hover_bg: .Some(ink(s.look.hover))
+            pad: ui.Insets.xy(side, 0.0)
+        }
+    })
+    let h: ui.Sizing = .Fixed { pt: if mac { BUTTON_H } else { 28.0 } }
+    v.row(key, ui.Box { w, h, align: .Center, justify: .Center, style: st }) { mut v =>
+        clickable(mut v, move msg)
+        v.describe_label(label)
+        let color = if !on { s.look.text } else if mac { s.look.over_accent } else { s.look.accent }
+        say(mut v, "label", label, 12.0, color, ui.FACE_MEDIUM)
+    }
+}
+
+/// A square that shows a tick while `on`. Over a photo it is dark with a white edge, to be seen on any of them.
+fn tick_box(mut v: ui.View<Msg>, s: State, on: bool, side: f32, over_photo: bool) {
+    let (edge, back) = if on {
+        (ink(s.look.accent), ink(s.look.accent))
+    } else if over_photo {
+        (ink(WHITE), ui.Color.srgb(0u8, 0u8, 0u8, 0.5))
+    } else {
+        (ink(s.look.thumb_hover), ink(s.look.card))
+    }
+    let st = v.style(ui.Style {
+        radius: if s.look.mac { 5.0 } else { 4.0 }
+        border_w: if on { 1.0 } else { 1.5 }
+        border: .Some(edge)
+        bg: .Some(back)
+    })
+    let size: ui.Sizing = .Fixed { pt: side }
+    v.row("tick-box", ui.Box { w: size, h: size, align: .Center, justify: .Center, style: st }) { mut v =>
+        if on { symbol(mut v, "tick", "checkmark", side * 0.6, s.look.over_accent) }
+    }
+}
+
+/// The accent colours as dots; a ring marks the chosen one. The first one is the colour of the system or
+/// of the program.
+fn accent_dots(mut v: ui.View<Msg>, s: State) {
+    v.row("accents", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 4.0 }) { mut v =>
+        for a in ACCENTS {
+            let on = s.prefs.accent == a
+            let own = a == .Own
+            let color = if own { s.own_accent() } else { a.color(s.look.light) }
+            let edge = if on { ink(s.look.text) } else { ui.Color.clear() }
+            let ring = v.style(ui.Style { radius: 13.0, border_w: 2.0, border: .Some(edge) })
+            let box_side: ui.Sizing = .Fixed { pt: 26.0 }
+            v.row(a.code(), ui.Box { w: box_side, h: box_side, align: .Center, justify: .Center, style: ring }) { mut v =>
+                clickable(mut v, .SetAccent(a))
+                v.describe_label(accent_text(s, a))
+                let dot = v.style(ui.Style { radius: 9.0, bg: .Some(ink(color)) })
+                let side: ui.Sizing = .Fixed { pt: 18.0 }
+                v.row("dot", ui.Box { w: side, h: side, align: .Center, justify: .Center, style: dot }) { mut v =>
+                    if own { say(mut v, "letter", "A", 11.0, readable_over(color), ui.FACE_SEMIBOLD) }
+                }
+            }
+        }
+    }
+}
+
+/// The button that leaves a dialog: in macOS all of them have a shape.
+fn quiet_kind(s: State) -> ui.kit.ButtonKind { if s.look.mac { .Secondary } else { .Ghost } }

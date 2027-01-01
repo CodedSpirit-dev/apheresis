@@ -99,18 +99,14 @@ pub fn Album.rename(mut a: Album, name: str) needs { std.sys.Fs } fails { aphere
     a.name = name.clone()
 }
 
-/// Copies the catalog to `dest`. The write-ahead log is folded into the file first, so the
-/// copy is complete; the album lock keeps other processes away. Originals live outside the
+/// Copies the catalog to `dest`, with the changes still in its log. Originals live outside the
 /// album and need their own backup.
 pub fn Album.backup_to(mut a: Album, dest: str) needs { std.sys.Fs } fails { apheresis.Error } {
     if apheresis.system.exists(dest)? {
         fail apheresis.Error.Invalid { field: "backup", detail: "$dest already exists" }
     }
-    let done = apheresis.db.query(mut a.db, "checkpoint before backup", "PRAGMA wal_checkpoint(TRUNCATE)", [])?
-    if (apheresis.db.get_int(done, 0, 0) ?? 0) != 0 {
-        fail apheresis.Error.Db { context: "checkpoint before backup", detail: "the catalog is busy" }
-    }
-    try { std.sys.Fs.write_atomic(dest, std.sys.Fs.read(db_file(a.root))?)? } catch { e => fail apheresis.Error.io(e) }
+    let copy = try { a.db.export_bytes()? } catch { e => fail apheresis.Error.db("copy the catalog", e) }
+    try { std.sys.Fs.write_atomic(dest, copy)? } catch { e => fail apheresis.Error.io(e) }
     validate_backup(dest)?
 }
 

@@ -42,15 +42,15 @@ test "cards make sections, filters and views; a new album starts clean" {
     let state = apheresis.catalog.PhotoState { photo_id: "p1", rating: 3, reviewed: true, selection: "discarded" }
     s.receive(.States { states: [state], pending: ["p1"], can_undo: true, can_redo: false })
     assert s.visible == 4 && s.discarded == 1 && s.can_undo && s.cards[1].pending_metadata
-    s.receive(.Opening { folder: "/b" })
+    s.receive(.Opening)
     assert s.cards.is_empty() && s.rows.is_empty() && s.loading && !s.can_undo
 }
 
 test "regenerating previews needs an album that finished loading" {
     let s = State {}
-    s.receive(.Opening { folder: "/a" })
+    s.receive(.Opening)
     assert !s.can_regenerate()
-    s.receive(.Opened { album_id: "x", name: "a", folder: "/a", cache: "/c", crop_ratio: .None, filters: .None, threshold: 75, rename_pattern: .None, framings: [] })
+    s.receive(.Opened { root: "x", name: "a", folder: "/a", cache: "/c", crop_ratio: .None, filters: .None, threshold: 75, rename_pattern: .None, framings: [] })
     assert !s.can_regenerate()
     s.receive(.Loaded { cancelled: true })
     assert s.can_regenerate()
@@ -103,11 +103,20 @@ test "a huge window never asks for more pictures than the card takes" {
     assert s.near_photos().len() <= 200
 }
 
-test "a new album asks for its name and place, once" {
+
+fn look(folder: str, albums: Vec<apheresis.session.AlbumEntry>) -> apheresis.session.Look {
+    apheresis.session.Look { folder: folder.clone(), recursive: true, photos: 3, bytes: 9, albums: albums.clone() }
+}
+
+test "importing a folder creates its album inside it, once" {
     let s = State {}
-    s.receive(.AskPlace { folder: "/fotos/boda", name: "boda", place: "/datos" })
-    s.folder_chosen(.Previews, .Some("/otro"))
-    assert s.place.open && s.place.place == "/otro"
+    s.folder_chosen(.Import, .Some("C:\\fotos\\boda"))
+    assert s.place.open && s.place.name == "boda" && s.place.place == "C:/fotos/boda"
+    s.receive(.Looked(look("C:/otra", [])))
+    assert s.place.look.is_none()
+    s.receive(.Looked(look("C:/fotos/boda", [])))
+    assert s.place.look.is_some() && !s.place.must_choose()
+    s.outbox = []
     s.place.name = "  "
     s.create_album()
     assert s.outbox.is_empty()
@@ -115,5 +124,108 @@ test "a new album asks for its name and place, once" {
     s.create_album()
     s.create_album()
     assert s.outbox.len() == 1 && !s.place.open
-    if s.outbox[0] is .Session(.Create { folder, name, place }) { assert folder == "/fotos/boda" && name == "Boda" && place == "/otro" } else { assert false }
+    if s.outbox[0] is .Session(.Create { folder, name, place, recursive }) {
+        assert folder == "C:/fotos/boda" && name == "Boda" && place == "C:/fotos/boda" && recursive
+    } else { assert false }
+}
+
+test "a folder imported before asks to open its album or to import it again" {
+    let s = State {}
+    let known = apheresis.session.AlbumEntry { root: "/f/boda/boda.apheresis", name: "boda", folder: .Some("/f/boda") }
+    s.import_folder("/f/boda")
+    s.receive(.Looked(look("/f/boda", [known.clone()])))
+    s.outbox = []
+    s.create_album()
+    assert s.place.must_choose() && s.outbox.is_empty()
+    s.import_again()
+    assert !s.place.must_choose() && s.place.name == "boda 2"
+    // The folder of an album opens it.
+    s.import_folder("/f/boda/boda.apheresis")
+    assert !s.place.open && s.outbox.len() == 1 && s.outbox[0] is .Session(.OpenAlbum(_))
+    s.receive(.Albums([known.clone(), apheresis.session.AlbumEntry { root: "/x", name: "x", folder: .None }]))
+    assert s.recent_albums().len() == 1
+}
+
+test "Alt and the wheel move the photos sideways" {
+    if wheel_msg(0.0, 48.0, true, true) is .Scroll { dx, dy, .. } { assert dx == 48.0 && dy == 0.0 } else { assert false }
+    if wheel_msg(0.0, 48.0, false, true) is .Scroll { dx, dy, .. } { assert dx == 0.0 && dy == 48.0 } else { assert false }
+}
+
+test "turned off, the filters keep their values and hide nothing" {
+    let s = album(4)
+    s.filters.format = ["NEF"]
+    s.refresh()
+    assert s.visible == 0 && s.limits() == 1
+    s.toggle_filtering()
+    assert s.visible == 4 && s.limits() == 0 && s.filters.format == ["NEF"]
+    s.revert_workspace()
+    assert s.visible == 0
+}
+
+test "saving from the main window writes every change beside its photo" {
+    let s = album(3)
+    s.receive(.Opened { root: "r", name: "a", folder: "/a", cache: "/c", crop_ratio: .None, filters: .None, threshold: 75, rename_pattern: .None, framings: [] })
+    s.receive(.Edited { failed: [], pending: ["p1", "p2"] })
+    assert s.unsaved() == 2
+    s.outbox = []
+    s.save_pending(.Sidecar)
+    if s.outbox[0] is .Session(.Save { ids, destination, force }) { assert ids.is_empty() && destination == .Sidecar && !force } else { assert false }
+    let failed = apheresis.export.Report { photo_id: "p2", destination: .Sidecar, state: "conflict", revision: 1, path: "", message: .None }
+    s.receive(.Saved { reports: [failed], pending: ["p2"] })
+    assert s.unsaved() == 1 && s.save_error.contains("f2.jpg")
+}
+
+fn discarded(id: str) -> apheresis.catalog.PhotoState {
+    apheresis.catalog.PhotoState { photo_id: id.clone(), rating: 0, reviewed: true, selection: "discarded" }
+}
+
+fn states(list: Vec<apheresis.catalog.PhotoState>) -> apheresis.session.Event {
+    .States { states: list.clone(), pending: [], can_undo: true, can_redo: false }
+}
+
+test "a discarded photo passes the keys on to the next one shown" {
+    let s = album(3)
+    s.active = .Some("p1")
+    s.receive(states([discarded("p1")]))
+    assert (s.active ?? "") == "p2"
+    s.receive(states([discarded("p2")]))
+    assert (s.active ?? "") == "p0"
+    s.receive(states([discarded("p0")]))
+    assert s.active.is_none() && s.visible == 0
+    s.set_view(.Discarded)
+    assert (s.active ?? "") == "p0" && s.visible == 3
+}
+
+test "the button for the next group is there only while it can go down" {
+    let s = album(200)
+    assert s.next_header().is_none()
+    s.receive(.Groups { groups: [apheresis.grouping.GroupInfo { id: "g", title: "", kind: "auto", cover_photo_id: .None, members: ["p0", "p1"] }], duplicates: [], failed: 0 })
+    s.settle()
+    assert s.next_header().is_some()
+    s.next_group()
+    assert s.scroll > 0.0 && s.next_header().is_none()
+}
+
+test "texts that count agree with one" {
+    let s = State {}
+    assert s.t1(.SidebarGroups, "n", "1") == "1 grupo" && s.t1(.SidebarGroups, "n", "0") == "0 grupos"
+    assert s.t1(.MainCompare, "n", "1") == "Comparar (1)"
+}
+
+test "a folder without photos makes no album" {
+    let s = State {}
+    s.import_folder("/f/empty")
+    assert s.place.ready()
+    s.receive(.Looked(apheresis.session.Look { folder: "/f/empty", recursive: true, photos: 0, bytes: 0, albums: [] }))
+    s.outbox = []
+    s.create_album()
+    assert !s.place.ready() && s.place.open && s.outbox.is_empty()
+}
+
+test "an album that does not open says why in the language of the window" {
+    let s = State {}
+    s.receive(.Failed { action: .Open, cause: .AlbumInUse, message: "in use" })
+    assert s.load_error == "Este álbum ya está abierto en otra ventana de Apheresis."
+    s.receive(.Failed { action: .Open, cause: .Other, message: "disk" })
+    assert s.load_error == "No se pudo cargar la carpeta: disk"
 }

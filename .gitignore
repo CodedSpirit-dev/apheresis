@@ -9,10 +9,10 @@
 *.o
 *.obj
 
-# Sistema
+# System
 .DS_Store
 
-# Fixtures fotográficos: se documentan (fixtures/README.md) pero sus bytes no se versionan
+# Test photos: described in fixtures/README.md, their bytes are not versioned
 fixtures/**/*.NEF
 fixtures/**/*.nef
 fixtures/**/*.ARW

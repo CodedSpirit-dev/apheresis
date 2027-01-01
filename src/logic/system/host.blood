@@ -7,6 +7,17 @@ extern service Native {
     fn screen_edge() -> i32 = "apheresis_screen_edge"
     fn system_language() -> i32 = "apheresis_system_language"
     fn draw_on_processor() = "apheresis_draw_on_processor"
+    fn mac_accent(light: i32) -> i32 = "apheresis_mac_accent"
+    fn mac_dress(window: u64) = "apheresis_mac_dress"
+    fn mac_settings(window: u64) = "apheresis_mac_settings"
+    fn mac_sidebar(width: f32) = "apheresis_mac_sidebar"
+    fn mac_menu_bar(text: [u8]) = "apheresis_mac_menu_bar"
+    fn mac_toolbar(window: u64, text: [u8], about: [u8]) = "apheresis_mac_toolbar"
+    fn mac_pop_up(window: u64, text: [u8], x: f32, y: f32, w: f32, h: f32) -> i32 = "apheresis_mac_pop_up"
+    fn system_look() -> i32 = "apheresis_system_look"
+    fn window_look(light: i32, strong: i32, accent: i32) = "apheresis_window_look"
+    fn mac_working(on: i32) = "apheresis_mac_working"
+    fn mac_chosen() -> i32 = "apheresis_mac_chosen"
 }
 
 /// What a monitor measures when the system does not say.
@@ -22,19 +33,13 @@ pub fn screen_edge() -> u64 needs { Native } {
 pub fn draw_on_processor() needs { Native } { Native.draw_on_processor() }
 
 /// Language of the system: `es` or `en`.
-pub fn language() -> str needs { Native, std.sys.Env, std.sys.Process } {
+pub fn language() -> str needs { Native, std.sys.Env } {
     match Native.system_language() {
         1 => return "es"
         2 => return "en"
         _ => {}
     }
     let code = env("LC_ALL") ?? env("LC_MESSAGES") ?? env("LANG") ?? ""
-    if std.os.target() == .MacOs {
-        // A program opened from the Finder gets no language in its environment.
-        let c = std.sys.command("defaults")
-        c.args = ["read", "-g", "AppleLocale"]
-        if (try std.sys.Process.run_status(c)).ok() is .Some(done) { code = done.stdout.trim() }
-    }
     if code.starts_with("es") { "es" } else { "en" }
 }
 
@@ -70,7 +75,7 @@ pub fn save_preference(data: str, name: str, value: str) needs { std.sys.Fs } {
     if (try make_dir(data)).is_ok() { let _ = try write(std.path.join(data, name), value) }
 }
 
-/// The folder the user picks with the dialog of Windows, or `.None` when they cancel.
+/// The folder the user picks with the dialog of Windows or macOS, or `.None` when they cancel.
 pub fn choose_folder_native() -> Option<str> needs { Native } {
     let buf: Vec<u8> = Vec.filled(4096, 0u8)
     let n = Native.choose_folder(mut buf[..])
@@ -78,16 +83,13 @@ pub fn choose_folder_native() -> Option<str> needs { Native } {
     (try str.from_utf8(buf[0..n.to_u64()].to_vec())).ok()
 }
 
-/// The same through a program: the scripts of macOS, or zenity or kdialog on Linux.
+/// The same through a program: zenity or kdialog, on Linux.
 pub fn choose_folder() -> Option<str> needs { std.sys.Process } fails { apheresis.Error } {
-    let finder = std.sys.command("osascript")
-    finder.args = ["-e", "POSIX path of (choose folder)"]
     let zenity = std.sys.command("zenity")
     zenity.args = ["--file-selection", "--directory"]
     let kdialog = std.sys.command("kdialog")
     kdialog.args = ["--getexistingdirectory"]
-    let programs: Vec<std.sys.Command> = if std.os.target() == .MacOs { [finder] } else { [zenity, kdialog] }
-    for c in programs {
+    for c in [zenity, kdialog] {
         let .Some(done) = (try std.sys.Process.run_status(c)).ok() else { continue }
         let folder = done.stdout.trim()
         return if folder.is_empty() { .None } else { .Some(folder) }

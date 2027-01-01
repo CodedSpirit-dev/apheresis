@@ -2,31 +2,35 @@ namespace apheresis.app
 
 // Top bar with its menus.
 
-const MENU_FILE_X: f32 = 192.0
-const MENU_EDIT_X: f32 = 272.0
-const MENU_VIEW_X: f32 = 352.0
+const BRAND_W: f32 = 176.0
 const MENU_W: f32 = 76.0
+const MENU_GAP: f32 = 4.0
 
-fn menu_button(mut v: ui.View<Msg>, key: str, label: str, m: Menu, open: Option<Menu>) {
+const BAR_PAD: f32 = 16.0
+
+/// Left edge of a menu of the bar, counted from the first one.
+fn menu_x(index: f32) -> f32 { BAR_PAD + BRAND_W + index * (MENU_W + MENU_GAP) }
+
+fn menu_button(mut v: ui.View<Msg>, s: State, key: str, label: str, m: Menu, open: Option<Menu>) {
     let st = v.style(ui.Style {
         radius: 6.0,
-        bg: .Some(if open == .Some(m) { ink(LINE) } else { ink(PANEL) }),
-        hover_bg: .Some(ink(HOVER)),
+        bg: .Some(if open == .Some(m) { ink(s.look.chosen) } else { ink(s.look.panel) }),
+        hover_bg: .Some(ink(s.look.hover)),
     })
     v.row(
         key,
         ui.Box { w: .Fixed { pt: MENU_W }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style: st },
     ) { mut v =>
-        v.on_click(.ToggleMenu(m))
-        say(mut v, "label", label, 13.0, TEXT, ui.FACE_MEDIUM)
+        clickable(mut v, .ToggleMenu(m))
+        say(mut v, "label", label, 13.0, s.look.text, ui.FACE_MEDIUM)
     }
 }
 
 fn top_bar(mut v: ui.View<Msg>, s: State) {
-    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), pad: ui.Insets { left: 16.0, right: 16.0 } })
+    let st = v.style(ui.Style { bg: .Some(ink(s.look.panel)), pad: ui.Insets { left: BAR_PAD, right: BAR_PAD } })
     v.row("top", ui.Box { h: .Fixed { pt: TOP_H.to_f32() - 1.0 }, align: .Center, style: st }) { mut v =>
-        v.row("brand", ui.Box { w: .Fixed { pt: MENU_FILE_X - 16.0 }, align: .Center, gap: 10.0 }) { mut v =>
-            let ring = v.style(ui.Style { radius: 14.0, border_w: 1.0, border: .Some(ink(MUTED)) })
+        v.row("brand", ui.Box { w: .Fixed { pt: BRAND_W }, align: .Center, gap: 10.0 }) { mut v =>
+            let ring = v.style(ui.Style { radius: 14.0, border_w: 1.0, border: .Some(ink(s.look.muted)) })
             v.row(
                 "logo",
                 ui.Box {
@@ -37,18 +41,18 @@ fn top_bar(mut v: ui.View<Msg>, s: State) {
                     style: ring,
                 },
             ) { mut v =>
-                symbol(mut v, "icon", "camera", 13.0, TEXT)
+                symbol(mut v, "icon", "camera", 13.0, s.look.text)
             }
-            say(mut v, "name", "A P H E R E S I S", 13.0, TEXT, ui.FACE_SEMIBOLD)
+            say(mut v, "name", "A P H E R E S I S", 13.0, s.look.text, ui.FACE_SEMIBOLD)
         }
-        v.row("menus", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
-            menu_button(mut v, "file", s.t(.MenuFile), .File, s.menu)
-            menu_button(mut v, "edit", s.t(.MenuEdit), .Edit, s.menu)
-            menu_button(mut v, "view", s.t(.MenuView), .View, s.menu)
+        v.row("menus", ui.Box { w: .Hug, gap: MENU_GAP }) { mut v =>
+            menu_button(mut v, s, "file", s.t(.MenuFile), .File, s.menu)
+            menu_button(mut v, s, "edit", s.t(.MenuEdit), .Edit, s.menu)
+            menu_button(mut v, s, "view", s.t(.MenuView), .View, s.menu)
             let st = v.style(ui.Style {
                 radius: 6.0,
-                bg: .Some(if s.prefs.open { ink(LINE) } else { ink(PANEL) }),
-                hover_bg: .Some(ink(HOVER)),
+                bg: .Some(if s.prefs.open { ink(s.look.chosen) } else { ink(s.look.panel) }),
+                hover_bg: .Some(ink(s.look.hover)),
             })
             v.row(
                 "settings",
@@ -60,85 +64,95 @@ fn top_bar(mut v: ui.View<Msg>, s: State) {
                     style: st,
                 },
             ) { mut v =>
-                v.on_click(.OpenSettings)
-                say(mut v, "label", s.t(.SettingsTitle), 13.0, TEXT, ui.FACE_MEDIUM)
+                clickable(mut v, .OpenSettings)
+                say(mut v, "label", s.t(.SettingsTitle), 13.0, s.look.text, ui.FACE_MEDIUM)
             }
         }
         v.space()
         if s.album is .Some(a) {
-            say(mut v, "badge", "${apheresis.folder_name(a.folder)} · ${s.cards.len()}", 12.0, MUTED, ui.FACE_REGULAR)
+            say(mut v, "badge", "${apheresis.folder_name(a.folder)} · ${s.cards.len()}", 12.0, s.look.muted, ui.FACE_REGULAR)
         }
     }
-    line(mut v, "top-line")
+    line(mut v, s, "top-line")
 }
 
-fn entry(mut v: ui.View<Msg>, key: str, label: str, keys: str, enabled: bool, checked: bool, move msg: Msg) {
+fn entry(mut v: ui.View<Msg>, s: State, key: str, label: str, keys: str, enabled: bool, checked: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         radius: 4.0,
-        bg: .Some(ink(CARD)),
-        hover_bg: .Some(if enabled { ink(LINE) } else { ink(CARD) }),
+        bg: .Some(ink(s.look.card)),
+        hover_bg: .Some(if enabled { ink(s.look.chosen) } else { ink(s.look.card) }),
         pad: ui.Insets.xy(8.0, 0.0),
-        opacity: if enabled { 1.0 } else { 0.45 },
+        opacity: if enabled { 1.0 } else { s.look.dimmed() },
     })
     v.row(key, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 12.0, style: st }) { mut v =>
-        if enabled { v.on_click(move msg) } else { v.describe(ui.DISABLED, "") }
-        say(mut v, "label", label, 13.0, TEXT, ui.FACE_REGULAR)
+        if enabled { clickable(mut v, move msg) } else { v.describe(ui.DISABLED, "") }
+        say(mut v, "label", label, 13.0, s.look.text, ui.FACE_REGULAR)
         v.space()
-        if checked { symbol(mut v, "check", "checkmark", 11.0, AMBER) }
+        if checked { symbol(mut v, "check", "checkmark", 11.0, s.look.accent) }
         if keys != "" {
             say(
                 mut v,
                 "keys",
-                if std.os.target() == .MacOs { keys.replace("Ctrl+", "⌘").replace("Shift+", "⇧") } else {
-                    keys.clone()
-                },
+                keys,
                 11.0,
-                MUTED,
+                s.look.muted,
                 ui.FACE_REGULAR,
             )
         }
     }
 }
 
-fn heading(mut v: ui.View<Msg>, key: str, label: str) {
+fn heading(mut v: ui.View<Msg>, s: State, key: str, label: str) {
     v.row(key, ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v =>
-        say(mut v, "text", label, 11.0, MUTED, ui.FACE_MEDIUM)
+        say(mut v, "text", label, 11.0, s.look.muted, ui.FACE_MEDIUM)
     }
 }
 
 fn file_menu(mut v: ui.View<Msg>, s: State) {
-    entry(mut v, "import", s.t(.MenuImportFolder), "Ctrl+O", true, false, .ChooseFolder)
-    entry(mut v, "previews", s.t(.MenuRegeneratePreviews), "", s.can_regenerate(), false, .RegeneratePreviews)
-    line(mut v, "l1")
-    entry(mut v, "quit", s.t(.MenuQuit), "Ctrl+Q", true, false, .Quit)
+    entry(mut v, s, "new", s.t(.MenuNewAlbum), "Ctrl+N", true, false, .NewAlbum)
+    entry(mut v, s, "import", s.t(.MenuImportFolder), "Ctrl+O", true, false, .ChooseFolder)
+    entry(mut v, s, "previews", s.t(.MenuRegeneratePreviews), "", s.can_regenerate(), false, .RegeneratePreviews)
+    let recent = s.recent_albums()
+    if !recent.is_empty() {
+        line(mut v, s, "recent-line")
+        heading(mut v, s, "recent-head", s.t(.MenuRecentAlbums))
+        for i in 0..recent.len() {
+            // Two albums can share a name; the folder of the photos tells them apart.
+            let folder = apheresis.folder_name(recent[i].folder ?? "")
+            entry(mut v, s, "recent$i", recent[i].name, folder, true, false, .OpenAlbum(recent[i].root.clone()))
+        }
+    }
+    line(mut v, s, "l1")
+    entry(mut v, s, "quit", s.t(.MenuQuit), "Ctrl+Q", true, false, .Quit)
 }
 
 fn edit_menu(mut v: ui.View<Msg>, s: State) {
     let some = !s.cards.is_empty()
-    entry(mut v, "undo", s.t(.MenuUndo), "Ctrl+Z", s.can_undo, false, .Undo)
-    entry(mut v, "redo", s.t(.MenuRedo), "Ctrl+Shift+Z", s.can_redo, false, .Redo)
-    line(mut v, "l1")
-    entry(mut v, "metadata", s.t(.MenuEditMetadata), "", some, false, .OpenEditor)
-    entry(mut v, "suggest", s.t(.MenuSuggestStars), "", some, false, .OpenSuggest)
-    entry(mut v, "cut", s.t(.MenuCropPhotos), "C", some, false, .OpenCutter)
-    entry(mut v, "rename", s.t(.MenuRename), "", s.can_rename(), false, .OpenRenamer)
-    line(mut v, "l2")
-    entry(mut v, "all", s.t(.MenuSelectAll), "Ctrl+A", some, false, .MarkAll)
-    entry(mut v, "none", s.t(.MenuClearSelection), "", !s.marked.is_empty(), false, .ClearMarks)
-    entry(mut v, "group", s.t(.MenuGroupSelected), "", s.grouped && s.marked.len() >= 2, false, .GroupMarked)
-    entry(mut v, "separate", s.t(.MenuSeparateSelected), "", s.grouped && !s.marked.is_empty(), false, .SeparateMarked)
+    entry(mut v, s, "undo", s.t(.MenuUndo), "Ctrl+Z", s.can_undo, false, .Undo)
+    entry(mut v, s, "redo", s.t(.MenuRedo), "Ctrl+Shift+Z", s.can_redo, false, .Redo)
+    line(mut v, s, "l1")
+    entry(mut v, s, "metadata", s.t(.MenuEditMetadata), "", some, false, .OpenEditor)
+    entry(mut v, s, "suggest", s.t(.MenuSuggestStars), "", some, false, .OpenSuggest)
+    entry(mut v, s, "cut", s.t(.MenuCropPhotos), "C", some, false, .OpenCutter)
+    entry(mut v, s, "rename", s.t(.MenuRename), "", s.can_rename(), false, .OpenRenamer)
+    line(mut v, s, "l2")
+    entry(mut v, s, "all", s.t(.MenuSelectAll), "Ctrl+A", some, false, .MarkAll)
+    entry(mut v, s, "none", s.t(.MenuClearSelection), "", !s.marked.is_empty(), false, .ClearMarks)
+    entry(mut v, s, "group", s.t(.MenuGroupSelected), "", s.grouped && s.marked.len() >= 2, false, .GroupMarked)
+    entry(mut v, s, "separate", s.t(.MenuSeparateSelected), "", s.grouped && !s.marked.is_empty(), false, .SeparateMarked)
 }
 
 fn crop_entries(mut v: ui.View<Msg>, s: State) {
     for c in apheresis.compare.CROPS {
         match c {
-            "1:1" => heading(mut v, "square", s.t(.CropSquare))
-            "4:5" => heading(mut v, "vertical", s.t(.CropVertical))
-            "5:4" => heading(mut v, "horizontal", s.t(.CropHorizontal))
+            "1:1" => heading(mut v, s, "square", s.t(.CropSquare))
+            "4:5" => heading(mut v, s, "vertical", s.t(.CropVertical))
+            "5:4" => heading(mut v, s, "horizontal", s.t(.CropHorizontal))
             _ => {}
         }
         entry(
             mut v,
+            s,
             c,
             if c == "none" { s.t(.CropNone) } else { c.clone() },
             "",
@@ -148,47 +162,49 @@ fn crop_entries(mut v: ui.View<Msg>, s: State) {
         )
     }
     if !s.comparing {
-        line(mut v, "marked-line")
-        entry(mut v, "marked", s.t(.CropOnlyMarked), "", s.crop != "none", s.only_marked, .ToggleOnlyMarked)
+        line(mut v, s, "marked-line")
+        entry(mut v, s, "marked", s.t(.CropOnlyMarked), "", s.crop != "none", s.only_marked, .ToggleOnlyMarked)
     }
 }
 
 fn view_menu(mut v: ui.View<Msg>, s: State) {
-    heading(mut v, "crop", s.t(.MenuCropPreview))
+    workspaces_entry(mut v, s)
+    line(mut v, s, "l0")
+    heading(mut v, s, "crop", s.t(.MenuCropPreview))
     crop_entries(mut v, s)
-    line(mut v, "l1")
-    entry(mut v, "fit", s.t(.MenuFitWindow), "", s.comparing, false, .FitWindow)
-    entry(mut v, "pixels", s.t(.MenuActualPixels), "Ctrl+0", s.comparing, false, .ActualPixels)
-
+    line(mut v, s, "l1")
+    entry(mut v, s, "fit", s.t(.MenuFitWindow), "", s.comparing, false, .FitWindow)
+    entry(mut v, s, "pixels", s.t(.MenuActualPixels), "Ctrl+0", s.comparing, false, .ActualPixels)
 }
 
 /// The open menu, over the rest of the window.
 fn open_menu(mut v: ui.View<Msg>, s: State) {
     let .Some(m) = s.menu else { return }
     let (x, y, w): (f32, f32, f32) = match m {
-        .File => (MENU_FILE_X, 48.0, 260.0)
-        .Edit => (MENU_EDIT_X, 48.0, 340.0)
-        .View => (MENU_VIEW_X, 48.0, 260.0)
+        .File => (menu_x(0.0), 48.0, 360.0)
+        .Edit => (menu_x(1.0), 48.0, 340.0)
+        .View => (menu_x(2.0), 48.0, 260.0)
         .Crop => if s.comparing {
             (SIDE_W.to_f32() + COMPARE_PAD.to_f32() + 42.0, 146.0, 200.0)
         } else {
             (s.win.w - PAD.to_f32() - 230.0, TOP_H.to_f32() + 130.0, 230.0)
         }
     }
+    let listed = m == .View && s.workspaces_open
     let layer = v.style(ui.Style { overlay: true, blocks_input: true })
     v.stack("menu", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
         v.rect("outside", ui.Box.fill())
-        v.on_click(.CloseMenu)
+        clickable(mut v, .CloseMenu)
         v.decorative()
         v.key(.Escape, ui.Mods {}, .CloseMenu)
-        v.col("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        v.row("place", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets { left: x, top: y } }) { mut v =>
             let panel = v.style(ui.Style {
                 overlay: true,
                 blocks_input: true,
                 radius: 8.0,
                 border_w: 1.0,
-                border: .Some(ink(LINE)),
-                bg: .Some(ink(CARD)),
+                border: .Some(ink(s.look.line)),
+                bg: .Some(ink(s.look.card)),
                 pad: ui.Insets.all(4.0),
                 shadow_blur: 16.0,
                 shadow_dy: 6.0,
@@ -200,6 +216,11 @@ fn open_menu(mut v: ui.View<Msg>, s: State) {
                     .Edit => edit_menu(mut v, s)
                     .View => view_menu(mut v, s)
                     .Crop => crop_entries(mut v, s)
+                }
+            }
+            if listed {
+                v.col("list", ui.Box { w: .Fixed { pt: WORKSPACES_W }, style: panel, gap: 1.0 }) { mut v =>
+                    workspaces_list(mut v, s)
                 }
             }
         }

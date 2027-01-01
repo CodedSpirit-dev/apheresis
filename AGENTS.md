@@ -9,6 +9,7 @@ on Linux and macOS). Edit only this file, and do not copy its contents to others
 | [`docs/human-legibility.md`](docs/human-legibility.md) | **How code is written here. Read it before changing code.** |
 | [`odd/tasks/photo-culling.md`](odd/tasks/photo-culling.md) | Product requirements, tasks and log of evidence |
 | [`docs/design/ui-guide.md`](docs/design/ui-guide.md) | Visual guide |
+| [`odd/qa/user-view.md`](odd/qa/user-view.md) | Every requested feature and edge case, tested as a user |
 | [`.agents/skills/`](.agents/skills/) | Skills shared by all the agents. `.claude/skills/` only points to them |
 
 ## Rules that are never relaxed
@@ -65,8 +66,8 @@ Each file belongs to one part, and dependencies go in one direction.
 | `src/logic/` | Files, database and network | `core` |
 | `src/bridge/` | Messages and workers that connect `logic` and `ui` | `core`, `logic` |
 | `src/ui/` | What is seen: texts, state, actions and views | `core` and the messages of `bridge` |
-| `src/main.blood` | Joins the parts at startup | everything |
-| `native/` | C code the operating system requires | nothing |
+| `src/main.blood`, `src/mac.blood` | Joins the parts at startup; on macOS, joins the window with the menus and bars of the system | everything |
+| `native/` | C and Objective-C code the operating system requires | nothing |
 | `tests/` | All the tests, in the same folders as `src/` | what they test |
 
 - **`core` asks nothing of the system.** It receives data and returns data, so its functions have no `needs`.
@@ -79,11 +80,20 @@ Each file belongs to one part, and dependencies go in one direction.
   `_tests.blood` and declares the same `namespace`. Shared helpers go in `tests/support/`.
 - `tests/architecture_tests.blood` checks part of these rules. If it fails, change the code, not the test.
 
+## Albums
+
+- An album is a folder, `<name>.apheresis`, beside the photos unless the user chose another place. It holds
+  `album.sqlite`, `previews.sqlite`, `hd/`, `cache/` and `meta/`. `src/logic/album/container.blood` decides its
+  name and finds the photos again when both move together.
+- The program never looks for photos inside an album folder.
+- A folder imported before opens its album or makes another one; that is the decision of the user.
+- Albums of earlier versions stay in the data folder and still open.
+- Edits wait in `pending_writes` from the first change. *Save* writes them in `<photo>.<extension>.xmp`.
+
 ## Previews
 
-- Each album has a file `<album>.apheresis` (SQLite) where the user chose. For each photo it keeps the
-  visible metadata, a small picture and the thumbnail. The key is the path, size and date of the file, so
-  only a changed photo is read again.
+- `previews.sqlite` keeps, for each photo, the visible metadata, a small picture and the thumbnail. The key is the
+  path, size and date of the file, so only a changed photo is read again.
 - Importing reads **the first 256 KB** of each photo (`src/logic/photo/source.blood`), which contain the EXIF
   and the small picture of the camera. It reads more only when they are missing. Groups use that picture.
 - Good thumbnails are built later: first the ones on screen, then the rest.
@@ -91,14 +101,13 @@ Each file belongs to one part, and dependencies go in one direction.
   Windows whoever writes locks the file.
 - Only these read the whole original: cropping, saving metadata inside the file, the HD copies and
   comparison described below, and the search for exact copies, when size and capture date match.
-- The file and the `cache/` folder of the album can be deleted and are built again. Regenerating previews
+- `previews.sqlite` and the `cache/` folder can be deleted and are built again. Regenerating previews
   keeps photos, stars, edits and group corrections.
 
 ## HD copies and settings
 
 - The first load uses thumbnails. Then, with HD on, `src/bridge/hd_worker.blood` creates JPEG copies in
-  `<album>.apheresis-hd/<percent>-<screen>/`, next to the previews file, starting with the photos on screen.
-  The folder can be deleted and is built again.
+  `hd/<percent>-<screen>/`, inside the album, starting with the photos on screen. The folder can be deleted and is built again.
 - The percentage (40 to 100, in steps of 10) is a limit. A copy is never larger than the long side of the
   monitor, and each photo is decoded only with the pixels it occupies. Comparison reads the original only
   when the zoom exceeds the copy or HD is off.
@@ -106,6 +115,27 @@ Each file belongs to one part, and dependencies go in one direction.
   data yet.
 - Settings offers only engines that exist: Direct3D 12 on Windows (card or processor), Vulkan on Linux and
   Metal on macOS. Photos are always decoded by the processor.
+
+## Window
+
+- Anything that can be clicked uses `clickable`, which also gives it the hand cursor. Icons must exist in the table of
+  the `ui` package for each system: a missing one is drawn as a dot, without an error.
+- The active photo is always one in sight. `State.refresh` keeps that true.
+- A text that counts is written `one|many` in `src/ui/texts.blood`. Errors reach the user in the language of the window.
+- Documents, comments and names are in English. Only the texts of the window are in both languages, and the README,
+  which has an English part and then a Spanish one.
+- Colours come from `s.look`, which `src/ui/state/palette.blood` builds from the theme, the accent colour and the contrast.
+  Write no colour in a view, except `WHITE` over a photo. `tests/ui/look_tests.blood` measures the contrast.
+- Put the buttons of a dialog in the foot of `modal_with`, so that they stay in sight in a small window.
+
+## macOS
+
+- The Mac window follows the guide of Apple; `docs/design/ui-guide.md` says how. Views ask `s.look.mac`, so a test can
+  draw both looks on any system. Do not add a control of our own where macOS has one.
+- `src/ui/native/` writes the menus, the toolbar and the lists as text, `src/mac.blood` sends them when they change,
+  and `native/macos/` builds the real ones. The answer is the number of an entry, which is again a message of `ui`.
+- A new action of the program also needs its entry in `src/ui/native/menu_bar.blood`.
+- `native/macos/bundle/make_app.sh` makes `Apheresis.app` on a Mac, with its icon.
 
 ## Crop and rename
 

@@ -14,12 +14,28 @@ pub const QUICKS: [Quick; 6] = [.All, .Unreviewed, .Reviewed, .Grouped, .Ungroup
 @derive(Copy, Eq)
 pub enum Menu { File, Edit, View, Crop }
 
-/// Lists that open in place; one at a time.
+/// Lists, one at a time. They open in place, and on macOS over the window. `Photo` is the contextual
+/// menu of the active photo, which only macOS has.
 @derive(Copy, Eq)
-pub enum Picker { Album, Quick, Folder, Filter(apheresis.filters.Field), Mode(u64), Destination }
+pub enum Picker {
+    Album
+    Quick
+    Folder
+    Offered
+    Filter(apheresis.filters.Field)
+    Mode(u64)
+    Destination
+    Language
+    Theme
+    Contrast
+    HdLimit
+    Effort
+    Photo
+}
 
 pub struct Album {
-    pub id: str
+    /// Folder of the album itself.
+    pub root: str
     pub name: str
     pub folder: str
     /// Folder of its temporary files.
@@ -92,15 +108,27 @@ pub struct State {
     pub in_group: Set<str> = Set.new<str>()
     pub duplicates: Set<str> = Set.new<str>()
 
+    pub desktop: Desktop = Desktop {}
+    pub look: Look = Look {}
+    pub side_hidden: bool = false
     pub menu: Option<Menu> = .None
     pub picker: Option<Picker> = .None
+    /// List macOS has to open over the window, and the control it belongs to.
+    pub list: Option<(Picker, ui.Rect)> = .None
     pub multi: bool = false
+    /// The list of workspaces is open beside the View menu.
+    pub workspaces_open: bool = false
+    pub shelf: apheresis.workspace.Shelf = apheresis.workspace.Shelf {}
+    /// Name being typed for a new workspace.
+    pub naming: Option<str> = .None
 
     pub scroll: f64 = 0.0
     pub scroll_x: f64 = 0.0
     pub side_scroll: f64 = 0.0
     /// Height of everything in the side panel, measured by the main loop.
     pub side_h: f64 = 0.0
+    /// Movement started by the wheel that has not ended.
+    pub glide: Option<Glide> = .None
     /// Where the pointer holds the thumb of the bar it drags.
     pub held: f64 = 0.0
     /// Width the user wants for the photos.
@@ -143,7 +171,7 @@ pub struct State {
 
 /// Everything that limits the photos shown.
 pub fn State.limits(s: State) -> u64 {
-    s.filters.active() + (if s.quick == .All { 0 } else { 1 }) + (if s.folder == "" { 0 } else { 1 })
+    s.filters_in_use().active() + (if s.quick == .All { 0 } else { 1 }) + (if s.folder == "" { 0 } else { 1 })
 }
 
 pub fn State.t(s: State, k: apheresis.texts.Key) -> str { apheresis.texts.text(s.lang, k) }

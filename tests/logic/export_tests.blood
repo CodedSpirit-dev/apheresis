@@ -141,6 +141,8 @@ test "edits during a write, interruptions and missing originals" {
         apheresis.support.add_photo(mut db, "r", "IMG_1.ARW", "ARW", .None)?
         apheresis.support.add_photo(mut db, "plain", "IMG_2.ARW", "ARW", .None)?
         for id in ["gone", "r"] { let _ = apheresis.edit.apply(mut db, id, titled("First", 1))? }
+        // Albums of earlier versions have edits that were never queued.
+        apheresis.db.script(mut db, "forget queue", "DELETE FROM pending_writes")?
         assert enqueue_edited(mut db, .Sidecar)? == 2 && enqueue_edited(mut db, .Sidecar)? == 0
         let job = begin(mut db, "r", .Sidecar)?
         assert (try begin(mut db, "r", .Sidecar)).is_err()

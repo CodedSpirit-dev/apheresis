@@ -15,7 +15,7 @@ test "real NIKON Z 8 NEF files" {
                 let m = read_meta(bytes)
                 std.sys.Stdio.eprintln("[read] $rel ${m.camera_model ?? "?"} ISO ${m.iso ?? 0} ${format_exposure(m.exposure_secs ?? 0.0) ?? "?"} ${format_aperture(m.aperture ?? 0.0) ?? "?"}")
                 assert (m.camera_make ?? "") == "NIKON CORPORATION"
-                assert (m.camera_model ?? "").contains("Z 8")
+                std.test.assert_contains("camera", m.camera_model ?? "", "Z 8")
                 assert m.iso.is_some() && m.aperture.is_some() && m.exposure_secs.is_some()
                 let .Some(c) = m.capture else { fail std.NotFound {} }
                 assert c.tz_known && c.epoch_ms > 0

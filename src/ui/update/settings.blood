@@ -4,6 +4,8 @@ namespace apheresis.app
 
 fn State.choose_language(mut s: State, l: LangChoice) {
     s.set_language(l)
+    // After the first question comes the first album.
+    if s.prefs.welcome && !s.place.open { s.place = Place { open: true } }
     s.prefs.welcome = false
     s.save(LANG, l.code())
 }
@@ -35,4 +37,22 @@ fn State.set_engine(mut s: State, processor: bool) {
 fn State.set_effort(mut s: State, level: u64) {
     s.prefs.effort = level
     s.save(EFFORT, "$level")
+}
+
+fn State.set_theme(mut s: State, theme: Theme) {
+    s.prefs.theme = theme
+    s.dress()
+    s.save(THEME, theme.code())
+}
+
+fn State.set_contrast(mut s: State, high: bool) {
+    s.prefs.contrast = high
+    s.dress()
+    s.save(CONTRAST, if high { "high" } else { "normal" })
+}
+
+fn State.set_accent(mut s: State, accent: Accent) {
+    s.prefs.accent = accent
+    s.dress()
+    s.save(ACCENT, accent.code())
 }

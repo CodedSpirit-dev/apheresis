@@ -1,18 +1,90 @@
 namespace apheresis.app
 
-/// Name of a new album and folder of its file of previews.
+// The card that imports a folder into a new album, and the albums opened before.
+
+/// Albums offered in the File menu.
+const RECENT_ALBUMS: u64 = 8
+
 pub struct Place {
     pub open: bool = false
+    /// Folder of the photos.
     pub folder: str = ""
+    pub recursive: bool = true
     pub name: str = ""
+    /// Where the album is created: beside the photos, unless the user says otherwise.
     pub place: str = ""
+    /// What the folder has; `.None` while it is being looked at.
+    pub look: Option<apheresis.session.Look> = .None
+    /// The folder has an album already, and the user wants another one.
+    pub again: bool = false
 }
 
-pub fn Place.ready(p: Place) -> bool { !p.name.trim().is_empty() && p.place != "" }
+/// Everything is said, and the folder is not known to be empty or missing.
+pub fn Place.ready(p: Place) -> bool {
+    let nothing = p.look is .Some(look) && look.photos == 0
+    p.folder != "" && p.place != "" && !p.name.trim().is_empty() && !nothing
+}
 
-/// The album is created once, with what the dialog says.
+/// The folder has albums, and the user has not said whether to open one or to import it again.
+pub fn Place.must_choose(p: Place) -> bool { p.look is .Some(look) && !look.albums.is_empty() && !p.again }
+
+/// A folder to import. The folder of an album opens it.
+pub fn State.import_folder(mut s: State, chosen: str) {
+    let folder = apheresis.normal_folder(chosen)
+    if apheresis.is_album_folder(folder) {
+        s.open_album(folder)
+        return
+    }
+    s.place = Place { open: true, folder: folder.clone(), name: apheresis.folder_name(folder), place: folder }
+    s.look_at_folder()
+}
+
+fn State.look_at_folder(mut s: State) {
+    s.place.look = .None
+    s.outbox.push(.Session(.LookAt { folder: s.place.folder.clone(), recursive: s.place.recursive }))
+}
+
+fn State.toggle_subfolders(mut s: State) {
+    s.place.recursive = !s.place.recursive
+    if s.place.folder != "" { s.look_at_folder() }
+}
+
+/// An answer about another folder, or about a card already closed, is too late.
+fn State.looked(mut s: State, look: apheresis.session.Look) {
+    let expected = s.place.open && look.folder == s.place.folder && look.recursive == s.place.recursive
+    if expected { s.place.look = .Some(look.clone()) }
+}
+
+/// Another album of a folder that has one gets a name of its own.
+fn State.import_again(mut s: State) {
+    let .Some(look) = s.place.look else { return }
+    s.place.again = true
+    s.place.name = "${s.place.name.trim()} ${look.albums.len() + 1}"
+}
+
+/// The album is created once, with what the card says.
 pub fn State.create_album(mut s: State) {
-    if !s.place.open || !s.place.ready() { return }
-    s.outbox.push(.Session(.Create { folder: s.place.folder.clone(), name: s.place.name.trim(), place: s.place.place.clone() }))
+    let p = s.place
+    if !p.open || !p.ready() || p.must_choose() { return }
+    s.outbox.push(.Session(.Create {
+        folder: p.folder.clone(),
+        name: p.name.trim(),
+        place: p.place.clone(),
+        recursive: p.recursive,
+    }))
     s.place = Place {}
+}
+
+pub fn State.open_album(mut s: State, root: str) {
+    s.picker = .None
+    s.place = Place {}
+    if s.album is .Some(open) && open.root == root { return }
+    s.outbox.push(.Session(.OpenAlbum(root.clone())))
+}
+
+/// The last albums that can still be read, without the open one.
+pub fn State.recent_albums(s: State) -> Vec<apheresis.session.AlbumEntry> {
+    let open = if s.album is .Some(a) { a.root.clone() } else { "" }
+    let readable: Vec<apheresis.session.AlbumEntry> = [(a.clone()) for a in s.albums if a.folder.is_some() && a.root != open]
+    [(readable[i].clone()) for i in 0..std.num.min(readable.len(), RECENT_ALBUMS)]
 }

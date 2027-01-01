@@ -1,0 +1,107 @@
+namespace apheresis.mac
+
+// Joins the window with the menu bar, the toolbar and the sidebar of macOS, once per turn.
+
+/// Added to the number of an entry chosen with Command held.
+const WITH_COMMAND: i32 = 1 << 30
+
+/// What the system shows now; it is written again only when it changes.
+pub struct Desk {
+    dressed: bool = false
+    menu_bar: str = ""
+    toolbar: str = ""
+    about: str = ""
+    side: f64 = -1.0
+    working: bool = false
+}
+
+pub fn runs_here() -> bool { std.os.target() == .MacOs }
+
+/// Shows what changed and does what the user chose. `true` when there was something to do.
+pub fn turn(
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
+    mut s: apheresis.app.State
+    mut desk: Desk
+) -> bool needs { ui.WindowHost, apheresis.system.Native } {
+    let window = r.window_handle(.Photos)
+    if window == 0 { return false }
+    if !desk.dressed {
+        apheresis.system.Native.mac_dress(window)
+        desk.dressed = true
+    }
+    let settings = r.window_handle(.Settings)
+    if settings != 0 { apheresis.system.Native.mac_settings(settings) }
+    let changed = false
+    let bar = apheresis.app.menu_bar(s)
+    let tools = apheresis.app.toolbar(s)
+    // An answer is about the menus the user saw, so it comes before the new ones.
+    for answer in answers() {
+        let menu = if answer >= apheresis.app.TOOLBAR_FIRST { tools } else { bar }
+        let .Some(msg) = menu.message(answer) else { continue }
+        send(mut r, mut s, move msg)
+        changed = true
+    }
+    if open_list(mut r, mut s) { changed = true }
+    show(s, mut desk, window, bar, tools)
+    changed
+}
+
+fn answers() -> Vec<u64> needs { apheresis.system.Native } {
+    let out: Vec<u64> = []
+    loop {
+        let n = apheresis.system.Native.mac_chosen()
+        if n <= 0 { return out }
+        out.push(n.to_u64())
+    }
+}
+
+fn send(
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
+    mut s: apheresis.app.State
+    move msg: apheresis.app.Msg
+) needs { ui.WindowHost } {
+    let _ = r.send(mut s, .Photos, move msg, |mut st, move m, mut cmds| apheresis.app.update(mut st, move m, mut cmds))
+}
+
+/// Opens the list a control asked for and waits until the user chooses or closes it.
+fn open_list(
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
+    mut s: apheresis.app.State
+) -> bool needs { ui.WindowHost, apheresis.system.Native } {
+    let .Some((which, at)) = s.list else { return false }
+    s.list = .None
+    let window = r.window_handle(if apheresis.app.in_settings(which) { .Settings } else { .Photos })
+    let list = apheresis.app.native_list(s, which)
+    let n = apheresis.system.Native.mac_pop_up(window, std.bytes.of_str(list.text), at.x, at.y, at.w, at.h)
+    let more = n >= WITH_COMMAND
+    let .Some(msg) = list.message((if more { n - WITH_COMMAND } else { n }).to_u64()) else { return true }
+    send(mut r, mut s, if more { apheresis.app.adding(move msg) } else { move msg })
+    true
+}
+
+fn show(
+    s: apheresis.app.State
+    mut desk: Desk
+    window: u64
+    bar: apheresis.app.Entries
+    tools: apheresis.app.Entries
+) needs { apheresis.system.Native } {
+    if bar.text != desk.menu_bar {
+        apheresis.system.Native.mac_menu_bar(std.bytes.of_str(bar.text))
+        desk.menu_bar = bar.text.clone()
+    }
+    let about = s.window_about()
+    if tools.text != desk.toolbar || about != desk.about {
+        apheresis.system.Native.mac_toolbar(window, std.bytes.of_str(tools.text), std.bytes.of_str(about))
+        desk.toolbar = tools.text.clone()
+        desk.about = about
+    }
+    if s.is_working() != desk.working {
+        desk.working = s.is_working()
+        apheresis.system.Native.mac_working(if desk.working { 1 } else { 0 })
+    }
+    if s.side_w() != desk.side {
+        desk.side = s.side_w()
+        apheresis.system.Native.mac_sidebar(desk.side.to_f32())
+    }
+}

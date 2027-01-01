@@ -8,6 +8,8 @@ fn shortcuts(mut v: ui.View<Msg>, s: State) {
     v.key(.Char { ch: 'y' }, ctrl, .Redo)
     v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
     v.key(.Char { ch: 'o' }, ctrl, .ChooseFolder)
+    v.key(.Char { ch: 'n' }, ctrl, .NewAlbum)
+    v.key(.Char { ch: 's' }, ctrl, .SaveChanges)
     v.key(.Char { ch: 'q' }, ctrl, .Quit)
     v.key(.Char { ch: ',' }, ctrl, .OpenSettings)
     if s.comparing {

@@ -1,0 +1,48 @@
+namespace apheresis.app
+
+// Workspaces: which filters the panel offers. Every change is saved at once.
+
+/// Filters that count now: chosen, turned on and in sight.
+pub fn State.filters_in_use(s: State) -> apheresis.filters.State { s.shelf.layout.in_use(s.filters) }
+
+fn State.workspace_changed(mut s: State) {
+    let text = std.json.encode(s.shelf)
+    s.save(WORKSPACES, text)
+    s.show_from_top()
+}
+
+fn State.toggle_filtering(mut s: State) {
+    s.shelf.layout.filtering = !s.shelf.layout.filtering
+    s.picker = .None
+    s.workspace_changed()
+}
+
+fn State.toggle_offered(mut s: State, field: apheresis.filters.Field) {
+    s.shelf.layout.toggle(field)
+    s.workspace_changed()
+}
+
+fn State.pick_workspace(mut s: State, name: str) {
+    s.shelf.pick(name)
+    s.workspace_changed()
+}
+
+fn State.revert_workspace(mut s: State) {
+    s.shelf.revert()
+    s.workspace_changed()
+}
+
+/// Forgets the workspace in use and goes back to the original one.
+fn State.delete_workspace(mut s: State) {
+    s.shelf.forget(s.shelf.name.clone())
+    s.revert_workspace()
+}
+
+fn State.save_workspace(mut s: State) {
+    let .Some(typed) = s.naming else { return }
+    let name = typed.trim()
+    if name.is_empty() { return }
+    s.shelf.save(name)
+    s.naming = .None
+    s.workspace_changed()
+}

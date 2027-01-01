@@ -33,6 +33,6 @@ done:
     if (SUCCEEDED(init)) CoUninitialize();
     return result;
 }
-#else
+#elif !defined(__APPLE__)
 int32_t apheresis_choose_folder(uint8_t *out, size_t cap) { (void)out; (void)cap; return -1; }
 #endif

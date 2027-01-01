@@ -17,14 +17,14 @@ test "zooming keeps the point under the pointer" {
     let v = View { zoom: 2.0, cx: 0.4, cy: 0.45 }
     let next = zoom_at(v, 4.0, 100.0, 80.0, photo, pane)
     let was = v.cx - 100.0 / rendered(photo, pane, v).w
-    assert (next.cx - 100.0 / rendered(photo, pane, next).w - was).abs() < 0.000001
+    std.test.assert_close("the point under the pointer", next.cx - 100.0 / rendered(photo, pane, next).w, was, 0.000001)
 }
 
 test "100 % is one image pixel per screen pixel, also on scaled displays" {
     let pane = Size { w: 400.0, h: 300.0 }
     let photo = Size { w: 8256.0, h: 5504.0 }
     let z = actual_pixels(photo, pane, 2.0)
-    assert (pixel_ratio(photo, pane, View { zoom: z }, 2.0) - 1.0).abs() < 0.000001
+    std.test.assert_close("one pixel for one", pixel_ratio(photo, pane, View { zoom: z }, 2.0), 1.0, 0.000001)
     assert max_zoom(photo, pane) > z
     assert max_zoom(Size { w: 300.0, h: 200.0 }, pane) == ZOOM_MAX
 }
@@ -33,10 +33,11 @@ test "a crop frame is covered with photo" {
     let pane = Size { w: 400.0, h: 300.0 }
     let photo = Size { w: 4000.0, h: 6000.0 }
     let ratio = parse_ratio("16:9")
-    assert ((ratio ?? 0.0) - 16.0 / 9.0).abs() < 0.000001
+    std.test.assert_close("ratio", ratio ?? 0.0, 16.0 / 9.0, 0.000001)
     assert parse_ratio("none").is_none() && parse_ratio("0:4").is_none()
     let f = crop_frame(pane, ratio ?? 1.0)
-    assert f.h <= pane.h && (f.w / f.h - 16.0 / 9.0).abs() < 0.000001
+    assert f.h <= pane.h
+    std.test.assert_close("ratio of the frame", f.w / f.h, 16.0 / 9.0, 0.000001)
     let v = displayed(View {}, photo, pane, ratio)
     let r = rendered(photo, pane, v)
     assert v.zoom > 1.0 && r.w >= f.w - 0.5 && r.h >= f.h - 0.5

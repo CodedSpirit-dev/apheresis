@@ -1,0 +1,85 @@
+namespace apheresis.app
+
+// The toolbar of macOS: few buttons, the ones of the screen in sight, and the main one at the end.
+// The role of an entry names its place.
+
+const TOOLBAR_FIRST: u64 = 1000
+
+pub fn toolbar(s: State) -> Entries {
+    let e = Entries { first: TOOLBAR_FIRST }
+    let free = !has_dialog(s)
+    e.add(Entry { title: "", role: "flexible" })
+    e.add(Entry {
+        title: s.title(if s.side_hidden { .MenuShowSide } else { .MenuHideSide })
+        msg: .Some(.ToggleSidebar)
+        role: "sidebar"
+        symbol: "sidebar.left"
+    })
+    e.add(Entry { title: "", role: "separator" })
+    if s.cutting().is_some() {
+        cutter_tools(mut e, s, free)
+    } else if s.comparing {
+        comparison_tools(mut e, s, free)
+    } else {
+        grid_tools(mut e, s, free)
+    }
+    e
+}
+
+fn grid_tools(mut e: Entries, s: State, free: bool) {
+    let n = s.marked.len()
+    let unsaved = s.unsaved()
+    e.add(Entry { title: "", role: "flexible" })
+    e.menu(s.title(.MainRatio), "ratio", "crop") { mut e => ratio_entries(mut e, s) }
+    e.add(Entry {
+        title: if unsaved > 0 { s.title1(.MainSave, "n", "$unsaved") } else { s.title(.MenuSave) }
+        msg: .Some(.SaveChanges)
+        role: "save"
+        symbol: "square.and.arrow.down"
+        enabled: free && unsaved > 0 && !s.editor.busy
+    })
+    e.line()
+    e.add(Entry {
+        title: s.title1(.MainCompare, "n", "$n")
+        msg: .Some(.Compare)
+        role: "compare"
+        enabled: free && n >= 2 && n <= 4
+        prominent: true
+    })
+}
+
+fn comparison_tools(mut e: Entries, s: State, free: bool) {
+    let linked = s.compare.linked
+    e.add(Entry { title: s.title(.CompareClose), msg: .Some(.CloseCompare), role: "back", symbol: "chevron.left", enabled: free })
+    e.add(Entry { title: "", role: "flexible" })
+    e.add(Entry {
+        title: s.title(if linked { .CompareSyncDisable } else { .CompareSyncEnable })
+        msg: .Some(.ToggleLink)
+        role: "link"
+        symbol: if linked { "link" } else { "link.badge.plus" }
+        enabled: free
+    })
+    e.menu(s.title(.CompareCrop), "ratio", "crop") { mut e => ratio_entries(mut e, s) }
+    e.add(Entry {
+        title: s.title(.CompareReset)
+        msg: .Some(.ResetViews)
+        role: "reset"
+        symbol: "arrow.counterclockwise"
+        enabled: free
+    })
+}
+
+fn cutter_tools(mut e: Entries, s: State, free: bool) {
+    let c = s.cutter
+    e.add(Entry { title: s.title(.CutClose), msg: .Some(.CloseCutter), role: "back", symbol: "chevron.left", enabled: free })
+    e.add(Entry { title: "", role: "flexible" })
+    if c.ids.len() < 2 { return }
+    e.add(Entry { title: s.title(.CutPrevious), msg: .Some(.CutStep(false)), role: "previous", symbol: "chevron.up", enabled: c.at > 0 })
+    e.add(Entry {
+        title: s.title(.CutNext)
+        msg: .Some(.CutStep(true))
+        role: "next"
+        symbol: "chevron.down"
+        enabled: c.at + 1 < c.ids.len()
+    })
+}

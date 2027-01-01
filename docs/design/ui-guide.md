@@ -1,98 +1,107 @@
-# Guía visual — Apheresis (referencia de UI)
+# Visual guide: Apheresis
 
-Fuente: maqueta enviada por el usuario el 2026-09-23 ("guía visual de como se debe ver").
-Esta maqueta **es la especificación visual** de la interfaz. Donde el documento ODD y la
-maqueta pudieran divergir en micro-detalle visual, manda la maqueta; la semántica funcional
-la manda `odd/tasks/photo-culling.md`.
+Source: the mockup the user sent on 2026-09-23, and the changes the user asked for later. This guide is the visual
+specification of the window. If it and `odd/tasks/photo-culling.md` differ in a visual detail, this guide wins;
+that document decides what things mean. Texts in quotes are the Spanish ones of the window, which also exists in
+English.
 
-## Composición general
+## Composition
 
-- Tema **oscuro, sobrio, centrado en las fotos**. Fondo casi negro, paneles un punto más
-  claros, bordes finos grises, esquinas redondeadas moderadas (≈10–12 px tarjetas, ≈8 px
-  controles).
-- Paleta: fondo página `#0A0A0B` · panel/sidebar `#0E0E10` · tarjeta `#131316` · borde
-  `#232327` · texto `#EDEDEF` · texto atenuado `#8A8A93` · **acento ámbar `#E3B341`**
-  (estrellas, valor de Similitud, checks activos, borde de foto activa) · botón primario
-  blanco `#F5F5F5` con texto oscuro.
-- Tipografía sans del sistema (Inter-like). H1 ≈ 30 px semibold; "eyebrow" 11 px en
-  mayúsculas y tracking amplio, atenuado; cuerpo 13–14 px.
+- **Sober, centred on the photos.** Panels one step apart from the background, thin grey borders,
+  corners of 10 to 12 px on cards and 8 px on controls.
+- **Theme:** dark by default, light, or the one of the system. The title bar follows it.
+- **Dark palette:** page `#0A0A0B`, panel `#111114`, card `#18181C`, border `#34343A`, text `#F2F2F4`, muted text
+  `#A8A8B2`, amber `#E3B341`.
+- **Light palette:** page `#F4F4F6`, panel and card `#FFFFFF`, border `#CFCFD6`, text `#1B1B1F`, muted text `#5A5A64`.
+- **Colour:** "A" is the one of Apheresis: amber for what is chosen and red for the main action. Any of the other eight
+  colours takes both places. Stars are always amber.
+- **Contrast:** high contrast darkens lines and secondary text, or lightens them in the dark theme. It is also used when
+  the system asks for it. Main and secondary text have at least 4.5:1 and, in high
+  contrast, 7:1; a test measures every combination. Text in the chosen colour and on buttons may have less.
+- Text over a photo is white in every theme.
+- **Sizes:** the window goes from 960 × 600 to the whole screen. The buttons of a dialog stay in sight and what is above
+  them scrolls.
+- Sans-serif type of the system. Title 28 px semibold; body 12 to 14 px.
+- Everything that can be clicked shows the hand cursor.
 
-## Barra superior
+## Top bar
 
-- Izquierda: marca (icono circular tipo apertura/globo) + wordmark **APHERESIS** en mayúsculas,
-  después los menús **Archivo · Edición · Ver** y el botón **Ajustes** (`Ctrl+,`). El título de la ventana es solo
-  `Apheresis`.
-- Derecha: etiqueta atenuada `Prototipo interactivo · datos de ejemplo` → en la app real,
-  badge visible solo cuando hay datos de demostración, marcados **claramente como demo**.
+- Left: round icon, **APHERESIS**, and the menus **Archivo · Edición · Ver** and **Ajustes** (`Ctrl+,`). The title
+  of the window is only `Apheresis`.
+- Right: folder of the photos and how many it has.
+- **Archivo**: `Álbum nuevo…`, `Importar carpeta…`, recent albums, `Regenerar vistas previas`, `Salir`.
+- **Ver**: `Workspaces`, which opens its list beside the menu when the pointer goes over it; ratios; fit and 100 %.
 
-## Barra lateral (orden exacto, de arriba abajo)
+## Side panel, from top to bottom
 
-1. **Selector de álbum** (Select shadcn-vue): nombre visible, p. ej. `Milo · tarde en el
-   parque`, con chevron. Cambia el álbum activo.
-2. **Álbumes** — fila con icono de carpeta y contador (`3`). Abre la gestión de álbumes
-   (abrir, añadir, renombrar, cerrar, respaldar, restaurar).
-3. **Similitud** — slider shadcn-vue con etiqueta `Similitud`, **valor actual visible a la
-   derecha en ámbar** (p. ej. `75 %`), extremos rotulados `0 %` (izq.) y `100 %` (der.)
-   debajo del track. Línea de ayuda: `2 grupos · demo` (resultados del agrupamiento actual;
-   el sufijo `demo` solo con datos de ejemplo).
-4. **Sesión** — vistas de trabajo:
-   - `Selección` (icono de cuadrícula) con contador (`8`) y estado activo con caja sutil.
-   - `Favoritas` (icono estrella).
-   - `Descartadas` (icono de círculo con barra).
-5. **Filtros** — sección permanente:
-   - Cabecera `Filtros` + acción `Limpiar` a la derecha (`Limpiar filtros` restablece todos
-     los filtros, la vista rápida y la carpeta).
-   - Ayuda: `Ctrl / ⌘ + clic para varios`.
-   - **Siete desplegables, en este orden**: `Cámara`, `Lente`, `ISO`, `Apertura`, `Velocidad de disparo`, `Fecha de
-     captura`, `Formato del archivo`. Disparador muestra `Todos`, un valor o el número de
-     seleccionados (p. ej. `2 seleccionados`).
-   - Los filtros complementarios (selección, revisión, agrupadas, sin grupo, duplicados
-     exactos, carpeta de origen) se ofrecen aparte, **sin duplicar los desplegables**.
-   - **Estrellas**, siempre visible: `Todas`, `Con ★`, `Sin ★` y de `1★` a `5★`, cada una con su número de fotos.
-6. **Metadatos** — panel de edición/lectura (debajo de Filtros, según el requisito).
+It scrolls with the wheel and with its bar.
 
-## Área principal
+1. **Album**: list to change the open album.
+2. **Álbumes**: how many there are.
+3. **Sesión**: `Selección`, `Favoritas`, `Descartadas`, each with its count.
+4. **Vista rápida** and **Carpeta de origen**.
+5. **Estrellas**, always in sight: `Todas`, `Con ★`, `Sin ★`, and `1★` to `5★`, each with its count.
+6. **Similitud**: slider from 0 to 100 %, its value in amber, and the number of groups.
+7. **Filtros**: an eye that turns them on and off, `+` to choose which ones are offered, and `Limpiar`. Seven lists,
+   in this order: camera, lens, ISO, aperture, shutter speed, capture date, file format. `Ctrl / ⌘ + clic` chooses
+   several values. Turned off, the filters keep their values and hide no photo.
+8. **Metadatos** of the active photo.
 
-- Eyebrow en mayúsculas con el álbum activo: `MILO · TARDE EN EL PARQUE`.
-- H1 `Revisar sesión` y, a la derecha, botón primario `Comparar (2)` con icono de columnas;
-  el contador = fotos marcadas para comparar.
-- Subtítulo: `8 fotos visibles`. Con filtros: `2 de 8 fotos`, los filtros activos en ámbar y `Limpiar filtros`.
-  Mientras se crean las copias HD, su avance (`HD 136 / 1882`). Al cambiar un filtro se vuelve a la primera foto.
-- **Grupos expandibles**: cabecera `01 · Tomas similares` (índice de dos dígitos + título
-  del grupo) y, a la derecha, **visibles/total** (`5 de 5 fotos`) — cuando un filtro oculta
-  parte de un grupo se muestra esa fracción.
-- **Barras visibles**: la vertical a la derecha de lo que mueve (fotos y panel lateral); abajo, la
-  horizontal comparte franja con el deslizador del tamaño de las fotos. La foto en pantalla se conserva
-  al cambiar el tamaño o llegar grupos nuevos.
-- **Cuadrícula de tarjetas** (2 columnas en el ancho de la maqueta; responsiva y
-  virtualizada en la app):
-  - Imagen arriba (miniatura).
-  - **Check cuadrado superpuesto arriba a la izquierda** de la imagen: selección para
-    comparar. Activo = relleno ámbar con check.
-  - Pie de tarjeta: nombre de archivo (`DSC0842.ARW`) + pequeño indicador a la derecha
-    (interpretación: estado de escritura de metadatos — pendiente/conflicto/error — con
-    tooltip; nunca decorativo).
-  - **Fila de estrellas siempre visible**: 5 iconos, llenos en ámbar según la calificación
-    del usuario (0–5) y vacíos después. Ejemplos de la maqueta: 3★, 5★, 3★, 2★, 1★.
-- **Foto activa**: borde ámbar de 2 px alrededor de la tarjeta (p. ej. `DSC0843.ARW`).
-- Se muestran los cinco formatos con su extensión real: `.ARW`, `.JPG`, `.NEF`, `.PNG` (y
-  `.WEBP`).
-- Botón circular flotante inferior-centro con flecha ↓: avance al siguiente grupo/porción de
-  la cuadrícula (afordancia de scroll, sutil).
+## Main area
 
-## Ajustes y primer uso
+- Name of the album as the user wrote it, and title `Revisar sesión`.
+- Right: `Guardar (n)`, only while there are changes that are not in the files, and the red button `Comparar (n)`.
+- Under the title: `8 fotos visibles`. With filters: `2 de 8 fotos`, the active filters in amber and
+  `Limpiar filtros`. While HD copies are made, their progress. A new filter shows the first photo.
+- **Groups**: `01 · Tomas similares` and, on the right, how many of its photos are shown.
+- **Cards**: picture, tick box to mark the photo at its top left, file name, an amber dot while its changes are not
+  saved, five stars and the bin. The **active photo** has an amber border of 2 px. It is always a photo in sight: if
+  it is discarded or filtered out, the next one takes its place.
+- A photo that cannot be read says so on its card, in the language of the window.
+- **Bars**: the vertical one at the right of what it moves. The horizontal one shares the bottom strip with the
+  slider for the size of the photos. The photo on screen stays when the size changes or groups arrive.
+- **Wheel**: it moves smoothly and stops softly. With `Alt` (`Option` on a Mac) it moves sideways.
+- A round button with `↓` goes to the next group. It is there only when there is one below.
+- An empty view says `No hay fotos en esta vista.` If filters empty it, it offers to clear them.
 
-- **Ajustes** es un diálogo con tres partes: Idioma, Visualización (interruptor HD, límite del 40 al 100 % y espacio
-  ocupado) y Motor y rendimiento (quién dibuja la ventana y uso del procesador). La opción elegida lleva borde ámbar.
-- **Primer uso:** antes de cualquier otro diálogo se elige idioma: sistema, español o inglés.
+## New album
 
-## Estados y semántica visibles
+A card with the folder of the photos, whether to include subfolders, how many photos and how much they take, the name
+of the album and where to keep it. `Crear álbum` waits until there is a name and photos. For a folder that has an
+album, the card offers to open it or to import the folder again.
 
-- `Similitud` inicial **75 %**, guardada por álbum; 0–100 % con respuesta durante el
-  arrastre. Es un índice de similitud visual, **no** porcentaje de píxeles iguales ni
-  probabilidad de JEV.
-- Sin datos de un metadato → `Sin datos`, filtrable.
-- El badge `datos de ejemplo` solo aparece con datos demo; nunca confundir con fotografías
-  reales.
-- Orden de controles en la barra superior de Comparar (fuera de esta maqueta, ver T09/T10):
-  enlazar vistas → visualizar recorte → restablecer vista.
+## Settings and first use
+
+- **Ajustes** has three parts: language, display (HD, its limit from 40 to 100 % and the space it takes), and engine
+  (what draws the window and how much processor to use). The chosen option has an amber border.
+- **First use:** before any other dialog, the user chooses the language: system, Spanish or English.
+
+## Meaning
+
+- Similarity starts at **75 %** and is kept with each album. It is an index of visual similarity, **not** a percentage
+  of equal pixels.
+- A photo without some metadata shows `Sin datos`, which can be used as a filter.
+- Order of the controls in Compare: link views, show a ratio, reset the view.
+
+## macOS
+
+On a Mac the window follows the [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines)
+of Apple, and this section wins over the previous ones. The content is the same; what changes is who draws it.
+
+- **Drawn by the system:** menu bar, toolbar, sidebar material, window buttons, lists (pop-up menus), contextual menu
+  of a photo and folder dialog. They change with the version of macOS: on macOS 26 and later they are Liquid Glass.
+- **Menu bar:** Apheresis, File, Edit, View, Photo, Window and Help. It has everything the program does. What cannot be
+  done now is dimmed, never hidden. `…` only where more data is asked for.
+- **Title:** what the window shows (album, `Comparar`, `Recortar`), with the count or the file name under it.
+- **Toolbar:** sidebar button, back button in Compare and Crop, and few tools. The main action is last and has the
+  accent colour.
+- **Colours:** the accent colour the user chose in System Settings replaces red and amber. Stars and the dot of
+  pending changes stay amber. In the dark theme the page is `#1E1E1E`, the panel `#282828` and the
+  card `#323232`; in the light one the system and the program share white and its greys. The theme and the colour of
+  Settings also reach the menus, the sidebar and the toolbar.
+- **Controls:** buttons of 24 px, sliders, switches and lists with the shape of the system. The pointer stays an arrow.
+- **Dialogs** have no cross: their last row has the button to leave and the main one.
+- **Settings** is a window (`⌘,`) with boxes of rows: name on the left and control on the right.
+- **English titles and buttons** use the capitals of Apple: `Show the Photos in a Ratio`.
+- **Icon:** an aperture with an amber centre, drawn by `native/macos/bundle/icon.m` on the grid of Apple. It uses no SF
+  Symbols, because their licence does not allow it.

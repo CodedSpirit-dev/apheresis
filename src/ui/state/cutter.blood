@@ -47,11 +47,13 @@ pub fn State.card_ratio(s: State, id: str) -> Option<f64> {
 
 /// Height of the crop screen around the photo.
 pub const CUT_HEAD: f64 = 190.0
+/// On macOS the title is in the toolbar.
+fn State.cut_head(s: State) -> f64 { if s.look.mac { CUT_HEAD - 44.0 } else { CUT_HEAD } }
 
 /// Room for the photo on the crop screen.
 pub fn State.cut_pane(s: State) -> apheresis.compare.Size {
-    let w = s.win.w.to_f64() - SIDE_W - COMPARE_PAD * 2.0
-    let h = s.win.h.to_f64() - TOP_H - COMPARE_PAD * 2.0 - CUT_HEAD
+    let w = s.win.w.to_f64() - s.side_w() - COMPARE_PAD * 2.0
+    let h = s.win.h.to_f64() - s.top_h() - COMPARE_PAD * 2.0 - s.cut_head()
     apheresis.compare.Size { w: if w < 40.0 { 40.0 } else { w.floor() }, h: if h < 40.0 { 40.0 } else { h.floor() } }
 }
 

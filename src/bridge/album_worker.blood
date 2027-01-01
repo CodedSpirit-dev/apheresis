@@ -1,57 +1,61 @@
 namespace apheresis.session
 
-// The worker that owns the open album: which folder is open and what runs next.
+// The worker that owns the open album: which album is open and what runs next.
 
-pub fn album_root(data: str, folder: str) -> str {
-    std.path.join(std.path.join(data, "albums"), apheresis.content_hash(folder)[0..16].clone())
-}
-
-/// The open album is locked, so its folder comes from `open` instead of its database.
-fn list_albums(dirs: Dirs, open: Option<(str, str)>) -> Vec<AlbumEntry> needs { std.sys.Fs } fails { apheresis.Error } {
-    let out: Vec<AlbumEntry> = []
-    for a in apheresis.registry.load(dirs.data)?.albums {
-        let folder: Option<str> = if open is .Some(o) && o.0 == a.id {
-            .Some(o.1.clone())
-        } else {
-            (try apheresis.album.primary_root(a.path)).ok() ?? .None
-        }
-        out.push(AlbumEntry { id: a.id.clone(), name: a.name.clone(), folder })
-    }
-    out
-}
-
-struct Folder {
-    path: str
-    recursive: bool
+/// The album to open: one that exists, or a new one for a folder of photos.
+struct Target {
+    /// Folder of the album; empty for a new one.
+    root: str = ""
     /// Forget the previews and build them again.
     fresh: bool = false
-    /// Name of the album and folder for its previews, when the user has just chosen them.
+    source: apheresis.container.Source = apheresis.container.Source { folder: "", recursive: true }
     name: str = ""
     place: str = ""
 }
 
-/// Asks where the previews of a folder go when it is not known. `true` when it has to be asked.
-fn ask_place(dirs: Dirs, folder: str, out: std.sync.Channel<Event>) -> bool needs { std.sys.Fs } {
-    // A wrong path fails when it is opened.
-    if !apheresis.system.is_dir(folder) { return false }
-    let known = apheresis.registry.Registry {}
-    if (try apheresis.registry.load(dirs.data)).ok() is .Some(r) { known = r }
-    let name = apheresis.folder_name(folder)
-    let place = std.path.join(dirs.data, "previews")
-    if known.at(album_root(dirs.data, folder)) is .Some(e) {
-        name = e.name.clone()
-        if e.previews != "" {
-            if apheresis.system.is_file(e.previews) { return false }
-            place = apheresis.parent(e.previews)
+/// The album that is open, and the folder of its photos.
+struct Current { root: str, folder: str }
+
+/// The albums known, the last one opened first. The open one is locked, so its folder comes from
+/// `current` instead of its database.
+fn list_albums(dirs: Dirs, current: Option<Current>) -> Vec<AlbumEntry> needs { std.sys.Fs } fails { apheresis.Error } {
+    let out: Vec<AlbumEntry> = []
+    for a in apheresis.registry.load(dirs.data)?.albums {
+        let folder: Option<str> = if current is .Some(open) && open.root == a.path {
+            .Some(open.folder.clone())
+        } else {
+            (try apheresis.album.primary_root(a.path)).ok() ?? .None
         }
+        out.push(AlbumEntry { root: a.path.clone(), name: a.name.clone(), folder })
     }
-    emit(out, Event.AskPlace { folder: folder.clone(), name, place })
-    true
+    out
 }
 
-/// A folder with the name and the place the user has just chosen for its album.
-fn chosen_folder(folder: str, name: str, place: str) -> Folder {
-    Folder { path: apheresis.normal_folder(folder), recursive: true, name: name.clone(), place: place.clone() }
+/// Albums of a folder of photos: the ones known, and the ones it brings from another computer.
+fn albums_of(dirs: Dirs, folder: str, current: Option<Current>) -> Vec<AlbumEntry> needs { std.sys.Fs } {
+    let known = (try list_albums(dirs, current)).ok() ?? []
+    let out: Vec<AlbumEntry> = [(a.clone()) for a in known if (a.folder ?? "") == folder]
+    for root in apheresis.container.albums_in(folder) {
+        let listed = false
+        for a in out { if a.root == root { listed = true } }
+        if listed { continue }
+        let (name, _) = apheresis.split_name(apheresis.folder_name(root))
+        out.push(AlbumEntry { root: root.clone(), name, folder: .Some(folder.clone()) })
+    }
+    out
+}
+
+/// What a folder has. One that cannot be read has no photos; importing it says why.
+fn look_at(
+    dirs: Dirs
+    folder: str
+    recursive: bool
+    current: Option<Current>
+) -> Look needs { std.sys.Fs } {
+    let files = (try apheresis.importer.scan(folder, recursive)).ok() ?? []
+    let bytes: u64 = 0
+    for f in files { bytes += f.size }
+    Look { folder: folder.clone(), recursive, photos: files.len(), bytes, albums: albums_of(dirs, folder, current) }
 }
 
 pub fn review(
@@ -60,16 +64,16 @@ pub fn review(
     cmds: std.sync.Channel<Cmd>
     out: std.sync.Channel<Event>
 ) needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } {
-    let next: Option<Folder> = .None
+    let next: Option<Target> = .None
     loop {
-        let .Some(folder) = next else {
+        let .Some(target) = next else {
             let got = try cmds.recv()
             let .Ok(cmd) = move got else { return }
-            next = choose_folder(dirs, cmd, out)
+            next = answer(dirs, cmd, .None, out)
             continue
         }
-        emit(out, Event.Opening { folder: folder.path.clone() })
-        let ended = try review_folder(dirs, store, folder, cmds, out)
+        emit(out, .Opening)
+        let ended = try review_album(dirs, store, target, cmds, out)
         // The user can move or delete the file as soon as its album closes.
         apheresis.card.PreviewFile.close(store)
         match ended {
@@ -83,67 +87,56 @@ pub fn review(
     }
 }
 
-/// Without an open album only these commands mean something. Returns the folder to open.
-fn choose_folder(dirs: Dirs, cmd: Cmd, out: std.sync.Channel<Event>) -> Option<Folder> needs { std.sys.Fs } {
+/// The commands that work with or without an open album. Returns the album to open.
+fn answer(
+    dirs: Dirs
+    cmd: Cmd
+    current: Option<Current>
+    out: std.sync.Channel<Event>
+) -> Option<Target> needs { std.sys.Fs } {
     match cmd {
-        .Open { folder, recursive } => {
-            let path = apheresis.normal_folder(folder)
-            if ask_place(dirs, path, out) { .None } else { .Some(Folder { path, recursive }) }
+        .OpenAlbum(root) => return .Some(Target { root: root.clone() })
+        .Create { folder, name, place, recursive } => {
+            let source = apheresis.container.Source { folder: apheresis.normal_folder(folder), recursive }
+            return .Some(Target { source, name: name.trim(), place: apheresis.normal_folder(place) })
         }
-        .Create { folder, name, place } => .Some(chosen_folder(folder, name, place))
+        .LookAt { folder, recursive } => emit(out, Event.Looked(look_at(dirs, folder, recursive, current)))
         .ListAlbums => {
-            send_albums(dirs, .None, out)
-            .None
+            match try list_albums(dirs, current) {
+                .Ok(list) => emit(out, Event.Albums(list))
+                .Err(e) => report(out, .Albums, e)
+            }
         }
-        _ => .None
+        _ => {}
     }
+    .None
 }
 
-fn send_albums(dirs: Dirs, open: Option<(str, str)>, out: std.sync.Channel<Event>) needs { std.sys.Fs } {
-    match try list_albums(dirs, open) {
-        .Ok(list) => emit(out, Event.Albums(list))
-        .Err(e) => report(out, .Albums, e)
-    }
-}
-
+/// Opens or creates the album and its previews, and puts it first in the list.
 fn open_album(
     dirs: Dirs
     store: std.sync.Mutex<apheresis.card.PreviewFile>
-    f: Folder
+    target: Target
 ) -> apheresis.album.Album needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
-    let root = album_root(dirs.data, f.path)
-    let name = f.name.trim()
-    if name.is_empty() { name = apheresis.folder_name(f.path) }
-    let known = apheresis.system.exists(apheresis.album.db_file(root))?
-    let a = if known { apheresis.album.open(root)? } else { apheresis.album.create(root, name)? }
+    let a = if target.root.is_empty() {
+        apheresis.container.create(target.source, target.name, target.place)?
+    } else {
+        apheresis.album.open(target.root)?
+    }
     errdefer apheresis.album.Album.close(move a)
     let registry = apheresis.registry.load(dirs.data)?
-    let changed = false
-    if registry.at(root).is_none() {
-        registry.add(apheresis.registry.Entry { id: a.id.clone(), name: a.name.clone(), path: root.clone() })?
-        changed = true
-    }
-    for i in 0..registry.albums.len() {
-        let e = registry.albums[i]
-        if e.path != root { continue }
-        if f.name.trim() != "" && f.name.trim() != a.name {
-            a.rename(f.name.trim())?
-            registry.albums[i].name = a.name.clone()
-            changed = true
-        }
-        if f.place != "" {
-            registry.albums[i].previews = apheresis.card.file_for(f.place, a.name, f.path)
-            changed = true
-        }
-        apheresis.card.open(store, registry.albums[i].previews, f.path)?
-    }
-    if changed { registry.save(dirs.data)? }
+    let previews = if registry.at(a.root) is .Some(known) { known.previews.clone() } else { "" }
+    let entry = apheresis.registry.Entry { id: a.id.clone(), name: a.name.clone(), path: a.root.clone(), previews }
+    apheresis.card.open(store, apheresis.container.previews_file(entry), a.root)?
+    registry.remember(entry)
+    registry.save(dirs.data)?
     a
 }
 
 /// The open album and its work in the background.
 struct Session {
-    folder: Folder
+    /// Folder of the photos.
+    folder: str
     history: apheresis.catalog.History = apheresis.catalog.History {}
     load: Load
     loading: bool = true
@@ -155,17 +148,18 @@ struct Session {
 fn prepare(
     mut a: apheresis.album.Album
     store: std.sync.Mutex<apheresis.card.PreviewFile>
-    folder: Folder
-    move files: Vec<apheresis.importer.FoundFile>
+    source: apheresis.container.Source
+    fresh: bool
 ) -> Load needs { std.sys.Fs } fails { apheresis.Error } {
-    if apheresis.rename.recover(mut a.db)? { files = apheresis.importer.scan(folder.path, folder.recursive)? }
+    let _ = apheresis.rename.recover(mut a.db)?
+    let files = apheresis.importer.scan(source.folder, source.recursive)?
     let cache = apheresis.album.cache_dir(a.root)
-    if folder.fresh {
+    if fresh {
         apheresis.card.clear(cache, store)
         apheresis.grouping.forget_descriptors(mut a.db)?
     }
     apheresis.card.clear_old(cache)
-    let root_id = apheresis.importer.register_root(mut a.db, folder.path)?
+    let root_id = apheresis.importer.register_root(mut a.db, source.folder)?
     // Writes interrupted by a crash go back to the queue.
     let _ = apheresis.export.recover_interrupted(mut a.db)?
     Load { root_id, files }
@@ -177,7 +171,7 @@ fn emit_opened(
     out: std.sync.Channel<Event>
 ) needs { std.sys.Fs } fails { apheresis.Error } {
     emit(out, Event.Opened {
-        album_id: a.id.clone(),
+        root: a.root.clone(),
         name: a.name.clone(),
         folder: folder.clone(),
         cache: apheresis.album.cache_dir(a.root),
@@ -189,21 +183,21 @@ fn emit_opened(
     })
 }
 
-/// Works on one album until another folder is asked for (returned) or the application ends.
-fn review_folder(
+
+/// Works on one album until another one is asked for (returned) or the application ends.
+fn review_album(
     dirs: Dirs
     store: std.sync.Mutex<apheresis.card.PreviewFile>
-    folder: Folder
+    target: Target
     cmds: std.sync.Channel<Cmd>
     out: std.sync.Channel<Event>
-) -> Option<Folder> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
-    // Looked at first: a wrong path must not leave an empty album behind.
-    let files = apheresis.importer.scan(folder.path, folder.recursive)?
-    let a = open_album(dirs, store, folder)?
+) -> Option<Target> needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    let a = open_album(dirs, store, target)?
     defer apheresis.album.Album.close(move a)
-    let load = prepare(mut a, store, folder, files)?
-    emit_opened(mut a, folder.path, out)?
-    let session = Session { folder: folder.clone(), load }
+    let source = apheresis.container.source(mut a)?
+    let load = prepare(mut a, store, source, target.fresh)?
+    emit_opened(mut a, source.folder, out)?
+    let session = Session { folder: source.folder.clone(), load }
     loop {
         match next_command(cmds, session.loading || session.analysing) {
             .Stop => return .None
@@ -216,7 +210,7 @@ fn review_folder(
     }
 }
 
-/// Carries out a command. Returns the folder to open next, when it asks for one.
+/// Carries out a command. Returns the album to open next, when it asks for one.
 fn Session.obey(
     mut x: Session
     mut a: apheresis.album.Album
@@ -224,18 +218,12 @@ fn Session.obey(
     store: std.sync.Mutex<apheresis.card.PreviewFile>
     cmd: Cmd
     out: std.sync.Channel<Event>
-) -> Option<Folder> needs { std.sys.Fs, std.sys.Random } {
+) -> Option<Target> needs { std.sys.Fs, std.sys.Random } {
     match cmd {
-        .Open { folder, recursive } => {
-            // The album stays open until there is an answer.
-            let path = apheresis.normal_folder(folder)
-            if !ask_place(dirs, path, out) { return .Some(Folder { path, recursive }) }
+        .OpenAlbum(_) | .Create { .. } | .LookAt { .. } | .ListAlbums => {
+            return answer(dirs, cmd, .Some(Current { root: a.root.clone(), folder: x.folder.clone() }), out)
         }
-        .Create { folder, name, place } => return .Some(chosen_folder(folder, name, place))
-        .RegeneratePreviews => {
-            return .Some(Folder { path: x.folder.path.clone(), recursive: x.folder.recursive, fresh: true })
-        }
-        .ListAlbums => send_albums(dirs, .Some((a.id.clone(), x.folder.path.clone())), out)
+        .RegeneratePreviews => return .Some(Target { root: a.root.clone(), fresh: true })
         .CancelLoad => {
             if x.loading { emit(out, Event.Loaded { cancelled: true }) }
             x.loading = false

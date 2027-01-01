@@ -21,15 +21,35 @@ pub enum Msg {
     ToggleMenu(Menu)
     ToggleMulti
     TogglePicker(Picker)
+    OpenList { which: Picker, at: ui.Rect }
+    /// The contextual menu of a photo.
+    PhotoMenu(str)
+    ToggleSidebar
     CloseMenu
     Quit
     ChooseFolder
+    NewAlbum
+    ToggleSubfolders
+    ImportAgain
+    ShowWorkspaces
+    PickWorkspace(str)
+    RevertWorkspace
+    DeleteWorkspace
+    NameWorkspace
+    SetWorkspaceName(str)
+    SaveWorkspace
+    CloseNaming
+    ToggleFiltering
+    ToggleOffered(apheresis.filters.Field)
     RegeneratePreviews
     OpenAlbum(str)
     CancelLoad
     OpenSettings
     CloseSettings
     SetLanguage(LangChoice)
+    SetTheme(Theme)
+    SetContrast(bool)
+    SetAccent(Accent)
     ToggleHd
     SetHdLimit(u64)
     ForgetHd
@@ -45,8 +65,9 @@ pub enum Msg {
     PickFilter { field: apheresis.filters.Field, value: str, additive: bool }
     ClearFilter(apheresis.filters.Field)
     ClearFilters
-    Scroll { dx: f64, dy: f64 }
-    ScrollSide(f64)
+    /// `notch` is a step of a wheel, and false for the small steps of a trackpad.
+    Scroll { dx: f64, dy: f64, notch: bool }
+    ScrollSide { dy: f64, notch: bool }
     DragBar { bar: Bar, at: f64, start: bool }
     SetPhotoSize(f64)
     /// Sent a moment after the last move of its slider.
@@ -115,6 +136,7 @@ pub enum Msg {
     ApplyEdits
     Save { force: bool }
     SavePending
+    SaveChanges
     OpenSuggest
     CloseSuggest
     SetModelUrl(str)

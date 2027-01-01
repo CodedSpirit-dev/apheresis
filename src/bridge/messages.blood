@@ -13,11 +13,22 @@ namespace apheresis.session
 
 pub struct Dirs { pub data: str }
 
+/// `root` is the folder of the album itself, and its name in the messages.
 pub struct AlbumEntry {
-    pub id: str
+    pub root: str
     pub name: str
-    /// `.None` when the album cannot be read.
+    /// Folder of its photos; `.None` when the album cannot be read.
     pub folder: Option<str>
+}
+
+/// What a folder has before it is imported.
+pub struct Look {
+    pub folder: str
+    pub recursive: bool
+    pub photos: u64
+    pub bytes: u64
+    /// Albums of this folder that exist already.
+    pub albums: Vec<AlbumEntry>
 }
 
 /// Manual grouping corrections; later analyses keep them.
@@ -30,9 +41,11 @@ pub enum Correction {
 
 pub enum Cmd {
     ListAlbums
-    Open { folder: str, recursive: bool }
-    /// Opens a folder whose previews go to a file with that name inside `place`.
-    Create { folder: str, name: str, place: str }
+    OpenAlbum(str)
+    /// Looks at a folder before it is imported.
+    LookAt { folder: str, recursive: bool }
+    /// Imports a folder into a new album inside `place`.
+    Create { folder: str, name: str, place: str, recursive: bool }
     CancelLoad
     /// Builds every preview of the open album again. Stars, edits and corrections stay.
     RegeneratePreviews
@@ -96,7 +109,7 @@ pub struct CropOrder { pub jobs: Vec<apheresis.crops.Job>, pub folder: str }
 
 /// What a folder is asked for.
 @derive(Copy, Eq)
-pub enum Purpose { Import, Crops, Previews }
+pub enum Purpose { Import, Crops, Place }
 
 pub enum ModelCmd {
     Size(str)
@@ -108,12 +121,11 @@ pub enum Action { Open, State, Setting, Analysis, Details, Edit, Save, Albums, C
 
 pub enum Event {
     Albums(Vec<AlbumEntry>)
-    /// A folder is opened for the first time, or the file of its previews is gone: where should it go?
-    AskPlace { folder: str, name: str, place: str }
-    /// A folder starts loading; everything about the previous album is over.
-    Opening { folder: str }
+    Looked(Look)
+    /// An album starts loading; everything about the previous one is over.
+    Opening
     Opened {
-        album_id: str,
+        root: str,
         name: str,
         folder: str,
         cache: str,
@@ -139,7 +151,7 @@ pub enum Event {
     Renamed(apheresis.rename.Outcome)
     /// `.None` when the user chose none.
     Folder { purpose: Purpose, path: Option<str> }
-    Failed { action: Action, message: str }
+    Failed { action: Action, cause: apheresis.Cause, message: str }
     /// `fine` when no better picture will come.
     Thumb { id: str, fine: bool, pixels: apheresis.card.Pixels }
     /// Every thumbnail of the album is kept.
@@ -163,7 +175,7 @@ pub enum Event {
 fn emit(out: std.sync.Channel<Event>, move event: Event) { let _ = out.try_send(move event) }
 
 fn report(out: std.sync.Channel<Event>, action: Action, e: apheresis.Error) {
-    emit(out, Event.Failed { action, message: e.message() })
+    emit(out, Event.Failed { action, cause: e.cause(), message: e.message() })
 }
 
 /// What a worker does next.

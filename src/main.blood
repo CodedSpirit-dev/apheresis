@@ -12,7 +12,7 @@ const TURNS_TO_IDLE: u64 = 20
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, apheresis.system.Native } {
-        provide { http.DnsLookup } {
+        provide { http.DnsLookup, tls.awslc.Sys, tls.awslc.Live } {
             // The user types these addresses: a model server at home has no certificate.
             provide { http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }) } {
                 provide { http.Client.Redirects(http.RedirectConfig {}) } { start() }
@@ -22,12 +22,38 @@ pub fn main() -> u8 {
     0
 }
 
+/// How the system looks now.
+fn desktop(s: apheresis.app.State) -> apheresis.app.Desktop needs { apheresis.system.Native } {
+    let mac = apheresis.mac.runs_here()
+    let bits = apheresis.system.Native.system_look()
+    let accent = if mac { apheresis.system.Native.mac_accent(if s.look.light { 1 } else { 0 }) } else { 0 }
+    apheresis.app.Desktop { mac, light: bits & 1 != 0, contrast: bits & 2 != 0, accent: accent.to_u32() }
+}
+
+/// Follows the system while the window is open, and tells it how the window looks.
+fn follow_look(
+    mut s: apheresis.app.State
+    mut told: Option<apheresis.app.Look>
+) -> bool needs { apheresis.system.Native } {
+    let now = desktop(s)
+    if now != s.desktop {
+        s.desktop = now
+        s.dress()
+    }
+    if told == .Some(s.look) { return false }
+    told = .Some(s.look)
+    let accent = if s.prefs.accent == .Own { 0 } else { s.look.main.to_i32() }
+    apheresis.system.Native.window_look(if s.look.light { 1 } else { 0 }, if s.look.strong { 1 } else { 0 }, accent)
+    true
+}
+
 /// The window as the user left it.
 fn first_state(
     dirs: apheresis.session.Dirs
     config: Option<apheresis.decision.Config>
-) -> apheresis.app.State needs { std.sys.Fs, std.sys.Env, std.sys.Process, apheresis.system.Native } {
+) -> apheresis.app.State needs { std.sys.Fs, std.sys.Env, apheresis.system.Native } {
     let s = apheresis.app.State {}
+    s.desktop = desktop(s)
     let saved = Map.new<str, str>()
     for name in apheresis.app.PREFERENCES { saved.insert(name.clone(), apheresis.system.preference(dirs.data, name)) }
     let used_before = apheresis.system.is_file(std.path.join(dirs.data, "registry.json"))
@@ -45,7 +71,7 @@ fn first_state(
 
 /// Applies what the workers reported since the last turn. `true` when there was something.
 fn receive_events(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: apheresis.pictures.Shown
     out: std.sync.Channel<apheresis.session.Event>
@@ -55,7 +81,7 @@ fn receive_events(
     for count in 0..EVENTS_PER_TURN {
         let got = out.try_recv()
         let .Some(event) = got.ok() else { return count > 0 }
-        let opening = event is .Opening { .. }
+        let opening = event is .Opening
         let loaded = event is .Loaded { .. }
         let filled = event is .Filled
         if opening {
@@ -73,8 +99,8 @@ fn receive_events(
 }
 
 /// Height of what the side panel holds, as it was drawn.
-fn side_height(mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>) -> Option<f64> {
-    let .Some(at) = r.find_slot(ui.app.MAIN) else { return .None }
+fn side_height(mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>) -> Option<f64> {
+    let .Some(at) = r.find_slot(.Photos) else { return .None }
     let .Some(slot) = r.take_slot(at) else { return .None }
     let id = ui.key("root")
     for name in ["window", "content", "side", "side-list", "side-content"] { id = id.child(name) }
@@ -114,8 +140,8 @@ fn deliver(
             }
             .CancelCrops => cancel_crops.store(true, .Release)
             .ChooseFolder(purpose) => {
-                // Windows wants its dialog on the thread of the window.
-                if std.os.target() == .Windows {
+                // Windows and macOS want their dialog on the thread of the window.
+                if std.os.target() != .Linux {
                     s.folder_chosen(purpose, apheresis.system.choose_folder_native())
                 } else {
                     let _ = folders.try_send(purpose)
@@ -166,7 +192,7 @@ fn start() needs {
 
     let _ = review.try_send(.ListAlbums)
     let args = std.os.args()
-    if args.len() > 0 { let _ = review.try_send(.Open { folder: args[0].clone(), recursive: true }) }
+    if args.len() > 0 { s.import_folder(args[0]) }
 
     scope {
         let reviewer = fork { apheresis.session.review(dirs, store, review, out) }
@@ -205,6 +231,23 @@ fn start() needs {
     }
 }
 
+/// The windows there are now.
+fn windows(s: apheresis.app.State, mut shell: ui.app.Shell<apheresis.app.Win, apheresis.app.Msg>) {
+    let toolbar: ui.app.Toolbar = if s.look.mac { .Unified { sidebar_w: 0.0 } } else { .None }
+    shell.window_with(.Photos, s.window_title(), ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.Size { w: 1440.0, h: 900.0 }
+            min: .Some(ui.Size { w: 960.0, h: 600.0 })
+            toolbar
+        }
+    })
+    shell.on_change(|info| apheresis.app.Msg.Resized(info))
+    if s.look.mac && s.prefs.open {
+        shell.window_with(.Settings, s.t(.SettingsTitle), ui.app.WindowSpec.standard(600.0, 660.0))
+        shell.on_close(.CloseSettings)
+    }
+}
+
 /// Opens the window and moves pictures and messages between it and the workers, once per turn.
 fn show_window(
     mut s: apheresis.app.State
@@ -220,33 +263,33 @@ fn show_window(
     out: std.sync.Channel<apheresis.session.Event>
     cancel_download: std.sync.Atomic<bool>
     cancel_crops: std.sync.Atomic<bool>
-) needs { std.sys.Fs, ui.WindowHost, apheresis.system.Native } {
-    let r = ui.app.Runner.open<ui.app.Main, apheresis.app.Msg>()
+) needs { std.sys.Fs, std.sys.Clock, ui.WindowHost, apheresis.system.Native } {
+    let r = ui.app.Runner.open<apheresis.app.Win, apheresis.app.Msg>()
     defer r.close()
     let shown = apheresis.pictures.Shown {}
     let quiet_turns: u64 = 0
+    let last = std.sys.Clock.now()
+    let desk = apheresis.mac.Desk {}
+    let told: Option<apheresis.app.Look> = .None
     while r.next(
         mut s,
-        |_s, mut shell| {
-            shell.window_with(ui.app.MAIN, "Apheresis", ui.app.WindowSpec {
-                kind: .Standard {
-                    initial_size: ui.Size { w: 1440.0, h: 900.0 }
-                    min: .Some(ui.Size { w: 1100.0, h: 700.0 })
-                }
-            })
-            shell.on_change(|info| apheresis.app.Msg.Resized(info))
-        },
-        |_id, st, mut v| apheresis.app.draw(st, mut v),
+        |st, mut shell| windows(st, mut shell),
+        |id, st, mut v| if id == .Settings { apheresis.app.draw_settings(st, mut v) } else { apheresis.app.draw(st, mut v) },
         |mut st, move msg, mut cmds| apheresis.app.update(mut st, move msg, mut cmds),
     ) {
         let changed = receive_events(mut r, mut s, mut shown, out, thumbs, hd)
         s.settle()
+        let now = std.sys.Clock.now()
+        if s.glide_on(std.time.nanos(now - last).to_seconds_f64()) { changed = true }
+        last = now
+        if follow_look(mut s, mut told) { changed = true }
+        if apheresis.mac.runs_here() && apheresis.mac.turn(mut r, mut s, mut desk) { changed = true }
         if side_height(mut r) is .Some(h) && s.side_measured(h) { changed = true }
         apheresis.pictures.drop_unseen_large(mut r, mut s)
         deliver(mut s, dirs, review, large, models, advise, crops, folders, hd, cancel_download, cancel_crops)
         apheresis.pictures.ask_thumbs(s, mut shown, thumbs)
         apheresis.pictures.ask_sharp(mut r, mut s, mut shown, hd)
-        if changed { r.invalidate(ui.app.MAIN) }
+        if changed { r.invalidate_all() }
         quiet_turns = if changed { 0 } else { quiet_turns + 1 }
         r.set_idle_wait_ms(if quiet_turns < TURNS_TO_IDLE { BUSY_WAIT_MS } else { IDLE_WAIT_MS })
     }

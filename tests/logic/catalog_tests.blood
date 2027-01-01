@@ -71,3 +71,14 @@ test "a new rating keeps an unresolved conflict and its reason" {
         assert (apheresis.db.get_text(rows, 0, 1) ?? "") == "changed outside"
     }
 }
+
+test "a title waits for its file like stars do, even in a photo never saved" {
+    provide { std.sys.Host } {
+        let db = catalog(2)?
+        defer bsqlite.Database.close(move db)
+        let same = apheresis.edit.Patch { title: .Replace("") }
+        let _ = apheresis.edit.apply(mut db, "p0", same)?
+        let _ = apheresis.edit.apply(mut db, "p1", apheresis.edit.Patch { title: .Replace("Boda") })?
+        assert pending_photo_ids(mut db)? == ["p1"]
+    }
+}

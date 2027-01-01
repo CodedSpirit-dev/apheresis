@@ -1,0 +1,173 @@
+namespace apheresis.app
+
+// The menu bar of macOS. It has everything the program does, always in the same place: what cannot be
+// done now is dimmed, never hidden.
+
+const MENU_BAR_FIRST: u64 = 1
+
+pub fn menu_bar(s: State) -> Entries {
+    let e = Entries { first: MENU_BAR_FIRST }
+    // A dialog owns the window until it is closed.
+    let free = !has_dialog(s)
+    e.menu("Apheresis", "app", "") { mut e => app_entries(mut e, s, free) }
+    e.menu(s.title(.MenuFile), "file", "") { mut e => file_entries(mut e, s, free) }
+    e.menu(s.title(.MenuEdit), "edit", "") { mut e => edit_entries(mut e, s, free) }
+    e.menu(s.title(.MenuView), "view", "") { mut e => view_entries(mut e, s, free) }
+    e.menu(s.title(.MenuPhoto), "photo", "") { mut e => photo_entries(mut e, s, free) }
+    e.menu(s.title(.MenuWindow), "window", "") { mut e =>
+        e.add(Entry { title: s.title(.MenuMinimize), role: "minimize", key: "⌘m" })
+        e.add(Entry { title: s.title(.MenuZoom), role: "zoom" })
+        e.line()
+        e.add(Entry { title: s.title(.MenuFront), role: "front" })
+    }
+    e.menu(s.title(.MenuHelp), "help", "") { mut e =>
+        e.add(Entry { title: s.title(.MenuHelpPage), role: "help-page", symbol: "questionmark.circle" })
+    }
+    e
+}
+
+fn app_entries(mut e: Entries, s: State, free: bool) {
+    e.add(Entry { title: s.title(.MenuAbout), role: "about", symbol: "info.circle" })
+    e.line()
+    e.add(Entry { title: s.title(.MenuSettings), msg: .Some(.OpenSettings), key: "⌘,", symbol: "gear", enabled: free })
+    e.line()
+    e.menu(s.title(.MenuServices), "services", "") { mut _e => {} }
+    e.line()
+    e.add(Entry { title: s.title(.MenuHide), role: "hide", key: "⌘h" })
+    e.add(Entry { title: s.title(.MenuHideOthers), role: "hide-others", key: "⌥⌘h" })
+    e.add(Entry { title: s.title(.MenuShowAll), role: "show-all" })
+    e.line()
+    e.add(Entry { title: s.title(.MenuQuitMac), msg: .Some(.Quit), key: "⌘q" })
+}
+
+fn file_entries(mut e: Entries, s: State, free: bool) {
+    let recent = s.recent_albums()
+    e.add(Entry { title: s.title(.MenuNewAlbumMac), msg: .Some(.NewAlbum), key: "⌘n", symbol: "plus.rectangle.on.folder", enabled: free })
+    e.add(Entry { title: s.title(.MenuImportFolder), msg: .Some(.ChooseFolder), key: "⌘o", symbol: "folder", enabled: free })
+    e.menu(s.title(.MenuOpenRecent), "", "clock") { mut e =>
+        for a in recent { e.add(Entry { title: a.name.clone(), msg: .Some(.OpenAlbum(a.root.clone())), enabled: free }) }
+        if recent.is_empty() { e.add(Entry { title: s.title(.MenuNoRecent), enabled: false }) }
+    }
+    e.line()
+    e.add(Entry { title: s.title(.MenuClose), role: "close", key: "⌘w" })
+    e.add(Entry {
+        title: s.title(.MenuSave)
+        msg: .Some(.SaveChanges)
+        key: "⌘s"
+        symbol: "square.and.arrow.down"
+        enabled: free && s.unsaved() > 0
+    })
+    e.line()
+    e.add(Entry {
+        title: s.title(.MenuRegeneratePreviews)
+        msg: .Some(.RegeneratePreviews)
+        symbol: "arrow.clockwise"
+        enabled: free && s.can_regenerate()
+    })
+}
+
+/// The first ones are of the system: in a text they act on the text, and outside it on the photos.
+fn edit_entries(mut e: Entries, s: State, free: bool) {
+    e.add(Entry { title: s.title(.MenuUndo), role: "undo", key: "⌘z", symbol: "arrow.uturn.backward", enabled: s.can_undo || !free })
+    e.add(Entry { title: s.title(.MenuRedo), role: "redo", key: "⇧⌘z", symbol: "arrow.uturn.forward", enabled: s.can_redo || !free })
+    e.line()
+    e.add(Entry { title: s.title(.MenuCut), role: "cut", key: "⌘x", symbol: "scissors", enabled: !free })
+    e.add(Entry { title: s.title(.MenuCopy), role: "copy", key: "⌘c", symbol: "document.on.document", enabled: !free })
+    e.add(Entry { title: s.title(.MenuPaste), role: "paste", key: "⌘v", symbol: "document.on.clipboard", enabled: !free })
+    e.add(Entry { title: s.title(.MenuSelectAll), role: "select-all", key: "⌘a", enabled: !free || !s.cards.is_empty() })
+    e.add(Entry {
+        title: s.title(.MenuClearSelection)
+        msg: .Some(.ClearMarks)
+        key: "⇧⌘a"
+        enabled: free && !s.marked.is_empty()
+    })
+}
+
+fn view_entries(mut e: Entries, s: State, free: bool) {
+    let side = s.title(if s.side_hidden { .MenuShowSide } else { .MenuHideSide })
+    e.add(Entry { title: side, msg: .Some(.ToggleSidebar), key: "⌃⌘s", symbol: "sidebar.left" })
+    e.line()
+    e.menu(s.title(.MenuWorkspaces), "", "slider.horizontal.3") { mut e => workspace_entries(mut e, s, free) }
+    e.menu(s.title(.MenuCropPreview), "", "crop") { mut e => ratio_entries(mut e, s) }
+    e.line()
+    let looking = free && s.comparing
+    e.add(Entry { title: s.title(.MenuFitWindow), msg: .Some(.FitWindow), key: "⌘9", enabled: looking })
+    e.add(Entry { title: s.title(.MenuActualPixels), msg: .Some(.ActualPixels), key: "⌘0", enabled: looking })
+    e.line()
+    e.add(Entry { title: s.title(.MenuFullScreen), role: "full-screen", key: "⌃⌘f" })
+}
+
+fn workspace_entries(mut e: Entries, s: State, free: bool) {
+    let shelf = s.shelf
+    e.add(Entry { title: s.title(.WorkspaceOriginal), msg: .Some(.RevertWorkspace), checked: shelf.is_original(), enabled: free })
+    for w in shelf.saved {
+        e.add(Entry { title: w.name.clone(), msg: .Some(.PickWorkspace(w.name.clone())), checked: shelf.name == w.name, enabled: free })
+    }
+    e.line()
+    e.add(Entry { title: s.title(.WorkspaceSave), msg: .Some(.NameWorkspace), enabled: free })
+    e.add(Entry { title: s.title(.WorkspaceRevert), msg: .Some(.RevertWorkspace), enabled: free && !shelf.is_original() })
+    if shelf.name != "" {
+        e.add(Entry { title: s.title1(.WorkspaceDelete, "name", shelf.name), msg: .Some(.DeleteWorkspace), enabled: free })
+    }
+}
+
+/// The ratios of the crop preview.
+fn ratio_entries(mut e: Entries, s: State) {
+    for c in apheresis.compare.CROPS {
+        match c {
+            "1:1" => e.heading(s.title(.CropSquare))
+            "4:5" => e.heading(s.title(.CropVertical))
+            "5:4" => e.heading(s.title(.CropHorizontal))
+            _ => {}
+        }
+        let title = if c == "none" { s.title(.CropNone) } else { c.clone() }
+        e.add(Entry { title, msg: .Some(.SetCrop(c.clone())), checked: s.crop == c })
+    }
+    if s.comparing { return }
+    e.line()
+    e.add(Entry {
+        title: s.title(.CropOnlyMarked)
+        msg: .Some(.ToggleOnlyMarked)
+        checked: s.only_marked
+        enabled: s.crop != "none"
+    })
+}
+
+/// What can be done with the active photo, or with the marked ones. It is also its contextual menu.
+fn photo_entries(mut e: Entries, s: State, free: bool) {
+    let browsing = free && !s.comparing && s.cutting().is_none()
+    let one = browsing && s.active_at().is_some()
+    let some = browsing && !s.cards.is_empty()
+    let n = s.marked.len()
+    let now = if s.active_at() is .Some(i) { s.cards[i].rating } else { -1 }
+    e.menu(s.title(.MenuRate), "", "star") { mut e =>
+        for stars in 0..6i64 {
+            let title = if stars == 0 { s.title(.FiltersRatingZero) } else { "★".repeat(stars.to_u64()) }
+            e.add(Entry { title, msg: .Some(.RateActive(stars)), key: "$stars", checked: now == stars, enabled: one })
+        }
+    }
+    let out = s.active_at() is .Some(i) && s.cards[i].selection == apheresis.catalog.DISCARDED
+    e.add(Entry {
+        title: s.title(if out { .PhotoRestore } else { .PhotoDiscard })
+        msg: .Some(.DiscardActive)
+        key: "x"
+        symbol: if out { "arrow.counterclockwise" } else { "trash" }
+        enabled: one
+    })
+    e.line()
+    e.add(Entry {
+        title: s.title(.MenuCompare)
+        msg: .Some(.Compare)
+        symbol: "rectangle.split.2x1"
+        enabled: browsing && n >= 2 && n <= 4
+    })
+    e.add(Entry { title: s.title(.MenuCropPhotos), msg: .Some(.OpenCutter), key: "c", symbol: "crop", enabled: some })
+    e.add(Entry { title: s.title(.MenuRename), msg: .Some(.OpenRenamer), symbol: "pencil", enabled: browsing && s.can_rename() })
+    e.add(Entry { title: s.title(.MenuEditMetadata), msg: .Some(.OpenEditor), symbol: "tag", enabled: some })
+    e.add(Entry { title: s.title(.MenuSuggestStars), msg: .Some(.OpenSuggest), symbol: "sparkles", enabled: some })
+    e.line()
+    e.add(Entry { title: s.title(.MenuGroupSelected), msg: .Some(.GroupMarked), enabled: browsing && s.grouped && n >= 2 })
+    e.add(Entry { title: s.title(.MenuSeparateSelected), msg: .Some(.SeparateMarked), enabled: browsing && s.grouped && n > 0 })
+    e.line()
+    e.add(Entry { title: s.title(.MainNextGroup), msg: .Some(.NextGroup), enabled: browsing && s.next_header().is_some() })
+}

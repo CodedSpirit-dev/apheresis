@@ -11,13 +11,13 @@ const QUICK_MIN_EDGE: u32 = 120
 
 /// Cuts the black bars of a picture whose photo measures `w` by `h`: cameras put 3:2 photos on 4:3
 /// thumbnails.
-pub fn without_bars(img: image.Image, w: u32, h: u32) -> image.Image {
+pub fn without_bars(img: image.Image, w: u32, h: u32) -> image.Image fails { image.Error } {
     let (iw, ih, pw, ph) = (img.w.to_u64(), img.h.to_u64(), w.to_u64(), h.to_u64())
     if pw == 0 || ph == 0 { return img.clone() }
     let high = std.num.max((iw * ph + pw / 2) / pw, 1)
     let wide = std.num.max((ih * pw + ph / 2) / ph, 1)
-    if high + 2 < ih { return apheresis.crop.cut(img, 0, (ih - high) / 2, iw, high) }
-    if wide + 2 < iw { return apheresis.crop.cut(img, (iw - wide) / 2, 0, wide, ih) }
+    if high + 2 < ih { return image.crop(img, image.Rect { x: 0, y: ((ih - high) / 2).to_u32(), w: iw.to_u32(), h: high.to_u32() })? }
+    if wide + 2 < iw { return image.crop(img, image.Rect { x: ((iw - wide) / 2).to_u32(), y: 0, w: wide.to_u32(), h: ih.to_u32() })? }
     img.clone()
 }
 
@@ -27,7 +27,11 @@ fn small_in(format: str, head: [u8]) -> Option<(Candidate, u32, u32)> {
     if !raw && format != "JPG" { return .None }
     let .Some(start) = apheresis.exif.find_tiff(head) else { return .None }
     let .Some(found) = find_embedded(head[start..]) else { return .None }
-    let (w, h) = if raw { (found.width, found.height) } else { jpeg_dims(head) ?? (0u32, 0u32) }
+    let (w, h) = if raw {
+        photo_size(apheresis.exif.read_meta(head), found.width, found.height)
+    } else {
+        jpeg_dims(head) ?? (0u32, 0u32)
+    }
     if w == 0 || h == 0 { return .None }
     let best: Option<Candidate> = .None
     for c in found.candidates {
@@ -93,8 +97,7 @@ pub fn followers(head: [u8]) -> Vec<(u64, u64)> {
         }
         at += 2 + size
     }
-    out.sort_by { a, b => a.1.cmp(b.1) }
-    out
+    out.sorted_by_key(|x| x.1)
 }
 
 /// Thumbnail made of one of the [[followers]] of a JPEG whose start is `head`. `.None` when that
@@ -104,7 +107,7 @@ pub fn from_follower(head: [u8], picture: [u8]) -> Option<Preview> {
     let .Some((w, h)) = jpeg_dims(head) else { return .None }
     if long_edge(size.0, size.1) < THUMB_MAX_EDGE { return .None }
     let made = try {
-        let img = without_bars(image.decode(picture, caps())?, w, h)
+        let img = without_bars(image.decode(picture, caps())?, w, h)?
         let thumb = thumbnail(img, apheresis.exif.read_meta(head).orientation ?? 1)?
         Preview {
             thumb_jpeg: image.jpeg_encode(thumb, THUMB_QUALITY)?

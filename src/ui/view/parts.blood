@@ -2,17 +2,8 @@ namespace apheresis.app
 
 // Colours and small pieces shared by the screens.
 
-pub const PAGE: u32 = 0x0A0A0B
-pub const PANEL: u32 = 0x0E0E10
-pub const CARD: u32 = 0x131316
-pub const LINE: u32 = 0x232327
-pub const TEXT: u32 = 0xEDEDEF
-pub const MUTED: u32 = 0x8A8A93
-pub const AMBER: u32 = 0xE3B341
-pub const RED: u32 = 0xFCA5A5
-pub const GREEN: u32 = 0x6EE7B7
-const HOVER: u32 = 0x1C1C20
-const STAR_OFF: u32 = 0x4A4A52
+const MAC: bool = std.os.target() == .MacOs
+
 
 pub fn ink(rgb: u32) -> ui.Color {
     ui.Color.srgb((rgb >> 16 & 255).to_u8(), (rgb >> 8 & 255).to_u8(), (rgb & 255).to_u8(), 1.0)
@@ -42,97 +33,42 @@ fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, color: u32) {
     v.system_symbol(key, name, size + 2.0, size, 0u8, .Color { color: ink(color) })
 }
 
-fn line(mut v: ui.View<Msg>, key: str) {
-    let st = v.style(ui.Style { bg: .Some(ink(LINE)) })
+fn line(mut v: ui.View<Msg>, s: State, key: str) {
+    let st = v.style(ui.Style { bg: .Some(ink(s.look.line)) })
     v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: st })
 }
 
-fn press(mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, enabled: bool, move msg: Msg) {
-    ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind, size: .Sm, disabled: !enabled }, .Dark, move msg)
+/// Sends a message on a click. The hand over what can be clicked is not a custom of macOS.
+fn clickable(mut v: ui.View<Msg>, move msg: Msg) {
+    v.on_click(move msg)
+    if !MAC { v.cursor(.Pointer) }
 }
 
 /// Square button with a symbol; `label` is what a screen reader says.
-fn tool(mut v: ui.View<Msg>, key: str, name: str, label: str, on: bool, enabled: bool, move msg: Msg) {
+fn tool(mut v: ui.View<Msg>, s: State, key: str, name: str, label: str, on: bool, enabled: bool, move msg: Msg) {
+    let mac = s.look.mac
     let st = v.style(ui.Style {
         radius: 6.0
-        border_w: 1.0
-        border: .Some(ink(LINE))
-        bg: .Some(if on { ink(LINE) } else { ink(PANEL) })
-        hover_bg: .Some(ink(HOVER))
-        opacity: if enabled { 1.0 } else { 0.4 }
+        border_w: if mac { 0.0 } else { 1.0 }
+        border: .Some(ink(s.look.line))
+        bg: .Some(if mac { ui.Color.clear() } else if on { ink(s.look.chosen) } else { ink(s.look.panel) })
+        hover_bg: .Some(if mac { veil(s, 0.03) } else { ink(s.look.hover) })
+        pressed_bg: .Some(if mac { veil(s, 0.07) } else { ink(s.look.hover) })
+        opacity: if enabled { 1.0 } else { s.look.dimmed() }
     })
-    v.row(
-        key,
-        ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: st },
-    ) { mut v =>
-        if enabled { v.on_click(move msg) }
+    let side: ui.Sizing = .Fixed { pt: if mac { 26.0 } else { 34.0 } }
+    v.row(key, ui.Box { w: side, h: side, align: .Center, justify: .Center, style: st }) { mut v =>
+        if enabled { clickable(mut v, move msg) }
         v.describe_label(label)
-        symbol(mut v, "icon", name, 15.0, TEXT)
+        symbol(mut v, "icon", name, if mac { 14.0 } else { 15.0 }, if mac && on { s.look.accent } else { s.look.text })
     }
 }
 
-/// Closed list: the value chosen and an arrow.
-fn picker_trigger(mut v: ui.View<Msg>, label: str, shown: str, quiet: bool, open: bool, which: Picker) {
-    let st = v.style(ui.Style {
-        radius: 6.0,
-        border_w: 1.0,
-        border: .Some(ink(LINE)),
-        bg: .Some(ink(CARD)),
-        hover_bg: .Some(ink(HOVER)),
-        pad: ui.Insets.xy(10.0, 0.0),
-    })
-    v.row("trigger", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 8.0, style: st }) { mut v =>
-        v.on_click(.TogglePicker(which))
-        v.describe_label(label)
-        say_in(mut v, "value", shown, 13.0, if quiet { MUTED } else { TEXT }, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
-        symbol(mut v, "arrow", if open { "chevron.up" } else { "chevron.down" }, 10.0, MUTED)
-    }
-}
-
-fn option_row(mut v: ui.View<Msg>, ix: u64, text: str, chosen: bool, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 4.0, bg: .Some(ink(CARD)), hover_bg: .Some(ink(LINE)), pad: ui.Insets.xy(8.0, 0.0) })
-    v.row_ix(ix, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0, style: st }) { mut v =>
-        v.on_click(move msg)
-        say_in(mut v, "text", text, 13.0, TEXT, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
-        if chosen { symbol(mut v, "check", "checkmark", 11.0, AMBER) }
-    }
-}
-
-fn option_list(mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ink(LINE)), bg: .Some(ink(CARD)), pad: ui.Insets.all(4.0) })
-}
-
-/// List that opens in place, under its value.
-fn picker(
-    mut v: ui.View<Msg>
-    key: str
-    s: State
-    which: Picker
-    label: str
-    options: Vec<str>
-    chosen: Option<u64>
-    empty: str
-    pick: |u64| -> Msg
-) {
-    let open = s.picker == .Some(which)
-    v.col(key, ui.Box { gap: 4.0 }) { mut v =>
-        if chosen is .Some(i) && i < options.len() {
-            picker_trigger(mut v, label, options[i], false, open, which)
-        } else {
-            picker_trigger(mut v, label, empty, true, open, which)
-        }
-        if open {
-            let st = option_list(mut v)
-            v.col("options", ui.Box { style: st }) { mut v =>
-                for i in 0..options.len() { option_row(mut v, i, options[i], chosen == .Some(i), pick(i)) }
-            }
-        }
-    }
-}
-
-/// Window over everything else, closed with Escape or a click outside.
+/// Window over everything else, closed with Escape or a click outside. On macOS it is a sheet: it has no
+/// cross, and every dialog has its button to leave.
 fn modal(
     mut v: ui.View<Msg>
+    s: State
     key: str
     title: str
     width: f32
@@ -140,31 +76,72 @@ fn modal(
     move on_close: Msg
     body: |mut ui.View<Msg>| -> ()
 ) {
+    modal_with(mut v, s, key, title, width, max_h, 0.0, move on_close, body, |mut _v| {})
+}
+
+/// The same with a row of buttons under what scrolls: they are in sight in a window of any size.
+fn modal_with(
+    mut v: ui.View<Msg>
+    s: State
+    key: str
+    title: str
+    width: f32
+    max_h: f32
+    foot_h: f32
+    move on_close: Msg
+    body: |mut ui.View<Msg>| -> ()
+    foot: |mut ui.View<Msg>| -> ()
+) {
     let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, 0.6)) })
     v.stack(key, ui.Box { style: shade, w: .Fill, h: .Fill }) { mut v =>
         v.rect("outside", ui.Box.fill())
-        v.on_click(on_close.clone())
+        clickable(mut v, on_close.clone())
         v.decorative()
         v.key(.Escape, ui.Mods {}, on_close.clone())
         v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let panel = v.style(ui.Style {
                 overlay: true,
                 blocks_input: true,
-                bg: .Some(ink(PANEL)),
+                bg: .Some(ink(s.look.panel)),
                 border_w: 1.0,
-                border: .Some(ink(LINE)),
-                radius: 10.0,
+                border: .Some(ink(s.look.line)),
+                radius: if s.look.mac { 18.0 } else { 10.0 },
                 pad: ui.Insets.all(20.0),
             })
             v.col("panel", ui.Box { style: panel, w: .Fixed { pt: width }, h: .Hug, gap: 14.0 }) { mut v =>
                 v.describe_dialog()
-                v.row("head", ui.Box { align: .Center }) { mut v =>
-                    say(mut v, "title", title, 17.0, TEXT, ui.FACE_SEMIBOLD)
-                    v.space()
-                    tool(mut v, "close", "xmark", title, false, true, move on_close)
+                if s.look.mac {
+                    say(mut v, "title", title, 15.0, s.look.text, ui.FACE_SEMIBOLD)
+                } else {
+                    v.row("head", ui.Box { align: .Center }) { mut v =>
+                        say(mut v, "title", title, 17.0, s.look.text, ui.FACE_SEMIBOLD)
+                        v.space()
+                        tool(mut v, s, "close", "xmark", title, false, true, on_close.clone())
+                    }
                 }
-                v.scroll("body", ui.Box { h: .Hug, max_h, gap: 12.0 }) { mut v => body(mut v) }
+                let most = if s.look.mac { max_h.min(s.win.h - MAC_DIALOG_MARGIN) } else { max_h }
+                let room = if foot_h > 0.0 { most - foot_h - 14.0 } else { most }
+                v.scroll("body", ui.Box { h: .Hug, max_h: room, gap: 12.0 }) { mut v => body(mut v) }
+                if foot_h > 0.0 {
+                    v.col("foot", ui.Box { h: .Fixed { pt: foot_h }, gap: 8.0 }) { mut v => foot(mut v) }
+                }
             }
         }
     }
+}
+
+/// The button that leaves a dialog without one of its own; the other systems have the cross.
+fn leave(mut v: ui.View<Msg>, s: State, move msg: Msg) {
+    if s.look.mac { press(mut v, s, "leave", s.t(.DialogClose), .Secondary, true, move msg) }
+}
+
+/// What a dialog leaves free in a Mac window: the toolbar, drawn over it, and as much below.
+const MAC_DIALOG_MARGIN: f32 = 190.0
+
+/// Height of the buttons of a dialog.
+const FOOT_H: f32 = 28.0
+
+/// The last row of a dialog.
+fn foot_row(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.row("buttons", ui.Box { h: .Fixed { pt: FOOT_H }, gap: 8.0, align: .Center, justify: .End }) { mut v => body(mut v) }
 }

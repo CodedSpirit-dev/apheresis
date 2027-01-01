@@ -8,7 +8,11 @@ pub const HD: str = "hd"
 pub const HD_LIMIT: str = "hd_limit"
 pub const EFFORT: str = "effort"
 pub const ENGINE: str = "engine"
-pub const PREFERENCES: [str; 6] = [LANG, PHOTO_SIZE, HD, HD_LIMIT, EFFORT, ENGINE]
+pub const THEME: str = "theme"
+pub const CONTRAST: str = "contrast"
+pub const ACCENT: str = "accent"
+pub const WORKSPACES: str = "workspaces"
+pub const PREFERENCES: [str; 10] = [LANG, THEME, CONTRAST, ACCENT, PHOTO_SIZE, HD, HD_LIMIT, EFFORT, ENGINE, WORKSPACES]
 
 @derive(Copy, Eq)
 pub enum LangChoice { System, Es, En }
@@ -21,6 +25,10 @@ pub struct Prefs {
     pub welcome: bool = false
     pub lang: LangChoice = .Es
     pub system_lang: apheresis.texts.Lang = .Es
+    pub theme: Theme = .Dark
+    /// More contrast than usual.
+    pub contrast: bool = false
+    pub accent: Accent = .Own
     pub hd: bool = true
     /// Most of the original a copy can have, in percent.
     pub percent: u64 = apheresis.preview.HD_DEFAULT
@@ -48,7 +56,12 @@ pub fn Prefs.size(p: Prefs) -> apheresis.preview.HdSize {
 pub fn State.adopt(mut s: State, saved: Map<str, str>, system_lang: str, known: bool) {
     s.prefs.system_lang = apheresis.texts.parse_lang(system_lang)
     s.adopt_language(saved.lookup(LANG) ?? "", known)
+    for t in THEMES { if saved.lookup(THEME) == .Some(t.code()) { s.prefs.theme = t } }
+    for a in ACCENTS { if saved.lookup(ACCENT) == .Some(a.code()) { s.prefs.accent = a } }
+    s.prefs.contrast = (saved.lookup(CONTRAST) ?? "") == "high"
+    s.dress()
     if saved_number(saved, PHOTO_SIZE) is .Some(width) { s.photo_w = apheresis.scroll.card_width(width.to_f64()) }
+    s.shelf = apheresis.workspace.parse(saved.lookup(WORKSPACES) ?? "")
     s.prefs.hd = (saved.lookup(HD) ?? "") != "off"
     s.prefs.percent = apheresis.preview.hd_percent(saved_number(saved, HD_LIMIT) ?? apheresis.preview.HD_DEFAULT)
     s.prefs.effort = std.num.min(saved_number(saved, EFFORT) ?? 1, 2)

@@ -1,0 +1,87 @@
+namespace apheresis.app
+
+// The settings window of macOS, made as the one of the system: boxes of rows, with the name of each
+// value on the left and its control on the right.
+
+const ROW_H: f32 = 40.0
+const LIST_W: f32 = 190.0
+
+pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(ink(s.look.page)), pad: ui.Insets { left: 20.0, top: 52.0, right: 20.0, bottom: 20.0 } })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: st }) { mut v =>
+        box_of_rows(mut v, s, "language") { mut v => list_row(mut v, s, "list", .Language, s.t(.LanguageTitle)) }
+        box_name(mut v, s, "look", s.t(.SettingsLook))
+        box_of_rows(mut v, s, "look-box") { mut v =>
+            list_row(mut v, s, "theme", .Theme, s.t(.SettingsTheme))
+            line(mut v, s, "l1")
+            row_of(mut v, s, "accent", s.t(.SettingsAccent)) { mut v => accent_dots(mut v, s) }
+            line(mut v, s, "l2")
+            list_row(mut v, s, "contrast", .Contrast, s.t(.SettingsContrast))
+        }
+        box_name(mut v, s, "display", s.t(.SettingsDisplay))
+        hd_box(mut v, s)
+        box_name(mut v, s, "speed", s.t(.SettingsSpeed))
+        box_of_rows(mut v, s, "speed-box") { mut v =>
+            row_of(mut v, s, "engine", s.t(.SettingsEngine)) { mut v =>
+                say(mut v, "value", s.t1(.SettingsByCard, "engine", "Metal"), 13.0, s.look.muted, ui.FACE_REGULAR)
+            }
+            line(mut v, s, "l1")
+            list_row(mut v, s, "effort", .Effort, s.t(.SettingsEffort))
+        }
+        note(mut v, s, "effort-about", s.t(.SettingsEffortAbout), s.look.muted)
+        v.key(.Escape, ui.Mods {}, .CloseSettings)
+    }
+}
+
+fn hd_box(mut v: ui.View<Msg>, s: State) {
+    let p = s.prefs
+    box_of_rows(mut v, s, "hd-box") { mut v =>
+        row_of(mut v, s, "hd", s.t(.SettingsHd)) { mut v => switch_track(mut v, s, s.t(.SettingsHd), p.hd, .ToggleHd) }
+        line(mut v, s, "l1")
+        if p.hd {
+            list_row(mut v, s, "limit", .HdLimit, s.t(.SettingsHdLimit))
+        } else {
+            row_of(mut v, s, "forget", s.t(.SettingsHdForget)) { mut v =>
+                press(mut v, s, "button", s.t(.SettingsDelete), .Secondary, s.album.is_some(), .ForgetHd)
+            }
+        }
+    }
+    note(mut v, s, "hd-state", hd_state(s), if p.error != "" { s.look.red } else { s.look.text })
+    note(mut v, s, "hd-about", s.t(.SettingsHdAbout), s.look.muted)
+    if p.hd { note(mut v, s, "limit-about", s.t1(.SettingsHdLimitAbout, "screen", "${p.screen}"), s.look.muted) }
+}
+
+fn box_name(mut v: ui.View<Msg>, s: State, key: str, text: str) {
+    v.row(key, ui.Box { pad: ui.Insets { left: 10.0, top: 10.0 } }) { mut v =>
+        say(mut v, "text", text, 13.0, s.look.text, ui.FACE_SEMIBOLD)
+    }
+}
+
+/// What explains a box, under it.
+fn note(mut v: ui.View<Msg>, s: State, key: str, text: str, color: u32) {
+    v.row(key, ui.Box { pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say_in(mut v, "text", text, 11.0, color, ui.FACE_REGULAR, .Hug) }
+}
+
+fn box_of_rows(mut v: ui.View<Msg>, s: State, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style {
+        radius: 10.0
+        border_w: 1.0
+        border: .Some(ink(s.look.card))
+        bg: .Some(ink(s.look.panel))
+        pad: ui.Insets.xy(10.0, 0.0)
+    })
+    v.col(key, ui.Box { style: st }) { mut v => body(mut v) }
+}
+
+fn row_of(mut v: ui.View<Msg>, s: State, key: str, name: str, control: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { h: .Fixed { pt: ROW_H }, align: .Center, gap: 12.0 }) { mut v =>
+        say_in(mut v, "name", name, 13.0, s.look.text, ui.FACE_REGULAR, .Fixed { pt: 17.0 })
+        control(mut v)
+    }
+}
+
+fn list_row(mut v: ui.View<Msg>, s: State, key: str, which: Picker, name: str) {
+    row_of(mut v, s, key, name) { mut v =>
+        v.col("list", ui.Box { w: .Fixed { pt: LIST_W } }) { mut v => pop_up_button(mut v, s, name, chosen_text(s, which), which) }
+    }
+}

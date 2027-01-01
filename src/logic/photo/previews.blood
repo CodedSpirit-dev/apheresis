@@ -1,11 +1,10 @@
 namespace apheresis.card
 
-// The previews of an album live in one file with its name, where the user chose: `Boda.apheresis`.
-// It is a SQLite database with a small picture and a thumbnail per photo, plus what its card shows,
+// The previews of an album live in one file inside it. It is a SQLite database with a small picture and a thumbnail per photo, plus what its card shows,
 // so an album opens again without reading its photos. It can be deleted and is built again: stars,
 // edits and groups are not in it.
 
-pub const EXTENSION: str = "apheresis"
+pub const PREVIEWS_NAME: str = "previews.sqlite"
 
 /// Changes of the pictures or their data start from nothing.
 const FORMAT: i64 = 1
@@ -37,31 +36,6 @@ fn prepare(mut db: bsqlite.Database, folder: str) needs { std.sys.Fs } fails { a
         "INSERT INTO about (key, value) VALUES ('folder', ?1)",
         [apheresis.db.text(folder)],
     )?
-}
-
-/// Folder of photos a file of previews belongs to, or `.None` when it is not one.
-fn owner(path: str) -> Option<str> needs { std.sys.Fs } {
-    let opened = try bsqlite.Database.open(path)
-    let .Ok(db) = move opened else { return .None }
-    defer bsqlite.Database.close(move db)
-    let .Some(rows) = (try apheresis.db.query(mut db, "owner of previews", "SELECT value FROM about WHERE key = 'folder'", [])).ok() else {
-        return .None
-    }
-    apheresis.db.get_text(rows, 0, 0)
-}
-
-/// File for the previews of `folder` inside `place`, with the name of the album. A file of another
-/// album, or any other file with that name, is left alone and a number is added.
-pub fn file_for(place: str, name: str, folder: str) -> str needs { std.sys.Fs } {
-    let plain = apheresis.naming.safe(name)
-    let base = std.path.join(place, if plain.is_empty() { "Album" } else { plain })
-    let path = "$base.$EXTENSION"
-    let n: u64 = 2
-    while apheresis.system.is_file(path) && (owner(path) ?? "") != folder {
-        path = "$base $n.$EXTENSION"
-        n += 1
-    }
-    path
 }
 
 /// Opens the file, or creates it; it replaces the one that was open. A damaged file is started again

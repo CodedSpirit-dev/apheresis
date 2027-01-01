@@ -43,7 +43,7 @@ sooner wins. The rules apply to every change, whether a person or an agent write
 - A signature stays on one line when it fits; otherwise each parameter has its own line.
 - SQL is written in several lines, with one column per line in long updates.
 - A blank line separates steps, not every statement.
-- Blood 0.0.26 has no formatter, so `tests/architecture_tests.blood` checks the maximum line and function
+- Blood 0.0.29 has no formatter, so `tests/architecture_tests.blood` checks the maximum line and function
   length, and `blood lint` checks the rest.
 
 ## 4. The language as intended

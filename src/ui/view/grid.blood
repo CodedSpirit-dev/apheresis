@@ -4,75 +4,95 @@ namespace apheresis.app
 
 fn progress(mut v: ui.View<Msg>, s: State) {
     let .Some(c) = s.progress else {
-        small(mut v, "exploring", s.t(.MainLoadingExploring))
+        small(mut v, s, "exploring", s.t(.MainLoadingExploring))
         return
     }
     let part = if c.total > 0 { c.done.to_f32() / c.total.to_f32() } else { 0.0 }
     let pct = (part * 100.0 + 0.5).to_i64()
     let text = s.t1(.MainLoadingProgress, "done", "${c.done}").replace("{total}", "${c.total}").replace("{pct}", "$pct")
     v.row("bar", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-        ui.kit.progress_bar(mut v, "progress", part, 240.0, .Dark)
-        small(mut v, "text", if s.current_file == "" { text } else { "$text · ${s.current_file}" })
-        press(mut v, "cancel", s.t(.MainLoadingCancel), .Ghost, true, .CancelLoad)
+        progress_bar(mut v, s, part, 240.0)
+        small(mut v, s, "text", if s.current_file == "" { text } else { "$text · ${s.current_file}" })
+        press(mut v, s, "cancel", s.t(.MainLoadingCancel), .Ghost, true, .CancelLoad)
+    }
+}
+
+/// On macOS the title and its buttons are in the toolbar; here is only what is happening.
+fn grid_state(mut v: ui.View<Msg>, s: State) {
+    let st = v.style(ui.Style { pad: ui.Insets.xy(PAD.to_f32(), 0.0), clip_children: true })
+    v.row("head", ui.Box { h: .Fixed { pt: s.head_h().to_f32() }, align: .Center, gap: 10.0, style: st }) { mut v =>
+        if s.load_error != "" {
+            say_in(mut v, "load-error", s.load_error, 12.0, s.look.red, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+        } else if s.save_error != "" {
+            say_in(mut v, "save-error", s.save_error, 12.0, s.look.red, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+        } else if s.loading {
+            progress(mut v, s)
+        } else if s.limits() > 0 {
+            symbol(mut v, "filtered", "line.3.horizontal.decrease", 12.0, s.look.accent)
+            say(mut v, "limits", filter_summary(s), 12.0, s.look.text, ui.FACE_REGULAR)
+            press(mut v, s, "clear", s.t(.MainEmptyClear), .Ghost, true, .ClearFilters)
+        } else if s.prefs.hd && s.prefs.progress is .Some(c) && c.done < c.total {
+            small(mut v, s, "hd", "HD ${c.done} / ${c.total}")
+        }
     }
 }
 
 fn grid_head(mut v: ui.View<Msg>, s: State) {
+    if s.look.mac {
+        grid_state(mut v, s)
+        return
+    }
     let n = s.marked.len()
     let st = v.style(ui.Style { pad: ui.Insets { left: PAD.to_f32(), top: 24.0, right: PAD.to_f32() }, clip_children: true })
     v.row("head", ui.Box { h: .Fixed { pt: HEAD_H.to_f32() }, gap: 24.0, style: st }) { mut v =>
         v.col("titles", ui.Box { gap: 6.0 }) { mut v =>
             if s.album is .Some(a) {
-                say(mut v, "eyebrow", apheresis.upper(apheresis.folder_name(a.folder)), 12.0, MUTED, ui.FACE_REGULAR)
+                say(mut v, "eyebrow", a.name, 12.0, s.look.muted, ui.FACE_REGULAR)
             }
-            say(mut v, "title", s.t(.MainTitle), 28.0, TEXT, ui.FACE_SEMIBOLD)
+            say(mut v, "title", s.t(.MainTitle), 28.0, s.look.text, ui.FACE_SEMIBOLD)
             v.row("count-row", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 10.0 }) { mut v =>
                 if s.limits() > 0 {
                     small(
                         mut v,
+                        s,
                         "count",
                         s.t1(.MainVisibleOf, "n", "${s.visible}").replace("{total}", "${s.cards.len()}"),
                     )
-                    say(mut v, "limits", filter_summary(s), 12.0, AMBER, ui.FACE_REGULAR)
-                    press(mut v, "clear", s.t(.MainEmptyClear), .Ghost, true, .ClearFilters)
-                } else { small(mut v, "count", s.t1(.MainVisible, "n", "${s.visible}")) }
+                    say(mut v, "limits", filter_summary(s), 12.0, s.look.accent, ui.FACE_REGULAR)
+                    press(mut v, s, "clear", s.t(.MainEmptyClear), .Ghost, true, .ClearFilters)
+                } else { small(mut v, s, "count", s.t1(.MainVisible, "n", "${s.visible}")) }
                 if s.prefs.hd && s.prefs.progress is .Some(c) && c.done < c.total {
-                    small(mut v, "hd", "HD ${c.done} / ${c.total}")
+                    small(mut v, s, "hd", "HD ${c.done} / ${c.total}")
                 }
             }
             if s.loading { progress(mut v, s) }
             if s.load_error != "" {
-                say_in(
-                    mut v,
-                    "load-error",
-                    s.t1(.MainLoadError, "error", s.load_error),
-                    12.0,
-                    RED,
-                    ui.FACE_REGULAR,
-                    .Fixed { pt: 16.0 },
-                )
+                say_in(mut v, "load-error", s.load_error, 12.0, s.look.red, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
             }
             if s.save_error != "" {
-                say_in(mut v, "save-error", s.save_error, 12.0, RED, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+                say_in(mut v, "save-error", s.save_error, 12.0, s.look.red, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
             }
         }
         v.col("actions", ui.Box { w: .Hug, align: .End, gap: 6.0 }) { mut v =>
-            ui.kit.button(
-                mut v,
-                "compare",
-                s.t1(.MainCompare, "n", "$n"),
-                ui.kit.ButtonStyle { kind: .Primary, size: .Lg, disabled: n < 2 || n > 4 },
-                .Dark,
-                .Compare,
-            )
+            v.row("main-actions", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                save_button(mut v, s)
+                press_big(mut v, s, "compare", s.t1(.MainCompare, "n", "$n"), .Primary, n >= 2 && n <= 4, .Compare)
+            }
             // The line keeps its place, so the button under it does not move while marking.
-            small(mut v, "need", if n < 2 || n > 4 { s.t(.CompareNeedTwo) } else { " " })
+            small(mut v, s, "need", if n < 2 || n > 4 { s.t(.CompareNeedTwo) } else { " " })
             v.row("ratio", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
-                if s.crop != "none" { small(mut v, "now", s.crop) }
-                tool(mut v, "ratio", "crop", s.t(.MainRatio), s.crop != "none", true, .ToggleMenu(.Crop))
+                if s.crop != "none" { small(mut v, s, "now", s.crop) }
+                tool(mut v, s, "ratio", "crop", s.t(.MainRatio), s.crop != "none", true, .ToggleMenu(.Crop))
             }
         }
     }
+}
+
+/// Shown only while there are changes that are not in the files of the photos.
+fn save_button(mut v: ui.View<Msg>, s: State) {
+    let n = s.unsaved()
+    if n == 0 { return }
+    press_big(mut v, s, "save", s.t1(.MainSave, "n", "$n"), .Secondary, !s.editor.busy, .SaveChanges)
 }
 
 /// A picture that covers its box, cut at the edges like the original `object-cover`.
@@ -117,19 +137,10 @@ fn framed(mut v: ui.View<Msg>, p: Picture, w: f64, h: f64, ratio: f64, f: aphere
 fn check(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
     let on = s.marked.contains(c.id)
     v.row("marks", ui.Box { pad: ui.Insets.all(8.0) }) { mut v =>
-        let st = v.style(ui.Style {
-            radius: 4.0,
-            border_w: 1.0,
-            border: .Some(ink(if on { AMBER } else { MUTED })),
-            bg: .Some(if on { ink(AMBER) } else { ui.Color.srgb(0u8, 0u8, 0u8, 0.5) }),
-        })
-        v.row(
-            "mark",
-            ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center, style: st },
-        ) { mut v =>
-            v.on_click(.Mark(c.id.clone()))
+        v.row("mark", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            clickable(mut v, .Mark(c.id.clone()))
             v.describe_label(s.t1(.PhotoMarkForCompare, "file", c.file))
-            if on { symbol(mut v, "tick", "checkmark", 12.0, PAGE) }
+            tick_box(mut v, s, on, 20.0, true)
         }
     }
 }
@@ -151,14 +162,14 @@ fn stars(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
                 },
             ) { mut v =>
                 // The star of the current rating clears it.
-                v.on_click(.Rate { id: c.id.clone(), stars: if c.rating == i { 0 } else { i } })
+                clickable(mut v, .Rate { id: c.id.clone(), stars: if c.rating == i { 0 } else { i } })
                 v.describe_label(s.t1(.PhotoRate, "n", "$i"))
                 symbol(
                     mut v,
                     "star",
                     if lit { "star.fill" } else { "star" },
                     if tight { 12.0 } else { 15.0 },
-                    if lit { AMBER } else { STAR_OFF },
+                    if lit { s.look.star } else { s.look.star_off },
                 )
             }
         }
@@ -168,9 +179,9 @@ fn stars(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
             "discard",
             ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center },
         ) { mut v =>
-            v.on_click(.ToggleDiscard(c.id.clone()))
+            clickable(mut v, .ToggleDiscard(c.id.clone()))
             v.describe_label(s.t(if out { .PhotoRestore } else { .PhotoDiscard }))
-            symbol(mut v, "icon", if out { "arrow.uturn.backward" } else { "trash" }, 14.0, MUTED)
+            symbol(mut v, "icon", if out { "arrow.counterclockwise" } else { "trash" }, 14.0, s.look.muted)
         }
     }
 }
@@ -183,8 +194,8 @@ fn card(mut v: ui.View<Msg>, s: State, ix: u64) {
     let st = v.style(ui.Style {
         radius: 12.0
         border_w: if active { 2.0 } else { 1.0 }
-        border: .Some(ink(if active { AMBER } else { LINE }))
-        bg: .Some(ink(CARD))
+        border: .Some(ink(if active { s.look.accent } else { s.look.line }))
+        bg: .Some(ink(s.look.card))
         opacity: if c.selection == apheresis.catalog.DISCARDED { 0.5 } else { 1.0 }
         clip_children: true
     })
@@ -193,9 +204,10 @@ fn card(mut v: ui.View<Msg>, s: State, ix: u64) {
         ix,
         ui.Box { w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: (h + CARD_TEXT_H).to_f32() }, style: st },
     ) { mut v =>
-        v.on_click(.Activate(c.id.clone()))
+        clickable(mut v, .Activate(c.id.clone()))
         v.describe_label(c.file)
-        let back = v.style(ui.Style { bg: .Some(ink(0x0D0F0D)), clip_children: true })
+        if s.look.mac { v.on_right_click(.PhotoMenu(c.id.clone())) }
+        let back = v.style(ui.Style { bg: .Some(ink(s.look.stage)), clip_children: true })
         v.stack("picture", ui.Box { h: .Fixed { pt: h.to_f32() }, style: back }) { mut v =>
             if (try s.thumbs.get(c.id)).ok() is .Some(p) {
                 if s.card_ratio(c.id) is .Some(r) {
@@ -210,15 +222,16 @@ fn card(mut v: ui.View<Msg>, s: State, ix: u64) {
                     "problem",
                     ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(8.0) },
                 ) { mut v =>
-                    say(mut v, "error", "${s.t(.PhotoError)}: $e", 11.0, RED, ui.FACE_REGULAR)
+                    say(mut v, "error", s.t(.PhotoError), 11.0, s.look.red, ui.FACE_REGULAR)
+                    v.describe_label("${s.t(.PhotoError)}: $e")
                 }
             }
         }
         v.col("about", ui.Box { gap: 4.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
             v.row("name", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                say_in(mut v, "file", c.file, 13.0, TEXT, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
+                say_in(mut v, "file", c.file, 13.0, s.look.text, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
                 if c.pending_metadata {
-                    let dot = v.style(ui.Style { radius: 3.0, bg: .Some(ink(AMBER)) })
+                    let dot = v.style(ui.Style { radius: 3.0, bg: .Some(ink(s.look.amber)) })
                     v.rect("pending", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot })
                     v.describe_label(s.t(.PhotoPendingWrites))
                 }
@@ -234,9 +247,9 @@ fn section_head(mut v: ui.View<Msg>, s: State, ix: u64) {
     let title = match x.kind {
         .Similar => s.t(.GroupsSimilarShots), .Ungrouped => s.t(.GroupsUngrouped), .AllShots => s.t(.GroupsAllShots)
     }
-    say(mut v, "title", "$number · $title", 16.0, TEXT, ui.FACE_SEMIBOLD)
+    say(mut v, "title", "$number · $title", 16.0, s.look.text, ui.FACE_SEMIBOLD)
     v.space()
-    small(mut v, "count", s.t1(.GroupsVisibleOfTotal, "visible", "${x.photos.len()}").replace("{total}", "${x.total}"))
+    small(mut v, s, "count", s.t1(.GroupsVisibleOfTotal, "visible", "${x.photos.len()}").replace("{total}", "${x.total}"))
 }
 
 fn grid(mut v: ui.View<Msg>, s: State) {
@@ -257,8 +270,17 @@ fn grid(mut v: ui.View<Msg>, s: State) {
         next_group_button(mut v, s)
     }
     v.on_input_masked(ui.InputMask.of(.Wheel)) { move ev =>
-        if ev.kind is .Wheel { dx, dy, .. } { .Send(Msg.Scroll { dx: dx.to_f64(), dy: dy.to_f64() }) } else { .Pass }
+        if ev.kind is .Wheel { dx, dy, precise } {
+            .Send(wheel_msg(dx.to_f64(), dy.to_f64(), ev.mods.opt, !precise))
+        } else {
+            .Pass
+        }
     }
+}
+
+/// With Alt (Option on a Mac) the wheel moves the photos sideways.
+fn wheel_msg(dx: f64, dy: f64, sideways: bool, notch: bool) -> Msg {
+    if sideways { .Scroll { dx: dx + dy, dy: 0.0, notch } } else { .Scroll { dx, dy, notch } }
 }
 
 /// The title of a section, or a line of photos.
@@ -286,22 +308,23 @@ fn grid_row(mut v: ui.View<Msg>, s: State, i: u64) {
     }
 }
 
-/// Round button that floats over the grid.
+/// Round button that floats over the grid while there is another group below.
 fn next_group_button(mut v: ui.View<Msg>, s: State) {
+    if s.next_header().is_none() { return }
     let floating = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 16.0 } }
     v.col("floating", floating) { mut v =>
         let round = v.style(ui.Style {
             radius: 20.0,
             border_w: 1.0,
-            border: .Some(ink(LINE)),
-            bg: .Some(ink(HOVER)),
-            hover_bg: .Some(ink(LINE)),
+            border: .Some(ink(s.look.line)),
+            bg: .Some(ink(s.look.hover)),
+            hover_bg: .Some(ink(s.look.chosen)),
         })
         let side: ui.Sizing = .Fixed { pt: 40.0 }
         v.row("next", ui.Box { w: side, h: side, align: .Center, justify: .Center, style: round }) { mut v =>
-            v.on_click(.NextGroup)
+            clickable(mut v, .NextGroup)
             v.describe_label(s.t(.MainNextGroup))
-            symbol(mut v, "icon", "arrow.down", 15.0, TEXT)
+            symbol(mut v, "icon", "arrow.down", 15.0, s.look.text)
         }
     }
 }
@@ -310,19 +333,14 @@ fn empty(mut v: ui.View<Msg>, s: State) {
     v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 14.0, pad: ui.Insets { top: 96.0 } }) { mut v =>
         if s.cards.is_empty() {
             if !s.loading {
-                symbol(mut v, "icon", "photo", 40.0, MUTED)
-                ui.kit.button(
-                    mut v,
-                    "open",
-                    s.t(.MenuImportFolder),
-                    ui.kit.ButtonStyle { kind: .Primary, size: .Lg },
-                    .Dark,
-                    .ChooseFolder,
-                )
+                symbol(mut v, "icon", "photo", 40.0, s.look.muted)
+                press_big(mut v, s, "open", s.t(.MenuNewAlbum), .Primary, true, .NewAlbum)
             }
+        } else if s.limits() == 0 {
+            say(mut v, "text", s.t(.MainEmptyView), 13.0, s.look.muted, ui.FACE_REGULAR)
         } else {
-            say(mut v, "text", s.t(.MainEmptyTitle), 13.0, MUTED, ui.FACE_REGULAR)
-            press(mut v, "clear", s.t(.MainEmptyClear), .Secondary, true, .ClearFilters)
+            say(mut v, "text", s.t(.MainEmptyTitle), 13.0, s.look.muted, ui.FACE_REGULAR)
+            press(mut v, s, "clear", s.t(.MainEmptyClear), .Secondary, true, .ClearFilters)
         }
     }
 }

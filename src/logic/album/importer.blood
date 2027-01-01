@@ -6,6 +6,7 @@ namespace apheresis.importer
 /// Lists the supported files of a folder, sorted by relative path. Links are not followed, and
 /// an unreadable subfolder is skipped; an unreadable root fails. The library of Apple Photos is not
 /// looked into: its files belong to that program, and changing one would damage it.
+/// Neither are the albums of this program, which hold copies of the photos.
 pub fn scan(root: str, recursive: bool) -> Vec<FoundFile> needs { std.sys.Fs } fails { apheresis.Error } {
     let found: Vec<FoundFile> = []
     let dirs: Vec<str> = [""]
@@ -23,7 +24,8 @@ pub fn scan(root: str, recursive: bool) -> Vec<FoundFile> needs { std.sys.Fs } f
         for entry in entries {
             let rel = if dir.is_empty() { entry.name.clone() } else { "$dir/${entry.name}" }
             if entry.kind is .Dir {
-                if recursive && !entry.name.ends_with(".photoslibrary") { dirs.push(rel) }
+                let closed = entry.name.ends_with(".photoslibrary") || apheresis.container.is_own_folder(entry.name)
+                if recursive && !closed { dirs.push(rel) }
                 continue
             }
             if !(entry.kind is .File) { continue }
@@ -41,8 +43,7 @@ pub fn scan(root: str, recursive: bool) -> Vec<FoundFile> needs { std.sys.Fs } f
             })
         }
     }
-    found.sort_by { a, b => a.rel.cmp(b.rel) }
-    found
+    found.sorted_by_key(|f| f.rel.clone())
 }
 
 /// Registers (or resumes) an imported root and returns its id.

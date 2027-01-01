@@ -9,12 +9,13 @@ fn star_filter(mut v: ui.View<Msg>, s: State) {
     let rated = now.len() == RATED.len() && !now.contains("0")
     let some: u64 = 0
     for n in 1..s.by_stars.len() { some += s.by_stars[n] }
-    small(mut v, "stars-label", s.t(.StarsTitle))
+    small(mut v, s, "stars-label", s.t(.StarsTitle))
     v.row("stars-kind", ui.Box { gap: 6.0 }) { mut v =>
-        choice(mut v, "all", s.t(.StarsAll), now.is_empty(), .PickStars([]))
-        choice(mut v, "rated", s.t1(.StarsRated, "n", "$some"), rated, .PickStars([(x.clone()) for x in RATED]))
+        choice(mut v, s, "all", s.t(.StarsAll), now.is_empty(), .PickStars([]))
+        choice(mut v, s, "rated", s.t1(.StarsRated, "n", "$some"), rated, .PickStars([(x.clone()) for x in RATED]))
         choice(
             mut v,
+            s,
             "unrated",
             s.t1(.StarsNone, "n", "${s.by_stars[0]}"),
             now.len() == 1 && now[0] == "0",
@@ -27,18 +28,19 @@ fn star_filter(mut v: ui.View<Msg>, s: State) {
             let on = !rated && now.contains(value)
             // The first star chosen replaces the general choices; the next ones add to it.
             let next = apheresis.filters.pick(now, value, !rated && !now.contains("0"))
-            choice_in(mut v, "s$n", "$n★ ${s.by_stars[n]}", on, .Fixed { pt: 50.0 }, .PickStars(next))
+            choice_in(mut v, s, "s$n", "$n★ ${s.by_stars[n]}", on, .Fixed { pt: if s.look.mac { 46.0 } else { 50.0 } }, .PickStars(next))
         }
     }
 }
 
 /// What limits the photos shown, in words; empty when nothing does.
 fn filter_summary(s: State) -> str {
+    let in_use = s.filters_in_use()
     let parts: Vec<str> = []
     if s.quick != .All { parts.push(quick_text(s, s.quick)) }
     if s.folder != "" { parts.push(apheresis.folder_name(s.folder)) }
     for f in apheresis.filters.FIELDS {
-        let chosen = s.filters.get(f)
+        let chosen = in_use.get(f)
         if chosen.is_empty() { continue }
         if f == .Rating {
             parts.push(if chosen.len() == RATED.len() && !chosen.contains("0") {

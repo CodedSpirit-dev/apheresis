@@ -24,6 +24,7 @@ fn State.close_album(mut s: State) {
     s.view = .Selection
     s.quick = .All
     s.folder = ""
+    s.picker = .None
     s.prefs.progress = .None
     s.prefs.error = ""
     s.scroll = 0.0
@@ -46,10 +47,10 @@ pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
     match move e {
         // Albums
         .Albums(list) => s.albums = list
-        .AskPlace { folder, name, place } => s.place = Place { open: true, folder, name, place }
-        .Opening { folder: _ } => s.album_opening()
-        .Opened { album_id, name, folder, cache, crop_ratio, filters, threshold, rename_pattern, framings } => {
-            s.album = .Some(Album { id: album_id, name, folder, cache })
+        .Looked(look) => s.looked(look)
+        .Opening => s.album_opening()
+        .Opened { root, name, folder, cache, crop_ratio, filters, threshold, rename_pattern, framings } => {
+            s.album = .Some(Album { root, name, folder, cache })
             s.crop = crop_ratio ?? "none"
             s.filters = apheresis.filters.parse(filters)
             s.similarity = threshold
@@ -79,8 +80,7 @@ pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
         }
         .Saved { reports, pending } => {
             s.set_pending(pending)
-            s.editor.busy = false
-            s.editor.reports = reports
+            s.saved(reports)
         }
 
         // Crops and names
@@ -115,7 +115,7 @@ pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
         .HdFailed(message) => s.prefs.error = message
 
         .Folder { purpose, path } => s.folder_chosen(purpose, path)
-        .Failed { action, message } => s.failed(action, message)
+        .Failed { action, cause, message } => s.failed(action, cause, message)
 
         // Nothing to show. After `LargeFailed` the thumbnail stays: comparing still works with it.
         .Filled | .Sharp { .. } | .Thumb { .. } | .Large { .. } | .LargeFailed { .. } => {}
@@ -196,11 +196,20 @@ fn State.crops_done(mut s: State, files: u64, failed: Vec<str>, folder: str, can
     s.cutter.errors = failed.clone()
 }
 
-fn State.failed(mut s: State, action: apheresis.session.Action, message: str) {
+fn open_error(s: State, cause: apheresis.Cause, message: str) -> str {
+    match cause {
+        .AlbumInUse => s.t(.ErrorsAlbumInUse)
+        .NotAnAlbum => s.t(.ErrorsNotAnAlbum)
+        .NewerAlbum => s.t(.ErrorsNewerAlbum)
+        .Other => s.t1(.MainLoadError, "error", message)
+    }
+}
+
+fn State.failed(mut s: State, action: apheresis.session.Action, cause: apheresis.Cause, message: str) {
     match action {
         .Open => {
             s.loading = false
-            s.load_error = message.clone()
+            s.load_error = open_error(s, cause, message)
         }
         .Details | .Edit | .Save => {
             s.editor.busy = false
@@ -255,8 +264,8 @@ fn State.start_analysis(mut s: State) {
 pub fn State.folder_chosen(mut s: State, purpose: apheresis.session.Purpose, move path: Option<str>) {
     let .Some(folder) = move path else { return }
     match purpose {
-        .Import => s.outbox.push(.Session(.Open { folder, recursive: true }))
-        .Previews => s.place.place = folder
+        .Import => s.import_folder(folder)
+        .Place => s.place.place = apheresis.normal_folder(folder)
         .Crops => {
             if s.cutter.busy || s.cutter.ids.is_empty() { return }
             s.cutter.busy = true

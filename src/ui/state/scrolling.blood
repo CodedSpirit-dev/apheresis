@@ -24,7 +24,7 @@ pub fn State.span(s: State, bar: Bar) -> apheresis.scroll.Span {
 }
 
 fn State.side_view(s: State) -> f64 {
-    let h = s.win.h.to_f64() - TOP_H
+    let h = s.win.h.to_f64() - s.top_h()
     if h < 1.0 { 1.0 } else { h }
 }
 
@@ -37,8 +37,14 @@ pub fn State.track(s: State, bar: Bar) -> f64 {
     }
 }
 
-/// Moves something to a position, kept inside its limits.
+/// Moves something to a position and ends the movement the wheel had started.
 pub fn State.scroll_bar_to(mut s: State, bar: Bar, at: f64) {
+    if s.glide is .Some(g) && g.bar == bar { s.glide = .None }
+    s.place(bar, at)
+}
+
+/// Moves something to a position, kept inside its limits.
+fn State.place(mut s: State, bar: Bar, at: f64) {
     let to = s.span(bar).kept(at)
     match bar {
         .Down => s.scroll = to
@@ -59,7 +65,7 @@ pub fn State.drag_bar(mut s: State, bar: Bar, pointer: f64, start: bool) {
 pub fn State.side_measured(mut s: State, h: f64) -> bool {
     if (h - s.side_h).abs() < 0.5 { return false }
     s.side_h = h
-    s.scroll_bar_to(.Side, s.side_scroll)
+    s.place(.Side, s.side_scroll)
     true
 }
 
@@ -85,7 +91,7 @@ fn State.hold(mut s: State, was: Option<(u64, f64)>) {
         if s.rows[i] is .Photos { section, from, to } {
             for k in from..to {
                 if s.sections[section].photos[k] == a.0 {
-                    s.scroll_to(s.tops[i] - a.1)
+                    s.place(.Down, s.tops[i] - a.1)
                     return
                 }
             }

@@ -37,7 +37,7 @@ test "all fields round trip and foreign content survives" {
     for start in ["", FOREIGN] {
         let out = apply(start, v, [])?
         verify(out, v, [], "memory")?
-        assert out.contains("xmlns:photoshop")
+        std.test.assert_contains("packet", out, "xmlns:photoshop")
         assert start.is_empty() || out.contains("<lr:other>keep</lr:other>")
         // Writing the same values changes nothing.
         assert apply(out, v, [])? == out

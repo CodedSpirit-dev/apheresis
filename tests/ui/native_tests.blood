@@ -1,0 +1,105 @@
+namespace apheresis.app
+
+// What macOS receives: its menus, its toolbar, its lists and the place it leaves to the content.
+
+fn mac_state() -> State {
+    let s = State {}
+    s.look = Look { mac: true }
+    s.lang = .En
+    s.photo_w = 500.0
+    let cards: Vec<apheresis.card.Card> = [(apheresis.card.Card { id: "p$i", path: "/a/f$i.jpg", file: "f$i.jpg", format: "JPG" }) for i in 0..5]
+    s.receive(.Cards { cards, done: 5, total: 5 })
+    s.settle()
+    s
+}
+
+/// The line of the entry with that title.
+fn entry_line(e: Entries, title: str) -> str {
+    for l in e.text.lines() { if l.ends_with("\t$title") { return l.clone() } }
+    ""
+}
+
+fn is_enabled(e: Entries, title: str) -> bool {
+    let parts = entry_line(e, title).split("\t")
+    parts.len() > 2 && (parts[2] == "1" || parts[2] == "3" || parts[2] == "5")
+}
+
+/// What the entry with that title asks for.
+fn chosen(e: Entries, title: str) -> Option<Msg> {
+    let parts = entry_line(e, title).split("\t")
+    if parts.len() < 2 { return .None }
+    for n in e.first..e.first + e.messages.len() { if parts[1] == "$n" { return e.message(n) } }
+    .None
+}
+
+test "titles in English have the capitals of Apple" {
+    assert title_case("separate marked photos from their group") == "Separate Marked Photos From Their Group"
+    assert title_case("show the photos in a ratio") == "Show the Photos in a Ratio"
+    assert title_case("") == "" && title_case("★★ ñandú") == "★★ ñandú"
+}
+
+test "the menu bar dims what cannot be done and never hides it" {
+    let s = mac_state()
+    assert !is_enabled(menu_bar(s), "Compare") && is_enabled(menu_bar(s), "Settings…")
+    s.marked.insert("p0")
+    s.marked.insert("p1")
+    assert is_enabled(menu_bar(s), "Compare") && chosen(menu_bar(s), "Compare") is .Some(.Compare)
+    s.editor.open = true
+    assert !is_enabled(menu_bar(s), "Compare") && !is_enabled(menu_bar(s), "New Album…")
+}
+
+test "every menu that opens is closed" {
+    let depth: i64 = 0
+    for l in menu_bar(mac_state()).text.lines() {
+        if l.starts_with("menu\t") { depth += 1 }
+        if l == "end" { depth -= 1 }
+        assert depth >= 0
+    }
+    assert depth == 0
+}
+
+test "a title cannot break the line it is in" {
+    let e = Entries {}
+    e.add(Entry { title: "two\nlines\tand a tab", msg: .Some(.Undo) })
+    assert e.text == "item\t1\t1\t\t\t\ttwo lines and a tab\n"
+    assert e.message(0).is_none() && e.message(1) is .Some(.Undo) && e.message(2).is_none()
+}
+
+test "the toolbar has the tools of the screen in sight" {
+    let s = mac_state()
+    s.marked.insert("p0")
+    s.marked.insert("p1")
+    assert chosen(toolbar(s), "Compare (2)") is .Some(.Compare)
+    s.comparing = true
+    assert entry_line(toolbar(s), "Compare (2)") == "" && chosen(toolbar(s), "Reset View") is .Some(.ResetViews)
+}
+
+test "a list marks its value and Command adds to a filter" {
+    let s = mac_state()
+    s.prefs.percent = 50
+    assert chosen_text(s, .HdLimit) == "50 %" && in_settings(.HdLimit) && !in_settings(.Quick)
+    assert chosen(native_list(s, .HdLimit), "70 %") is .Some(.SetHdLimit(70))
+    let more = adding(.PickFilter { field: .Camera, value: "A", additive: false })
+    assert more is .PickFilter { additive: true, .. }
+}
+
+test "the sidebar of macOS can be hidden and gives its place to the photos" {
+    let s = mac_state()
+    assert s.side_w() == 292.0 && s.top_h() == 52.0
+    s.side_hidden = true
+    assert s.side_w() == 0.0
+    s.look = Look {}
+    s.side_hidden = false
+    assert s.side_w() == SIDE_W && s.top_h() == TOP_H
+}
+
+test "macOS knows when there is work, even with the window hidden" {
+    let s = mac_state()
+    s.loading = false
+    assert !s.is_working()
+    s.prefs.hd = true
+    s.prefs.progress = .Some(HdCount { done: 1, total: 5, bytes: 0 })
+    assert s.is_working()
+    s.prefs.hd = false
+    assert !s.is_working()
+}

@@ -15,7 +15,7 @@ pub struct Entry {
     pub name: str
     /// Album folder, the one with `album.sqlite`.
     pub path: str
-    /// File with its previews, where the user chose; empty until then.
+    /// File with its previews, only for the albums of versions that kept it apart.
     pub previews: str = ""
 }
 
@@ -51,17 +51,21 @@ pub fn Registry.save(r: Registry, dir: str) needs { std.sys.Fs } fails { apheres
     } catch { e => fail apheresis.Error.io(e) }
 }
 
-pub fn Registry.add(mut r: Registry, entry: Entry) fails { apheresis.Error } {
-    for a in r.albums {
-        if a.id == entry.id || a.path == entry.path { fail apheresis.Error.AlbumExists { root: entry.path.clone() } }
-    }
-    r.albums.push(entry.clone())
-}
-
 /// The album kept in that folder.
 pub fn Registry.at(r: Registry, path: str) -> Option<Entry> {
     for a in r.albums { if a.path == path { return .Some(a.clone()) } }
     .None
+}
+
+/// Puts an album first: the list goes from the last one opened to the oldest. An album that was moved
+/// keeps only its new place.
+pub fn Registry.remember(mut r: Registry, entry: Entry) needs { std.sys.Fs } {
+    let albums: Vec<Entry> = [entry.clone()]
+    for a in r.albums {
+        let moved = a.id == entry.id && !apheresis.system.is_file(apheresis.album.db_file(a.path))
+        if a.path != entry.path && !moved { albums.push(a.clone()) }
+    }
+    r.albums = albums
 }
 
 /// Forgets an album. Never deletes photos, and says whether it was registered.

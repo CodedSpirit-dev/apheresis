@@ -42,6 +42,7 @@ pub fn apply(
     apheresis.db.script(mut db, "begin edit", "BEGIN IMMEDIATE")?
     errdefer apheresis.db.rollback(mut db)
     save(mut db, next)?
+    queue_sidecar(mut db, next)?
     requeue_writes(mut db, next)?
     apheresis.db.script(mut db, "commit edit", "COMMIT")?
     next
@@ -79,6 +80,17 @@ fn save(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { aph
             apheresis.db.opt_int(previous_rating),
             apheresis.db.int(edits.revision),
         ],
+    )?
+}
+
+/// An edit waits for its sidecar from the first time, as stars do, so the window shows it as not saved.
+fn queue_sidecar(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "queue first write",
+        r#"INSERT OR IGNORE INTO pending_writes (photo_id, destination, state, revision, updated_at)
+            VALUES (?1, 'sidecar', 'pending', ?2, strftime('%Y-%m-%dT%H:%M:%fZ','now'))"#,
+        [apheresis.db.text(edits.photo_id), apheresis.db.int(edits.revision)],
     )?
 }
 

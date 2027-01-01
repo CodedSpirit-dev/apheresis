@@ -1,22 +1,74 @@
 namespace apheresis.app
 
-// Where the previews of an album are kept.
+// The card that imports a folder: from where, which photos, the name of the album and where it is kept.
 
 fn place(mut v: ui.View<Msg>, s: State) {
     let p = s.place
-    modal(mut v, "place", s.t(.PlaceTitle), 560.0, s.win.h - 120.0, .ClosePlace) { mut v =>
-        paragraph(mut v, "about", s.t(.PlaceAbout), MUTED)
-        say_in(mut v, "folder", p.folder, 12.0, TEXT, ui.FACE_REGULAR, .Hug)
-        say(mut v, "name-label", s.t(.PlaceName), 12.0, TEXT, ui.FACE_MEDIUM)
-        input(mut v, "name", s.t(.PlaceName), p.name, p.name.trim().is_empty(), |move text| .SetAlbumName(move text))
-        say(mut v, "place-label", s.t(.PlaceFolder), 12.0, TEXT, ui.FACE_MEDIUM)
-        v.row("where", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-            say_in(mut v, "path", p.place, 12.0, MUTED, ui.FACE_REGULAR, .Hug)
-            press(mut v, "choose", s.t(.PlaceChoose), .Secondary, true, .ChoosePlace)
+    modal_with(mut v, s, "place", s.t(.PlaceTitle), 560.0, s.win.h - 120.0, FOOT_H, .ClosePlace, |mut v| {
+        photos_folder(mut v, s)
+        if p.must_choose() { albums_found(mut v, s) } else if p.folder != "" { new_album(mut v, s) }
+    }, |mut v| {
+        foot_row(mut v) { mut v =>
+            press(mut v, s, "cancel", s.t(.PlaceCancel), quiet_kind(s), true, .ClosePlace)
+            if p.must_choose() {
+                press(mut v, s, "again", s.t(.PlaceAgain), .Secondary, true, .ImportAgain)
+            } else {
+                press(mut v, s, "create", s.t(.PlaceCreate), .Primary, p.ready(), .CreateAlbum)
+            }
         }
-        v.row("buttons", ui.Box { gap: 8.0, justify: .End }) { mut v =>
-            press(mut v, "cancel", s.t(.PlaceCancel), .Ghost, true, .ClosePlace)
-            press(mut v, "create", s.t(.PlaceCreate), .Primary, p.ready(), .CreateAlbum)
+    })
+}
+
+/// A folder and the button that changes it.
+fn folder_row(mut v: ui.View<Msg>, key: str, s: State, folder: str, move msg: Msg) {
+    v.row(key, ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+        say_in(mut v, "path", folder, 12.0, if folder == "" { s.look.muted } else { s.look.text }, ui.FACE_REGULAR, .Hug)
+        press(mut v, s, "choose", s.t(.PlaceChoose), .Secondary, true, move msg)
+    }
+}
+
+fn photos_folder(mut v: ui.View<Msg>, s: State) {
+    let p = s.place
+    topic(mut v, s, "from", s.t(.PlaceFrom))
+    folder_row(mut v, "folder", s, if p.folder == "" { s.t(.PlaceNoFolder) } else { p.folder }, .ChooseFolder)
+    if p.folder == "" { return }
+    if !p.must_choose() {
+        v.row("subfolders-row", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center }) { mut v =>
+            switch(mut v, s, "subfolders", s.t(.PlaceSubfolders), p.recursive, .ToggleSubfolders)
         }
     }
+    paragraph(mut v, "found", found_text(s), s.look.amber)
+}
+
+fn found_text(s: State) -> str {
+    let .Some(look) = s.place.look else { return s.t(.PlaceLooking) }
+    if look.photos == 0 { return s.t(.PlaceNoPhotos) }
+    s.t1(.PlaceFound, "n", "${look.photos}").replace("{size}", size_text(look.bytes))
+}
+
+/// The folder was imported before: open one of its albums, or import it again.
+fn albums_found(mut v: ui.View<Msg>, s: State) {
+    let .Some(look) = s.place.look else { return }
+    line(mut v, s, "l1")
+    topic(mut v, s, "known", s.t(.PlaceKnown))
+    paragraph(mut v, "known-about", s.t(.PlaceKnownAbout), s.look.muted)
+    v.col("albums", ui.Box { gap: 6.0 }) { mut v =>
+        for i in 0..look.albums.len() {
+            let album = look.albums[i]
+            v.row_ix(i, ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                say_in(mut v, "name", album.name, 13.0, s.look.text, ui.FACE_MEDIUM, .Fixed { pt: 18.0 })
+                press(mut v, s, "open", s.t(.PlaceOpen), .Primary, true, .OpenAlbum(album.root.clone()))
+            }
+        }
+    }
+}
+
+fn new_album(mut v: ui.View<Msg>, s: State) {
+    let p = s.place
+    line(mut v, s, "l1")
+    topic(mut v, s, "name-label", s.t(.PlaceName))
+    input(mut v, s, "name", s.t(.PlaceName), p.name, p.name.trim().is_empty(), |move text| .SetAlbumName(move text))
+    topic(mut v, s, "place-label", s.t(.PlaceFolder))
+    folder_row(mut v, "where", s, p.place, .ChoosePlace)
+    paragraph(mut v, "about", s.t(.PlaceAbout), s.look.muted)
 }

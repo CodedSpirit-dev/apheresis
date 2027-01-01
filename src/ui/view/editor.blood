@@ -22,16 +22,16 @@ fn mode_text(s: State, m: apheresis.form.Mode) -> str {
     }
 }
 
-fn input(mut v: ui.View<Msg>, key: str, hint: str, value: str, wrong: bool, send: |move str| -> Msg) {
+fn input(mut v: ui.View<Msg>, s: State, key: str, hint: str, value: str, wrong: bool, send: |move str| -> Msg) {
     let st = v.style(ui.Style {
         radius: 6.0,
         border_w: 1.0,
-        border: .Some(ink(if wrong { RED } else { LINE })),
-        bg: .Some(ink(CARD)),
+        border: .Some(ink(if wrong { s.look.red } else { s.look.line })),
+        bg: .Some(ink(s.look.card)),
         pad: ui.Insets.xy(10.0, 8.0),
         font: ui.Font.sized(13.0, ui.FACE_REGULAR),
-        color: .Some(ink(if value.is_empty() { MUTED } else { TEXT })),
-        caret_ink: .Some(ink(TEXT)),
+        color: .Some(ink(if value.is_empty() { s.look.muted } else { s.look.text })),
+        caret_ink: .Some(ink(s.look.text)),
     })
     v.field(key, hint, value, ui.FieldSpec { style: st }, send)
 }
@@ -44,26 +44,14 @@ fn form_field(mut v: ui.View<Msg>, s: State, ix: u64) {
     let label = form_text(s, f)
     let hint = match f { .Keywords => s.t(.EditorKeywordsHint), .Date => "2024-05-01T10:20:30", _ => label.clone() }
     v.col_at("field", ix, ui.Box { gap: 5.0 }) { mut v =>
-        say(mut v, "label", label, 12.0, TEXT, ui.FACE_MEDIUM)
+        say(mut v, "label", label, 12.0, s.look.text, ui.FACE_MEDIUM)
         if several {
-            let names: Vec<str> = [(mode_text(s, m)) for m in apheresis.form.MODES]
-            let at: u64 = 0
-            for i in 0..apheresis.form.MODES.len() { if apheresis.form.MODES[i] == mode { at = i } }
-            picker(
-                mut v,
-                "mode",
-                s,
-                .Mode(ix),
-                "$label: ${s.t(.EditorMode)}",
-                names,
-                .Some(at),
-                "",
-                |i| .SetMode { at: ix, mode: apheresis.form.MODES[i] },
-            )
+            picker(mut v, s, "mode", .Mode(ix), "$label: ${s.t(.EditorMode)}", "")
         }
         if !several || mode == .Replace || mode == .Append {
             input(
                 mut v,
+                s,
                 "value",
                 hint,
                 ed.values[ix],
@@ -76,22 +64,14 @@ fn form_field(mut v: ui.View<Msg>, s: State, ix: u64) {
 
 const DESTINATIONS: [apheresis.export.Destination; 3] = [.AlbumMeta, .Sidecar, .Embedded]
 
+fn destination_text(s: State, to: apheresis.export.Destination) -> str {
+    s.t(match to { .AlbumMeta => .EditorDestAlbumMeta, .Sidecar => .EditorDestSidecar, .Embedded => .EditorDestEmbedded })
+}
+
 fn destination(mut v: ui.View<Msg>, s: State) {
-    let names: Vec<str> = [s.t(.EditorDestAlbumMeta), s.t(.EditorDestSidecar), s.t(.EditorDestEmbedded)]
     let to = s.editor.destination
-    let at: u64 = match to { .AlbumMeta => 0, .Sidecar => 1, .Embedded => 2 }
-    say(mut v, "destination-label", s.t(.EditorDestination), 12.0, TEXT, ui.FACE_MEDIUM)
-    picker(
-        mut v,
-        "destination",
-        s,
-        .Destination,
-        s.t(.EditorDestination),
-        names,
-        .Some(at),
-        "",
-        |i| .SetDestination(DESTINATIONS[i]),
-    )
+    say(mut v, "destination-label", s.t(.EditorDestination), 12.0, s.look.text, ui.FACE_MEDIUM)
+    picker(mut v, s, "destination", .Destination, s.t(.EditorDestination), "")
     paragraph(
         mut v,
         "destination-help",
@@ -100,7 +80,7 @@ fn destination(mut v: ui.View<Msg>, s: State) {
             .Sidecar => .EditorDestHelpSidecar
             .Embedded => .EditorDestHelpEmbedded
         }),
-        MUTED,
+        s.look.muted,
     )
 }
 
@@ -118,11 +98,11 @@ fn from_file(mut v: ui.View<Msg>, s: State, id: str) {
     let .Some(at) = s.at(id) else { return }
     let c = s.cards[at]
     let none = s.t(.CommonNoData)
-    let st = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ink(LINE)), pad: ui.Insets.all(12.0) })
+    let st = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ink(s.look.line)), pad: ui.Insets.all(12.0) })
     v.col("original", ui.Box { gap: 4.0, style: st }) { mut v =>
-        say(mut v, "title", s.t(.EditorReadFromFile), 12.0, TEXT, ui.FACE_MEDIUM)
-        small(mut v, "camera", "${c.info.camera ?? none} · ${c.format} · ${dimensions(c.info) ?? none}")
-        small(mut v, "date", "${s.t(.MetaCaptureDate)}: ${c.info.captured_at ?? none}")
+        say(mut v, "title", s.t(.EditorReadFromFile), 12.0, s.look.text, ui.FACE_MEDIUM)
+        small(mut v, s, "camera", "${c.info.camera ?? none} · ${c.format} · ${dimensions(c.info) ?? none}")
+        small(mut v, s, "date", "${s.t(.MetaCaptureDate)}: ${c.info.captured_at ?? none}")
     }
 }
 
@@ -130,7 +110,9 @@ fn editor(mut v: ui.View<Msg>, s: State) {
     let ed = s.editor
     let several = ed.ids.len() > 1
     let ready = !ed.busy && ed.date_ok()
-    modal(mut v, "editor", s.t(.EditorTitle), 580.0, s.win.h - 160.0, .CloseEditor) { mut v =>
+    let conflict = ed.has_conflict()
+    let foot_h = if conflict { FOOT_H * 2.0 + 8.0 } else { FOOT_H }
+    modal_with(mut v, s, "editor", s.t(.EditorTitle), 640.0, s.win.h - 160.0, foot_h, .CloseEditor, |mut v| {
         paragraph(
             mut v,
             "about",
@@ -139,27 +121,30 @@ fn editor(mut v: ui.View<Msg>, s: State) {
             } else {
                 s.t1(.EditorDescriptionOne, "file", s.name(ed.ids[0]))
             },
-            MUTED,
+            s.look.muted,
         )
         if !several { from_file(mut v, s, ed.ids[0]) }
         for i in 0..apheresis.form.FIELDS.len() { form_field(mut v, s, i) }
-        paragraph(mut v, "date-hint", s.t(.EditorDateHint), MUTED)
-        line(mut v, "l1")
+        paragraph(mut v, "date-hint", s.t(.EditorDateHint), s.look.muted)
+        line(mut v, s, "l1")
         destination(mut v, s)
-        if ed.error != "" { paragraph(mut v, "error", ed.error, RED) }
+        if ed.error != "" { paragraph(mut v, "error", ed.error, s.look.red) }
         for i in 0..ed.reports.len() {
             let r = ed.reports[i]
             let text = if r.message is .Some(m) { "${state_text(s, r.state)} · $m" } else { state_text(s, r.state) }
             v.col_at("report", i, ui.Box { gap: 2.0 }) { mut v =>
-                say(mut v, "file", s.name(r.photo_id), 12.0, TEXT, ui.FACE_REGULAR)
-                paragraph(mut v, "state", text, if r.state == "saved" { GREEN } else { AMBER })
+                say(mut v, "file", s.name(r.photo_id), 12.0, s.look.text, ui.FACE_REGULAR)
+                paragraph(mut v, "state", text, if r.state == "saved" { s.look.green } else { s.look.amber })
             }
         }
-        v.row("buttons", ui.Box { gap: 8.0, justify: .End }) { mut v =>
-            press(mut v, "apply", s.t(.EditorApply), .Secondary, ready && apheresis.form.changes(ed.ops()), .ApplyEdits)
-            press(mut v, "pending", s.t(.EditorSavePending), .Secondary, !ed.busy, .SavePending)
+    }, |mut v| {
+        foot_row(mut v) { mut v =>
+            leave(mut v, s, .CloseEditor)
+            press(mut v, s, "apply", s.t(.EditorApply), .Secondary, ready && apheresis.form.changes(ed.ops()), .ApplyEdits)
+            press(mut v, s, "pending", s.t(.EditorSavePending), .Secondary, !ed.busy, .SavePending)
             press(
                 mut v,
+                s,
                 "save",
                 s.t(if several { .EditorSaveSelected } else { .EditorSave }),
                 .Primary,
@@ -167,10 +152,10 @@ fn editor(mut v: ui.View<Msg>, s: State) {
                 .Save { force: false },
             )
         }
-        if ed.has_conflict() {
+        if conflict {
             v.row("conflict", ui.Box { justify: .End }) { mut v =>
-                press(mut v, "overwrite", s.t(.EditorOverwrite), .Danger, ready, .Save { force: true })
+                press(mut v, s, "overwrite", s.t(.EditorOverwrite), .Danger, ready, .Save { force: true })
             }
         }
-    }
+    })
 }

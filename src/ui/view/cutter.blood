@@ -9,19 +9,19 @@ fn ratio_choice(mut v: ui.View<Msg>, s: State, ratio: str) {
     let st = v.style(ui.Style {
         radius: 6.0,
         border_w: 1.0,
-        border: .Some(ink(if shown { AMBER } else { LINE })),
-        bg: .Some(ink(PANEL)),
-        hover_bg: .Some(ink(HOVER)),
+        border: .Some(ink(if shown { s.look.accent } else { s.look.line })),
+        bg: .Some(ink(s.look.panel)),
+        hover_bg: .Some(ink(s.look.hover)),
     })
     v.row(ratio, ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, style: st }) { mut v =>
-        v.row("pick", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.on_click(.PickRatio(ratio.clone()))
+        v.row("pick", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            clickable(mut v, .PickRatio(ratio.clone()))
             v.describe_label(s.t1(.CutPick, "ratio", ratio))
-            symbol(mut v, "tick", if on { "checkmark.square" } else { "square" }, 14.0, if on { AMBER } else { MUTED })
+            tick_box(mut v, s, on, 16.0, false)
         }
-        v.row("show", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fill, align: .Center }) { mut v =>
-            v.on_click(.CutRatio(ratio.clone()))
-            say(mut v, "label", ratio, 12.0, if shown { TEXT } else { MUTED }, ui.FACE_MEDIUM)
+        v.row("show", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fill, align: .Center }) { mut v =>
+            clickable(mut v, .CutRatio(ratio.clone()))
+            say(mut v, "label", ratio, 12.0, if shown { s.look.text } else { s.look.muted }, ui.FACE_MEDIUM)
         }
     }
 }
@@ -30,7 +30,7 @@ fn cut_photo(mut v: ui.View<Msg>, s: State, id: str) {
     let pane = s.cut_pane()
     let at = s.cut_photo(id)
     let dragging = s.cutter.drag.is_some()
-    let back = v.style(ui.Style { radius: 8.0, bg: .Some(ink(0x0D0D0F)), clip_children: true })
+    let back = v.style(ui.Style { radius: 8.0, bg: .Some(ink(s.look.stage)), clip_children: true })
     v.stack(
         "photo",
         ui.Box { w: .Fixed { pt: pane.w.to_f32() }, h: .Fixed { pt: pane.h.to_f32() }, style: back },
@@ -72,7 +72,7 @@ fn cut_export(mut v: ui.View<Msg>, s: State) {
                 "state",
                 text,
                 12.0,
-                if c.done != "" && !c.busy { GREEN } else { MUTED },
+                if c.done != "" && !c.busy { s.look.green } else { s.look.muted },
                 ui.FACE_REGULAR,
                 .Fixed { pt: 16.0 },
             )
@@ -82,14 +82,15 @@ fn cut_export(mut v: ui.View<Msg>, s: State) {
                 "errors",
                 "${if c.done == "" { "" } else { "${c.done} · " }}${std.text.join(c.errors, " · ")}",
                 12.0,
-                RED,
+                s.look.red,
                 ui.FACE_REGULAR,
                 .Fixed { pt: 16.0 },
             )
         }
-        if c.busy { press(mut v, "cancel", s.t(.CutCancel), .Ghost, true, .CancelCuts) }
+        if c.busy { press(mut v, s, "cancel", s.t(.CutCancel), .Ghost, true, .CancelCuts) }
         press(
             mut v,
+            s,
             "write",
             s.t1(.CutExport, "n", "${c.ids.len() * c.picked.len()}"),
             .Primary,
@@ -99,35 +100,41 @@ fn cut_export(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// On macOS the title, the way out and the next photo are in the toolbar.
+fn cut_head(mut v: ui.View<Msg>, s: State, id: str) {
+    let c = s.cutter
+    v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0 }) { mut v =>
+        say(mut v, "title", s.t(.CutTitle), 20.0, s.look.text, ui.FACE_SEMIBOLD)
+        small(mut v, s, "file", s.name(id))
+        v.space()
+        if c.ids.len() > 1 {
+            small(mut v, s, "position", s.t1(.CutPosition, "n", "${c.at + 1}").replace("{total}", "${c.ids.len()}"))
+            tool(mut v, s, "previous", "chevron.left", s.t(.CutPrevious), false, c.at > 0, .CutStep(false))
+            tool(mut v, s, "next", "chevron.right", s.t(.CutNext), false, c.at + 1 < c.ids.len(), .CutStep(true))
+        }
+        tool(mut v, s, "close", "xmark", s.t(.CutClose), false, true, .CloseCutter)
+    }
+}
+
 fn cutter(mut v: ui.View<Msg>, s: State, id: str) {
     let c = s.cutter
     v.col("cutter", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.all(COMPARE_PAD.to_f32()) }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0 }) { mut v =>
-            say(mut v, "title", s.t(.CutTitle), 20.0, TEXT, ui.FACE_SEMIBOLD)
-            small(mut v, "file", s.name(id))
-            v.space()
-            if c.ids.len() > 1 {
-                small(mut v, "position", s.t1(.CutPosition, "n", "${c.at + 1}").replace("{total}", "${c.ids.len()}"))
-                tool(mut v, "previous", "chevron.left", s.t(.CutPrevious), false, c.at > 0, .CutStep(false))
-                tool(mut v, "next", "chevron.right", s.t(.CutNext), false, c.at + 1 < c.ids.len(), .CutStep(true))
-            }
-            tool(mut v, "close", "xmark", s.t(.CutClose), false, true, .CloseCutter)
-        }
-        v.row("ratios", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 6.0 }) { mut v =>
+        if !s.look.mac { cut_head(mut v, s, id) }
+        v.row("ratios", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 4.0 }) { mut v =>
             for r in apheresis.compare.CROPS { if r != "none" { ratio_choice(mut v, s, r) } }
         }
         v.row("size", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 10.0 }) { mut v =>
-            ui.kit.slider(
+            slider(
                 mut v,
+                s,
                 "size",
                 s.t(.CutSize),
                 s.framing(id, c.ratio).size.to_f32(),
                 ui.kit.SliderSpec { min: apheresis.framing.MIN_SIZE.to_f32(), max: 1.0, step: 0.01, width: 180.0 },
-                .Dark,
                 |x| .CutSize(x.to_f64()),
             )
-            tool(mut v, "reset", "arrow.counterclockwise", s.t(.CutReset), false, true, .CutReset)
-            say_in(mut v, "help", s.t(.CutHelp), 12.0, MUTED, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+            tool(mut v, s, "reset", "arrow.counterclockwise", s.t(.CutReset), false, true, .CutReset)
+            say_in(mut v, "help", s.t(.CutHelp), 12.0, s.look.muted, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
         }
         cut_photo(mut v, s, id)
         cut_export(mut v, s)

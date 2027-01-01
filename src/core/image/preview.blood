@@ -273,12 +273,21 @@ fn decode_small(data: [u8]) -> (image.Image, u32, u32) fails { image.Error } {
     (img, w, h)
 }
 
+/// Size of the photo of a RAW. Some cameras store the sensor data with padding, 7168 by 5120 for a
+/// photo of 7008 by 4672, so the size in the EXIF data goes first, unless it is the one of a thumbnail.
+fn photo_size(meta: apheresis.exif.Meta, sensor_w: u32, sensor_h: u32) -> (u32, u32) {
+    if meta.width is .Some(w) && meta.height is .Some(h) && h > 0 && w * 2 > sensor_w.to_i64() { return (w.to_u32(), h.to_u32()) }
+    (sensor_w, sensor_h)
+}
+
 /// Builds the thumbnail of a supported file from its contents, or from the start of a RAW.
 /// `path` only names the file in the errors.
 pub fn build(path: str, format: str, data: [u8]) -> Preview fails { apheresis.Error } {
-    let orientation = apheresis.exif.read_meta(data).orientation ?? 1
+    let meta = apheresis.exif.read_meta(data)
+    let orientation = meta.orientation ?? 1
     if apheresis.is_raw(format) {
-        let (c, w, h) = embedded_in(path, data, false)?
+        let (c, sensor_w, sensor_h) = embedded_in(path, data, false)?
+        let (w, h) = photo_size(meta, sensor_w, sensor_h)
         return render(path, data[c.at..c.at + c.len], orientation, "embedded-jpeg", w, h)?
     }
     render(path, data, orientation, "native", 0, 0)?

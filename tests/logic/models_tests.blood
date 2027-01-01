@@ -86,7 +86,7 @@ test "a wrong hash discards the file, and failures are errors" {
         defer std.r#test.TempDir.close_quiet(move dir)
         let dest = std.path.join(dir.path(), "m.gguf")
         let e = (try download(URL, dest, .Some("00"), |_| true)).err()
-        assert (if e is .Some(err) { err.message() } else { "" }).contains("hash mismatch")
+        std.test.assert_contains("refusal", if e is .Some(err) { err.message() } else { "" }, "hash mismatch")
         assert !std.sys.Fs.exists(dest)? && !std.sys.Fs.exists(part_path(dest))?
         http.ClientStubCtrl.clear_routes()
         assert (try download(URL, dest, .None, |_| true)).is_err()

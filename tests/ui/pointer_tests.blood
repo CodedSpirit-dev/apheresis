@@ -1,0 +1,78 @@
+namespace apheresis.app
+
+// The pointer over the real window, without opening one.
+
+fn draw_state(s: State, mut v: ui.View<Msg>) { draw(s, mut v) }
+
+fn apply(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut s, move msg, mut cmds)
+    cmds
+}
+
+test "the wheel scrolls the side panel from any part of it, and not the photos" {
+    let s = album(200)
+    s.side_h = 2000.0
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+    let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw_state)
+    let wheel = ui.Input.Wheel { x: 120.0, y: 400.0, dy: 90.0, dx: 0.0, phase: .None, momentum_phase: .None, precise: true }
+    scene.input_with(mut s, wheel, draw_state, apply)
+    assert s.side_scroll == 90.0 && s.scroll == 0.0
+}
+
+test "the workspaces open when the pointer goes over their line of the menu" {
+    let s = album(4)
+    s.menu = .Some(.View)
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+    let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw_state)
+    scene.input_with(mut s, .Move { x: menu_x(2.0) + 60.0, y: 66.0 }, draw_state, apply)
+    assert s.workspaces_open && s.menu == .Some(.View)
+}
+
+/// Draws frames until the movement ends and returns how many it took.
+fn glide_to_end(mut s: State) -> u64 {
+    let frames: u64 = 0
+    while frames < 1000 && s.glide_on(0.016) { frames += 1 }
+    frames
+}
+
+test "a notch of the wheel moves the photos little by little and stops at its place" {
+    let s = album(200)
+    s.wheel(.Down, 120.0, true)
+    assert s.scroll == 0.0
+    let _ = s.glide_on(0.016)
+    let _ = s.glide_on(0.016)
+    assert s.scroll > 0.0 && s.scroll < 120.0
+    // A second notch before the end adds to the first.
+    s.wheel(.Down, 120.0, true)
+    assert glide_to_end(mut s) < 100
+    std.test.assert_close("after two notches", s.scroll, 240.0, 0.001)
+    assert s.glide.is_none()
+}
+
+test "the wheel never goes past the ends, and a drag or a trackpad ends its movement" {
+    let s = album(200)
+    s.wheel(.Down, 1e9, true)
+    let _ = glide_to_end(mut s)
+    std.test.assert_close("the end", s.scroll, s.span(.Down).max(), 0.001)
+    s.wheel(.Down, -500.0, true)
+    s.scroll_bar_to(.Down, 50.0)
+    assert !s.glide_on(0.016) && s.scroll == 50.0
+    s.wheel(.Down, 100.0, true)
+    s.wheel(.Down, 30.0, false)
+    assert s.glide.is_none() && s.scroll == 80.0
+}
+
+/// macOS keeps its arrow over what can be clicked.
+test "what can be clicked shows the hand of the system" {
+    let s = album(4)
+    let sh = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(4096, 1440.0, 900.0)
+    let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw_state)
+    scene.input_with(mut s, .Move { x: 420.0, y: 28.0 }, draw_state, apply)
+    let over = scene.cursor()
+    assert if std.os.target() == .MacOs { over == .Default } else { over == .Pointer }
+    scene.input_with(mut s, .Move { x: 900.0, y: 28.0 }, draw_state, apply)
+    assert scene.cursor() == .Default
+}

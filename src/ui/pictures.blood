@@ -28,11 +28,11 @@ pub struct Shown {
 fn Shown.sharpness(shown: Shown, id: str) -> u64 { shown.sharp.lookup(id) ?? 0 }
 
 fn upload(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     pixels: apheresis.card.Pixels
 ) -> Option<apheresis.app.Picture> needs { ui.WindowHost } {
     let picture: Option<apheresis.app.Picture> = .None
-    let _ = r.with_window(ui.app.MAIN, |mut w| {
+    let _ = r.with_window(.Photos, |mut w| {
         picture = .Some(apheresis.app.Picture {
             image: w.upload_image(pixels.rgba, pixels.w.to_u64(), pixels.h.to_u64())
             w: pixels.w.to_f64()
@@ -43,15 +43,15 @@ fn upload(
 }
 
 fn release(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     picture: apheresis.app.Picture
 ) needs { ui.WindowHost } {
-    let _ = r.with_window(ui.app.MAIN, |mut w| w.release_image(picture.image))
+    let _ = r.with_window(.Photos, |mut w| w.release_image(picture.image))
 }
 
 /// Takes the picture of a photo off the card; it is asked for again when it is seen.
 fn drop_picture(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     id: str
@@ -65,7 +65,7 @@ fn drop_picture(
 
 /// Makes room for one more thumbnail without touching the ones on screen.
 fn make_room(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
 ) needs { ui.WindowHost } {
@@ -84,7 +84,7 @@ fn make_room(
 
 /// Puts a new picture of a photo in the place of the one it had. `false` when it cannot be uploaded.
 fn replace_picture(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     id: str
@@ -99,7 +99,7 @@ fn replace_picture(
 }
 
 fn take_thumb(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     id: str
@@ -113,7 +113,7 @@ fn take_thumb(
 }
 
 fn take_sharp(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     id: str
@@ -132,7 +132,7 @@ fn take_sharp(
 
 /// Every size of a photo for the comparison or the crop screen, the biggest first.
 fn take_large(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     id: str
     pixels: apheresis.card.Pixels
@@ -147,7 +147,7 @@ fn take_large(
 
 /// Applies one report of a worker, with its picture if it brings one.
 pub fn receive(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     move event: apheresis.session.Event
@@ -186,7 +186,7 @@ pub fn ask_thumbs(s: apheresis.app.State, mut shown: Shown, thumbs: std.sync.Cha
 /// Asks for HD pictures of what is on screen, at the size it has there, and lets go of the ones
 /// left behind.
 pub fn ask_sharp(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     hd: std.sync.Channel<apheresis.session.HdCmd>
@@ -213,7 +213,7 @@ pub fn ask_sharp(
 
 /// Tells the worker about a change of the HD settings.
 fn apply_hd_settings(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     hd: std.sync.Channel<apheresis.session.HdCmd>
@@ -231,7 +231,7 @@ fn apply_hd_settings(
 
 /// Takes the HD pictures off the card, except the ones of the photos in `keep`.
 fn drop_sharp_except(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
     mut shown: Shown
     keep: Vec<(u64, u64)>
@@ -245,7 +245,7 @@ fn drop_sharp_except(
 
 /// Lets go of the big pictures nobody is looking at.
 pub fn drop_unseen_large(
-    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut r: ui.app.Runner<apheresis.app.Win, apheresis.app.Msg>
     mut s: apheresis.app.State
 ) needs { ui.WindowHost } {
     for (id, sizes) in s.large.entries() {
