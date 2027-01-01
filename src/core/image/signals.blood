@@ -1,0 +1,156 @@
+namespace apheresis.signals
+
+// Measured, bounded signals of one photo. Each is `.None` when it cannot be trusted. There is
+// no eyes-closed or pose output: that needs a visual route proven on animals.
+
+@derive(Copy, Eq)
+pub enum Motion { Unlikely, Possible, Likely }
+
+@derive(Copy)
+pub struct Exposure {
+    /// Mean luma, 0 (black) to 1 (white).
+    pub mean: f64
+    /// Fraction of pixels at or below luma 8.
+    pub shadows: f64
+    /// Fraction of pixels at or above luma 247.
+    pub highlights: f64
+}
+
+@derive(Copy)
+pub struct Signals {
+    pub sharpness: Option<f64> = .None
+    pub motion: Option<Motion> = .None
+    pub exposure: Option<Exposure> = .None
+}
+
+/// Evidence names that may reach a decision provider: the prompt and the disclosure use these.
+pub const FIELDS: [str; 3] = ["subject_sharpness", "motion_hint", "exposure"]
+
+pub struct Fact { pub name: str, pub value: str }
+
+pub struct Gray { pub w: u64, pub h: u64, pub luma: Vec<u8> }
+
+pub fn gray(img: image.Image) -> Gray {
+    let w = img.w.to_u64()
+    let h = img.h.to_u64()
+    let luma: Vec<u8> = Vec.with_capacity(w * h)
+    for i in 0..w * h {
+        let r = img.pixels[i * 4].to_u64()
+        let g = img.pixels[i * 4 + 1].to_u64()
+        let b = img.pixels[i * 4 + 2].to_u64()
+        luma.push(((r * 2126 + g * 7152 + b * 722) / 10000).to_u8())
+    }
+    Gray { w, h, luma }
+}
+
+pub fn measure(img: image.Image) -> Signals {
+    let g = gray(img)
+    Signals { sharpness: sharpness(g), motion: motion(g), exposure: exposure(g) }
+}
+
+fn px(g: Gray, x: u64, y: u64) -> f64 { g.luma[y * g.w + x].to_f64() }
+
+/// Variance of the 4-neighbour Laplacian over the central half. Relative: compare photos of one
+/// scene. Measuring only the centre keeps a sharp background from beating a blurred subject.
+pub fn sharpness(g: Gray) -> Option<f64> {
+    if g.w < 8 || g.h < 8 { return .None }
+    let n: f64 = 0.0
+    let sum: f64 = 0.0
+    let squares: f64 = 0.0
+    for y in g.h / 4..g.h - g.h / 4 {
+        for x in g.w / 4..g.w - g.w / 4 {
+            let l = px(g, x - 1, y) + px(g, x + 1, y) + px(g, x, y - 1) + px(g, x, y + 1) - 4.0 * px(g, x, y)
+            n += 1.0
+            sum += l
+            squares += l * l
+        }
+    }
+    let mean = sum / n
+    let variance = squares / n - mean * mean
+    .Some(if variance > 0.0 { variance } else { 0.0 })
+}
+
+/// Directional blur lowers gradient energy along one axis only. A scene with edges in mostly one
+/// direction can trigger it too, so it is a hint. `.None` on flat regions.
+pub fn motion(g: Gray) -> Option<Motion> {
+    if g.w < 8 || g.h < 8 { return .None }
+    let n: f64 = 0.0
+    let ex: f64 = 0.0
+    let ey: f64 = 0.0
+    for y in g.h / 4..g.h - g.h / 4 {
+        for x in g.w / 4..g.w - g.w / 4 {
+            let gx = px(g, x + 1, y) - px(g, x - 1, y)
+            let gy = px(g, x, y + 1) - px(g, x, y - 1)
+            ex += gx * gx
+            ey += gy * gy
+            n += 1.0
+        }
+    }
+    if (ex + ey) / n < 25.0 { return .None }
+    let ratio = if ex < ey { ex / ey } else { ey / ex }
+    .Some(if ratio < 0.15 { .Likely } else if ratio < 0.4 { .Possible } else { .Unlikely })
+}
+
+pub fn exposure(g: Gray) -> Option<Exposure> {
+    if g.luma.is_empty() { return .None }
+    let sum: u64 = 0
+    let low: u64 = 0
+    let high: u64 = 0
+    for v in g.luma {
+        sum += v.to_u64()
+        if v <= 8 { low += 1 }
+        if v >= 247 { high += 1 }
+    }
+    let n = g.luma.len().to_f64()
+    .Some(Exposure { mean: sum.to_f64() / n / 255.0, shadows: low.to_f64() / n, highlights: high.to_f64() / n })
+}
+
+/// Fixed-point text with `places` decimals (1 or 2).
+pub fn fixed(v: f64, places: u64) -> str {
+    let scale: i64 = if places == 1 { 10 } else { 100 }
+    let n = (v * scale.to_f64() + 0.5).to_i64()
+    let rest = n % scale
+    if places == 2 && rest < 10 { "${n / scale}.0$rest" } else { "${n / scale}.$rest" }
+}
+
+/// Known signals only, as text.
+pub fn facts(s: Signals) -> Vec<Fact> {
+    let out: Vec<Fact> = []
+    if s.sharpness is .Some(v) { out.push(Fact { name: FIELDS[0], value: fixed(v, 1) }) }
+    if s.motion is .Some(m) {
+        out.push(Fact {
+            name: FIELDS[1],
+            value: match m { .Unlikely => "unlikely", .Possible => "possible", .Likely => "likely" },
+        })
+    }
+    if s.exposure is .Some(e) {
+        out.push(Fact {
+            name: FIELDS[2],
+            value: "mean ${fixed(e.mean, 2)}, clipped shadows ${fixed(e.shadows, 2)}, clipped highlights ${fixed(e.highlights, 2)}",
+        })
+    }
+    out
+}
+
+/// Best photo of one burst without any model: sharpness relative to the sharpest frame, minus
+/// penalties for motion and clipping. Only a suggestion; `.None` without measurable photos.
+pub fn best_of_burst(burst: Vec<Signals>) -> Option<u64> {
+    let top: f64 = 0.0
+    for s in burst { if s.sharpness is .Some(v) && v > top { top = v } }
+    let best: Option<u64> = .None
+    let best_score: f64 = 0.0
+    for i in 0..burst.len() {
+        let s = burst[i]
+        let .Some(sharp) = s.sharpness else { continue }
+        let score = std.f64.ln((sharp + 1.0) / (top + 1.0))
+        if s.motion is .Some(m) {
+            score -= match m { .Likely => 0.5, .Possible => 0.15, .Unlikely => 0.0 }
+        }
+        if s.exposure is .Some(e) { score -= 2.0 * (e.highlights + e.shadows) }
+        if best.is_none() || score >= best_score {
+            best = .Some(i)
+            best_score = score
+        }
+    }
+    best
+}

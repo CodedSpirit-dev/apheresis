@@ -1,0 +1,7 @@
+namespace apheresis.texts
+
+test "texts fill their placeholders in both languages" {
+    assert fill(.Es, .MainCompare, "n", "3") == "Comparar (3)"
+    assert fill(.En, .MainCompare, "n", "3") == "Compare (3)"
+    assert text(parse_lang("xx"), .MenuFile) == "Archivo"
+}

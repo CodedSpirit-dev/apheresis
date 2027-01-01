@@ -1,0 +1,184 @@
+namespace apheresis.grouping
+
+const T0: i64 = 1700000000000
+
+/// Synthetic 96x64 scene: `pattern` picks the background, `pos` the x of a white square and `seed`
+/// a faint noise, so burst frames differ only in the last two.
+fn scene(pattern: u64, pos: u64, seed: u64) -> image.Image {
+    let pixels: Vec<u8> = []
+    for y in 0..64 {
+        for x in 0..96 {
+            let c: (u64, u64, u64) = if pattern == 0 { (x * 255 / 96, 60, 40) } else if pattern == 1 {
+                if (x / 12) % 2 == 0 { (20, 200, 40) } else { (10, 20, 10) }
+            } else if ((x / 16) + (y / 16)) % 2 == 0 { (30, 40, 220) } else { (230, 220, 30) }
+            if x >= pos && x < pos + 16 && y >= 20 && y < 36 { c = (255, 255, 255) }
+            let noise = ((x * 31) ^ (y * 17) ^ (seed * 7919)) % 5
+            for v in [c.0, c.1, c.2] { pixels.push(std.num.min(v + noise, 255).to_u8()) }
+            pixels.push(255)
+        }
+    }
+    image.Image { w: 96, h: 64, pixels: move pixels }
+}
+
+fn add(mut db: bsqlite.Database, dir: str, name: str, format: str, img: image.Image, epoch: Option<i64>) needs { std.sys.Fs } fails { apheresis.Error, image.Error, std.sys.IoError } {
+    std.sys.Fs.write(std.path.join(dir, name), image.jpeg_encode(img, 85)?)?
+    apheresis.support.add_photo(mut db, name, name, format, epoch)?
+}
+
+/// Groups as text: members sorted inside each group, groups by first photo.
+fn shown(mut db: bsqlite.Database) -> str needs { std.sys.Fs } fails { apheresis.Error } {
+    let out: Vec<str> = []
+    for g in list_groups(mut db)? {
+        let ids = g.members.clone()
+        ids.sort()
+        out.push(std.text.join(ids, " "))
+    }
+    std.text.join(out, " | ")
+}
+
+test "a burst groups, other scenes stay apart and identity is stable" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-burst")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let db = apheresis.support.catalog(tmp.path())?
+        defer bsqlite.Database.close(move db)
+        for i in 0..4 { add(mut db, tmp.path(), "b$i.jpg", "JPG", scene(0, 30 + i % 2, i), .Some(T0 + i.to_i64() * 200))? }
+        add(mut db, tmp.path(), "u1.jpg", "JPG", scene(1, 10, 9), .Some(T0 + 1000))?
+        add(mut db, tmp.path(), "u2.jpg", "JPG", scene(2, 50, 7), .Some(T0 + 1500))?
+        let report = analyze(mut db, store)?
+        assert report.described == 6 && report.failed.is_empty() && report.threshold == 75
+        assert shown(mut db)? == "b0.jpg b1.jpg b2.jpg b3.jpg"
+        assert similarity(describe_image(scene(1, 10, 9))?, describe_image(scene(2, 50, 7))?) < 40
+        let first = list_groups(mut db)?
+        assert (first[0].cover_photo_id ?? "") == "b0.jpg"
+        // A new frame of the burst joins the same group.
+        add(mut db, tmp.path(), "b4.jpg", "JPG", scene(0, 31, 9), .Some(T0 + 50))?
+        let again = analyze(mut db, store)?
+        assert again.described == 1 && again.reused == 6
+        let second = list_groups(mut db)?
+        assert second.len() == 1 && second[0].id == first[0].id && second[0].members.len() == 5
+        assert (second[0].cover_photo_id ?? "") == "b0.jpg"
+        // A changed file is described again, replacing its descriptor.
+        let _ = apheresis.db.run(mut db, "touch", "UPDATE photos SET file_mtime_ns = 2 WHERE id = 'b0.jpg'", [])?
+        assert analyze(mut db, store)?.described == 1
+        let n = apheresis.db.query(mut db, "count", "SELECT count(*) FROM descriptors", [])?
+        assert (apheresis.db.get_int(n, 0, 0) ?? 0) == 7
+    }
+}
+
+test "photos without a date are compared with all; a day away stays out" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-undated")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let db = apheresis.support.catalog(tmp.path())?
+        defer bsqlite.Database.close(move db)
+        add(mut db, tmp.path(), "a.jpg", "JPG", scene(0, 30, 1), .None)?
+        add(mut db, tmp.path(), "b.jpg", "JPG", scene(0, 31, 2), .None)?
+        add(mut db, tmp.path(), "c.jpg", "JPG", scene(0, 30, 3), .Some(T0))?
+        add(mut db, tmp.path(), "far.jpg", "JPG", scene(0, 30, 4), .Some(T0 + 86400000))?
+        let _ = analyze(mut db, store)?
+        let groups = list_groups(mut db)?
+        assert groups.len() == 1 && groups[0].members.len() == 3
+        assert groups[0].members.contains("a.jpg") && groups[0].members.contains("b.jpg")
+    }
+}
+
+/// Descriptor with the lowest `n` hash bits set and a flat colour.
+fn bits(n: u64) -> Descriptor {
+    let color: Vec<u8> = Vec.filled(COLOR_LEN, 100)
+    Descriptor { hash: (1u64 << n) - 1, color }
+}
+
+test "the similarity scale and no chaining" {
+    assert similarity(bits(0), bits(0)) == 100
+    assert similarity(bits(0), bits(8)) == 88
+    assert similarity(bits(0), bits(16)) == 75
+    assert similarity(bits(0), bits(32)) == 50
+    // 0~8 and 8~16 reach 85 %, 0~16 does not: the three never form one group.
+    let nodes: Vec<Node> = []
+    for n in [0u64, 8u64, 16u64] { nodes.push(Node { epoch_ms: .Some(T0), descriptor: bits(n) }) }
+    let strict = cluster(nodes, 85, 1000)
+    assert strict.len() == 1 && strict[0].len() == 2 && strict[0].contains(1)
+    let loose = cluster(nodes, 75, 1000)
+    assert loose.len() == 1 && loose[0].len() == 3
+    assert cluster(nodes, 100, 1000).is_empty()
+}
+
+test "manual corrections survive a new analysis and ratings are untouched" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-manual")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let db = apheresis.support.catalog(tmp.path())?
+        defer bsqlite.Database.close(move db)
+        for item in [("a.jpg", 0u64, 30u64), ("b.jpg", 0u64, 31u64), ("c.jpg", 0u64, 30u64), ("o1.jpg", 2u64, 50u64), ("o2.jpg", 2u64, 51u64)] {
+            add(mut db, tmp.path(), item.0, "JPG", scene(item.1, item.2, 3), .Some(T0 + 100))?
+        }
+        let edits_sql = "SELECT group_concat(photo_id || rating || selection || reviewed || edit_revision || updated_at) FROM photo_edits"
+        let _ = apheresis.db.run(mut db, "rate", "UPDATE photo_edits SET rating = 4, selection = 'selected', reviewed = 1, edit_revision = 7, updated_at = 'x' WHERE photo_id = 'a.jpg'", [])?
+        let before = apheresis.db.get_text(apheresis.db.query(mut db, "edits", edits_sql, [])?, 0, 0) ?? ""
+        let _ = analyze(mut db, store)?
+        assert shown(mut db)? == "a.jpg b.jpg c.jpg | o1.jpg o2.jpg"
+        let other = list_groups(mut db)?[1].id.clone()
+        separate(mut db, "c.jpg")?
+        move_to(mut db, "b.jpg", other)?
+        assert shown(mut db)? == "b.jpg o1.jpg o2.jpg"
+        for pct in [70i64, 75i64] {
+            set_threshold(mut db, pct)?
+            assert analyze(mut db, store)?.described == 0
+            assert shown(mut db)? == "b.jpg o1.jpg o2.jpg"
+        }
+        assert list_groups(mut db)?[0].id == other
+        join(mut db, "c.jpg", other)?
+        let _ = analyze(mut db, store)?
+        assert shown(mut db)? == "b.jpg c.jpg o1.jpg o2.jpg"
+        let made = create_group(mut db, ["a.jpg", "c.jpg"])?
+        let _ = analyze(mut db, store)?
+        assert shown(mut db)? == "a.jpg c.jpg | b.jpg o1.jpg o2.jpg"
+        assert list_groups(mut db)?[0].id == made
+        assert (apheresis.db.get_text(apheresis.db.query(mut db, "edits", edits_sql, [])?, 0, 0) ?? "") == before
+        assert (try move_to(mut db, "a.jpg", "nope")).is_err() && (try separate(mut db, "nope")).is_err()
+        assert (try create_group(mut db, ["a.jpg"])).is_err()
+        assert (try set_threshold(mut db, 101)).is_err() && threshold(mut db)? == 75
+    }
+}
+
+test "exact duplicates and RAW+JPEG pairs" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-pairs")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let db = apheresis.support.catalog(tmp.path())?
+        defer bsqlite.Database.close(move db)
+        let img = scene(0, 30, 1)
+        add(mut db, tmp.path(), "DSC_0001.NEF", "NEF", img, .Some(T0))?
+        add(mut db, tmp.path(), "DSC_0001.JPG", "JPG", img, .Some(T0 + 400))?
+        // Same name an hour later: a reused counter, not a pair.
+        add(mut db, tmp.path(), "DSC_0002.NEF", "NEF", img, .Some(T0))?
+        add(mut db, tmp.path(), "DSC_0002.JPG", "JPG", img, .Some(T0 + 3600000))?
+        // No date on either side: accepted by name.
+        add(mut db, tmp.path(), "DSC_0003.ARW", "ARW", img, .None)?
+        add(mut db, tmp.path(), "dsc_0003.jpg", "JPG", scene(1, 30, 1), .None)?
+        let report = analyze(mut db, store)?
+        // The files named as RAW hold a JPEG here, so they are reported and still paired.
+        assert report.failed.len() == 3 && report.described == 3
+        assert report.raw_jpeg_pairs == 2 && report.exact_duplicate_sets == 1
+        // Only photos with the same size and date are read whole to compare them.
+        assert exact_duplicate_sets(mut db)?[0].len() == 3
+        let sql = "SELECT group_concat(raw_photo_id || '=' || jpeg_photo_id || stars_synced, ' ') FROM (SELECT * FROM pairs_raw_jpeg ORDER BY raw_photo_id)"
+        assert (apheresis.db.get_text(apheresis.db.query(mut db, "pairs", sql, [])?, 0, 0) ?? "") == "DSC_0001.NEF=DSC_0001.JPG0 DSC_0003.ARW=dsc_0003.jpg0"
+        let _ = apheresis.db.run(mut db, "sync", "UPDATE pairs_raw_jpeg SET stars_synced = 1 WHERE raw_photo_id = 'DSC_0001.NEF'", [])?
+        let _ = analyze(mut db, store)?
+        assert (apheresis.db.get_text(apheresis.db.query(mut db, "pairs", sql, [])?, 0, 0) ?? "").starts_with("DSC_0001.NEF=DSC_0001.JPG1 ")
+    }
+}

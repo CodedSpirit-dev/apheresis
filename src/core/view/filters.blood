@@ -1,0 +1,148 @@
+namespace apheresis.filters
+
+// The eight sidebar filters. Values of one field combine with OR and different fields with AND.
+// Values are exact (5 stars never implies 4) and missing metadata is a value of its own.
+// Selections survive even when they leave nothing to show.
+
+/// Stored value of "no data"; it is part of the settings saved with each album.
+pub const NO_DATA: str = "Sin datos"
+
+@derive(Copy, Eq)
+pub enum Field { Camera, Lens, Rating, Iso, Aperture, Exposure, Date, Format }
+
+pub const FIELDS: [Field; 8] = [.Camera, .Lens, .Rating, .Iso, .Aperture, .Exposure, .Date, .Format]
+
+@derive(std.Json, Eq)
+pub struct State {
+    pub camera: Vec<str> = []
+    pub lens: Vec<str> = []
+    pub rating: Vec<str> = []
+    pub iso: Vec<str> = []
+    pub aperture: Vec<str> = []
+    pub exposure: Vec<str> = []
+    pub capturedDate: Vec<str> = []
+    pub format: Vec<str> = []
+}
+
+pub fn State.get(s: State, f: Field) -> Vec<str> {
+    match f {
+        .Camera => s.camera.clone()
+        .Lens => s.lens.clone()
+        .Rating => s.rating.clone()
+        .Iso => s.iso.clone()
+        .Aperture => s.aperture.clone()
+        .Exposure => s.exposure.clone()
+        .Date => s.capturedDate.clone()
+        .Format => s.format.clone()
+    }
+}
+
+pub fn State.set(mut s: State, f: Field, values: Vec<str>) {
+    let v = values.clone()
+    match f {
+        .Camera => s.camera = v
+        .Lens => s.lens = v
+        .Rating => s.rating = v
+        .Iso => s.iso = v
+        .Aperture => s.aperture = v
+        .Exposure => s.exposure = v
+        .Date => s.capturedDate = v
+        .Format => s.format = v
+    }
+}
+
+/// Fields with something selected.
+pub fn State.active(s: State) -> u64 {
+    let n: u64 = 0
+    for f in FIELDS { if !s.get(f).is_empty() { n += 1 } }
+    n
+}
+
+/// Filters saved with an album; unreadable ones are no filters.
+pub fn parse(raw: Option<str>) -> State {
+    let .Some(text) = raw else { return State {} }
+    (try std.json.decode<State>(text)).ok() ?? State {}
+}
+
+fn or_no_data(v: Option<str>) -> str {
+    let t = (v ?? "").trim()
+    if t.is_empty() { NO_DATA.clone() } else { t }
+}
+
+/// `YYYY:MM:DD hh:mm:ss` as `YYYY-MM-DD`; anything shorter stays as it is.
+fn day(taken: str) -> str {
+    if taken.len() < 10 { return taken.clone() }
+    let date = taken[0..10].clone()
+    date.replace(":", "-")
+}
+
+/// Exact value of a photo for a field.
+pub fn value_of(c: apheresis.card.Card, f: Field) -> str {
+    match f {
+        .Camera => or_no_data(c.info.camera)
+        .Lens => or_no_data(c.info.lens)
+        .Rating => "${c.rating}"
+        .Iso => if c.info.iso is .Some(n) { "$n" } else { NO_DATA.clone() }
+        .Aperture => or_no_data(c.info.aperture_label)
+        .Exposure => or_no_data(c.info.exposure_label)
+        .Date => day(or_no_data(c.info.captured_at))
+        .Format => c.format.clone()
+    }
+}
+
+fn number_of(c: apheresis.card.Card, f: Field) -> f64 {
+    match f {
+        .Iso => if c.info.iso is .Some(n) { n.to_f64() } else { 0.0 }
+        .Aperture => c.info.aperture ?? 0.0
+        .Exposure => c.info.exposure_secs ?? 0.0
+        _ => 0.0
+    }
+}
+
+struct Seen { value: str, number: f64 }
+
+fn before(a: Seen, b: Seen) -> std.Ordering {
+    if (a.value == NO_DATA) != (b.value == NO_DATA) { return if a.value == NO_DATA { .Greater } else { .Less } }
+    if a.number < b.number { return .Less }
+    if a.number > b.number { return .Greater }
+    let same = apheresis.upper(a.value).cmp(apheresis.upper(b.value))
+    if same == .Equal { a.value.cmp(b.value) } else { same }
+}
+
+pub fn matches(c: apheresis.card.Card, s: State) -> bool {
+    for f in FIELDS {
+        let wanted = s.get(f)
+        if !wanted.is_empty() && !wanted.contains(value_of(c, f)) { return false }
+    }
+    true
+}
+
+/// Values offered by a field: the ones of the photos that pass the *other* filters, plus what is
+/// already selected in it. ISO, aperture and exposure sort as numbers; "no data" goes last.
+pub fn options(cards: Vec<apheresis.card.Card>, s: State, f: Field) -> Vec<str> {
+    let others = s.clone()
+    others.set(f, [])
+    let selected = s.get(f)
+    let known = Set.new<str>()
+    let seen: Vec<Seen> = []
+    for c in cards {
+        let value = value_of(c, f)
+        if known.contains(value) || (!selected.contains(value) && !matches(c, others)) { continue }
+        let _ = known.insert(value.clone())
+        seen.push(Seen { value, number: number_of(c, f) })
+    }
+    seen.sort_by { a, b => before(a, b) }
+    let out: Vec<str> = []
+    for x in seen { out.push(x.value.clone()) }
+    for v in selected { if !known.contains(v) { out.push(v.clone()) } }
+    out
+}
+
+/// Selection after picking a value: a plain click replaces it, `additive` (Ctrl or Multi) toggles.
+pub fn pick(current: Vec<str>, value: str, additive: bool) -> Vec<str> {
+    if !additive { return [value.clone()] }
+    let out: Vec<str> = []
+    for v in current { if v != value { out.push(v.clone()) } }
+    if out.len() == current.len() { out.push(value.clone()) }
+    out
+}

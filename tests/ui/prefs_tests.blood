@@ -1,0 +1,79 @@
+namespace apheresis.app
+
+fn saved(pairs: Vec<(str, str)>) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for p in pairs { out.insert(p.0.clone(), p.1.clone()) }
+    out
+}
+
+test "only the first run asks for the language" {
+    let fresh = State {}
+    fresh.adopt(saved([]), "en", false)
+    assert fresh.prefs.welcome && fresh.lang == .En && fresh.prefs.hd
+    let used = State {}
+    used.adopt(saved([]), "en", true)
+    assert !used.prefs.welcome && used.lang == .Es
+    let chosen = State {}
+    chosen.adopt(saved([(LANG, "system"), (HD, "off"), (HD_LIMIT, "80"), (EFFORT, "7"), (ENGINE, "processor")]), "en", false)
+    assert !chosen.prefs.welcome && chosen.lang == .En && !chosen.prefs.hd && chosen.prefs.percent == 80 && chosen.prefs.effort == 2 && chosen.prefs.by_processor
+    assert chosen.prefs.size().percent == 0
+}
+
+fn big_album(n: u64) -> State {
+    let s = State {}
+    let info = apheresis.card.Info { width: .Some(6000), height: .Some(4000) }
+    let cards: Vec<apheresis.card.Card> = [(apheresis.card.Card { id: "p$i", path: "/a/f$i.jpg", file: "f$i.jpg", format: "JPG", thumb: "k$i", rating: (i % 6).to_i64(), info: info.clone() }) for i in 0..n]
+    s.receive(.Cards { cards, done: n, total: n })
+    s.settle()
+    s
+}
+
+test "HD is asked for only when a card needs it, and only up to its limit" {
+    let s = big_album(60)
+    s.win = ui.WindowInfo { w: 2560.0, h: 1300.0, scale: 1.0 }
+    s.resize_photos(300.0)
+    assert s.sharp_photos().is_empty()
+    s.resize_photos(900.0)
+    let list = s.sharp_photos()
+    assert !list.is_empty()
+    for x in list { assert x.1.to_f64() >= s.card_w() && x.1 < 1500 }
+    // On a dense screen the same card needs more, but never over the limit.
+    s.win.scale = 3.0
+    s.prefs.percent = 40
+    for x in s.sharp_photos() { assert x.1 == 2400 }
+    s.prefs.screen = 1920
+    for x in s.sharp_photos() { assert x.1 == 1920 }
+    s.prefs.hd = false
+    assert s.sharp_photos().is_empty()
+}
+
+test "comparing reads the original only when zooming beyond the HD copy" {
+    let s = big_album(4)
+    s.marked.insert("p0")
+    s.marked.insert("p1")
+    s.start_compare()
+    s.look_closer()
+    assert s.outbox.is_empty() && s.sharp_photos().len() == 0 + (if s.inspected_edge("p0") > THUMB_ENOUGH { 2 } else { 0 })
+    s.zoom(12.0)
+    s.look_closer()
+    s.look_closer()
+    assert s.outbox.len() == 2 && s.outbox[0] is .Large(_)
+}
+
+test "the groups view and the stars filter combine and start from the top" {
+    let s = big_album(60)
+    let members: Vec<str> = [("p$i") for i in 40..60]
+    s.receive(.Groups { groups: [
+        apheresis.grouping.GroupInfo { id: "g", title: "", kind: "auto", cover_photo_id: .None, members }
+        apheresis.grouping.GroupInfo { id: "gone", title: "", kind: "auto", cover_photo_id: .None, members: ["p0", "missing"] }
+    ], duplicates: [], failed: 0 })
+    s.settle()
+    s.scroll_to(3000.0)
+    s.quick = .Grouped
+    s.show_from_top()
+    assert s.visible == 20 && s.sections.len() == 1 && s.scroll == 0.0 && s.groups.len() == 1
+    assert s.by_stars == [3, 3, 3, 3, 4, 4]
+    s.filters.rating = ["5"]
+    s.show_from_top()
+    assert s.visible == 4 && s.by_stars[5] == 4 && s.limits() == 2
+}

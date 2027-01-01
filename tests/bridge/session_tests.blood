@@ -1,0 +1,254 @@
+namespace apheresis.session
+
+fn photo(dir: str, name: str, shade: u8) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let pixels: Vec<u8> = Vec.filled(64 * 48 * 4, 255)
+    for i in 0..64 * 48 {
+        pixels[i * 4] = shade
+        pixels[i * 4 + 1] = (i % 64).to_u8()
+    }
+    std.sys.Fs.write_atomic(std.path.join(dir, name), image.png_encode(image.Image { w: 64, h: 48, pixels })?)?
+}
+
+/// Next event that is not a progress notice.
+fn next(out: std.sync.Channel<Event>) -> Event fails { std.sync.ChannelClosed } {
+    loop {
+        let e = out.recv()?
+        match e {
+            .Analysing { .. } => {}
+            _ => return e
+        }
+    }
+}
+
+test "folders have one spelling and one album" {
+    assert apheresis.normal_folder(" C:\\Fotos\\Boda\\ ") == "C:/Fotos/Boda"
+    assert apheresis.normal_folder("C:\\") == "C:/"
+    assert apheresis.folder_name("C:/Fotos/Boda") == "Boda"
+    assert album_root("d", "C:/a") != album_root("d", "C:/b")
+    assert apheresis.plain_name("model.gguf") && !apheresis.plain_name("../model") && !apheresis.plain_name("a\\b") && !apheresis.plain_name("c:x") && !apheresis.plain_name("..")
+}
+
+test "opens a folder, reviews it, groups it and saves, all through messages" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-session")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let dir = std.path.join(tmp.path(), "Boda")
+        std.sys.Fs.make_dir_all(dir)?
+        photo(dir, "a.png", 200)?
+        photo(dir, "b.png", 201)?
+        std.sys.write_text(std.path.join(dir, "broken.ARW"), "garbage")?
+        let place = std.path.join(tmp.path(), "vistas")
+        let dirs = Dirs { data: std.path.join(tmp.path(), "data") }
+        let cmds: std.sync.Channel<Cmd> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move cmds)
+        let out: std.sync.Channel<Event> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move out)
+        scope {
+            let worker = fork { review(dirs, store, cmds, out) }
+            defer {
+                std.sync.Channel.close(cmds)
+                std.tasks.Task.join_ok(move worker)
+            }
+            // A folder that does not exist is an error and leaves no album.
+            let _ = cmds.try_send(Cmd.Open { folder: std.path.join(tmp.path(), "nope"), recursive: true })
+            assert next(out)? is .Opening { .. }
+            assert next(out)? is .Failed { .. }
+            let _ = cmds.try_send(.ListAlbums)
+            let none = next(out)?
+            if none is .Albums(list) { assert list.is_empty() } else { assert false }
+
+            // A new folder asks where its previews go, and opens with the answer.
+            let _ = cmds.try_send(Cmd.Open { folder: dir.clone(), recursive: true })
+            let asked = next(out)?
+            if asked is .AskPlace { folder, name, .. } { assert folder == apheresis.normal_folder(dir) && name == "Boda" } else { assert false }
+            let _ = cmds.try_send(Cmd.Create { folder: dir.clone(), name: "Boda de Ana", place: place.clone() })
+            assert next(out)? is .Opening { .. }
+            let opened = next(out)?
+            assert apheresis.system.is_file(std.path.join(place, "Boda de Ana.apheresis"))
+            if opened is .Opened { name, threshold } { assert name == "Boda de Ana" && threshold == 75 } else { assert false }
+            let first = next(out)?
+            let ids: Vec<str> = []
+            if first is .Cards { cards, done, total } {
+                assert done == 3 && total == 3 && cards.len() == 3
+                assert cards[0].file == "a.png" && cards[0].thumb.len() == 24 && cards[0].error.is_none()
+                assert (cards[0].info.width ?? 0) == 64 && cards[0].info.preview_origin == "native"
+                assert cards[2].error.is_some() && cards[2].thumb.is_empty()
+                for c in cards { ids.push(c.id.clone()) }
+            } else { assert false }
+            assert next(out)? is .Loaded { cancelled: false }
+
+            let _ = cmds.try_send(Cmd.SetState { ids: [ids[0].clone()], patch: apheresis.catalog.Patch { rating: .Some(4), reviewed: .Some(true) } })
+            let rated = next(out)?
+            if rated is .States { states, pending, can_undo, can_redo } {
+                assert states.len() == 1 && states[0].rating == 4 && states[0].reviewed
+                assert pending.len() == 1 && can_undo && !can_redo
+            } else { assert false }
+            let _ = cmds.try_send(.Undo)
+            let undone = next(out)?
+            if undone is .States { states, can_undo, can_redo } {
+                assert !can_undo && can_redo
+                for s in states { assert s.rating == 0 }
+            } else { assert false }
+            let _ = cmds.try_send(.Redo)
+            assert next(out)? is .States { .. }
+
+            let _ = cmds.try_send(Cmd.Setting { key: "other", value: "x" })
+            assert next(out)? is .Failed { .. }
+            let _ = cmds.try_send(Cmd.Setting { key: "crop_ratio", value: "4:5" })
+
+            let _ = cmds.try_send(Cmd.Analyze { threshold: 60 })
+            let grouped = next(out)?
+            if grouped is .Groups { groups, failed } {
+                assert groups.len() == 1 && groups[0].members.len() == 2 && failed == 1
+            } else { assert false }
+
+            let _ = cmds.try_send(Cmd.Edit { ids: [ids[1].clone()], patch: apheresis.edit.Patch { title: .Replace("Novios") } })
+            assert next(out)? is .Edited { .. }
+            let _ = cmds.try_send(Cmd.Save { ids: [ids[1].clone()], destination: .Sidecar, force: false })
+            let saved = next(out)?
+            if saved is .Saved { reports } { assert reports.len() == 1 && reports[0].state == "saved" } else { assert false }
+            assert std.sys.Fs.exists(std.path.join(dir, "b.xmp"))? || std.sys.Fs.exists(std.path.join(dir, "b.png.xmp"))?
+
+            // Reopening keeps the stars, the preference and the threshold.
+            let _ = cmds.try_send(Cmd.Open { folder: dir.clone(), recursive: true })
+            assert next(out)? is .Opening { .. }
+            let again = next(out)?
+            if again is .Opened { crop_ratio, threshold } { assert (crop_ratio ?? "") == "4:5" && threshold == 60 } else { assert false }
+            let cards2 = next(out)?
+            if cards2 is .Cards { cards } { assert cards[0].id == ids[0] && cards[0].rating == 4 } else { assert false }
+            assert next(out)? is .Loaded { .. }
+
+            // New previews reopen the album: same photos, same stars, same groups.
+            let _ = cmds.try_send(.RegeneratePreviews)
+            assert next(out)? is .Opening { .. }
+            assert next(out)? is .Opened { .. }
+            let rebuilt = next(out)?
+            if rebuilt is .Cards { cards } { assert cards.len() == 3 && cards[0].id == ids[0] && cards[0].rating == 4 && cards[0].thumb != "" } else { assert false }
+            assert next(out)? is .Loaded { cancelled: false }
+            let _ = cmds.try_send(Cmd.Analyze { threshold: 60 })
+            let regrouped = next(out)?
+            if regrouped is .Groups { groups } { assert groups.len() == 1 && groups[0].members.len() == 2 } else { assert false }
+            let _ = cmds.try_send(.ListAlbums)
+            let one = next(out)?
+            if one is .Albums(list) { assert list.len() == 1 && (list[0].folder ?? "") == apheresis.normal_folder(dir) } else { assert false }
+        }
+    }
+}
+
+test "pixel workers decode thumbnails and the large image" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-pixels")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        photo(tmp.path(), "a.png", 90)?
+        let found = apheresis.importer.scan(tmp.path(), false)?
+        let cache = std.path.join(tmp.path(), "cache")
+        apheresis.system.make_dir(cache)?
+        apheresis.card.open(store, std.path.join(tmp.path(), "v.apheresis"), "x")?
+        let (kept, _) = apheresis.card.first(found[0], apheresis.source.read(found[0].path, found[0].format)?)?
+        let key = kept.key.clone()
+        apheresis.card.keep(store, [kept])?
+        let small: std.sync.Channel<ThumbCmd> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move small)
+        let big: std.sync.Channel<LargeRequest> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move big)
+        let out: std.sync.Channel<Event> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move out)
+        scope {
+            let grid = fork { thumbs(store, small, out) }
+            let pane = fork { viewer(big, out) }
+            defer {
+                std.sync.Channel.close(small)
+                std.sync.Channel.close(big)
+                std.tasks.Task.join_ok(move grid)
+                std.tasks.Task.join_ok(move pane)
+            }
+            let _ = small.try_send(.Show([ThumbRequest { id: "x", path: found[0].path.clone(), format: "PNG", key: key.clone() }]))
+            let t = next(out)?
+            if t is .Thumb { id, fine, pixels } { assert fine && id == "x" && pixels.w == 64 && pixels.rgba.len() == 64 * 48 * 4 } else { assert false }
+            for _ in 0..2 {
+                let _ = big.try_send(LargeRequest { id: "x", path: found[0].path.clone(), cache: cache.clone() })
+                let l = next(out)?
+                if l is .Large { origin, pixels, .. } { assert origin == "native" && pixels.h == 48 } else { assert false }
+            }
+            let _ = big.try_send(LargeRequest { id: "y", path: "missing.png", cache: cache.clone() })
+            assert next(out)? is .LargeFailed { .. }
+        }
+    }
+}
+test "a load can be cancelled and the album still answers" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-cancel")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let dir = std.path.join(tmp.path(), "Muchas")
+        std.sys.Fs.make_dir_all(dir)?
+        for i in 0..80 { std.sys.write_text(std.path.join(dir, "f$i.ARW"), "garbage $i")? }
+        let dirs = Dirs { data: std.path.join(tmp.path(), "data") }
+        let cmds: std.sync.Channel<Cmd> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move cmds)
+        let out: std.sync.Channel<Event> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move out)
+        // Both wait before the worker starts, so the cancel always meets a load in progress.
+        let _ = cmds.try_send(Cmd.Create { folder: dir.clone(), name: "Muchas", place: tmp.path().clone() })
+        let _ = cmds.try_send(.CancelLoad)
+        scope {
+            let worker = fork { review(dirs, store, cmds, out) }
+            defer {
+                std.sync.Channel.close(cmds)
+                std.tasks.Task.join_ok(move worker)
+            }
+            assert next(out)? is .Opening { .. }
+            assert next(out)? is .Opened { .. }
+            assert next(out)? is .Loaded { cancelled: true }
+            let _ = cmds.try_send(.ListAlbums)
+            let list = next(out)?
+            if list is .Albums(a) { assert a.len() == 1 } else { assert false }
+        }
+    }
+}
+
+test "network workers: size, download and suggestions" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.Client.Stub(.empty()) } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-net")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        photo(tmp.path(), "a.png", 90)?
+        http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Any, 200, http.ClientHeaders.new(), [1u8, 2u8, 3u8]))
+        http.ClientStubCtrl.on_post("/v1/chat/completions", 500, "{}")
+        let dirs = Dirs { data: std.path.join(tmp.path(), "data") }
+        let cancel = std.sync.Atomic.new(false)
+        let cmds: std.sync.Channel<ModelCmd> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move cmds)
+        let asks: std.sync.Channel<Vec<ThumbRequest>> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move asks)
+        let out: std.sync.Channel<Event> = std.sync.Channel.new(0)
+        defer std.sync.Channel.release(move out)
+        let config: Option<apheresis.decision.Config> = .Some(apheresis.decision.config("http://127.0.0.1:9", "m", .None))
+        scope {
+            let a = fork { models(dirs, cmds, cancel, out) }
+            let b = fork { advisor(config, store, asks, out) }
+            defer {
+                std.sync.Channel.close(cmds)
+                std.sync.Channel.close(asks)
+                std.tasks.Task.join_ok(move a)
+                std.tasks.Task.join_ok(move b)
+            }
+            let _ = cmds.try_send(ModelCmd.Download { url: "http://127.0.0.1:9/m.gguf", file_name: "../m.gguf" })
+            assert next(out)? is .ModelFailed(_)
+            let _ = cmds.try_send(ModelCmd.Download { url: "http://127.0.0.1:9/m.gguf", file_name: "m.gguf" })
+            let e = next(out)?
+            while e is .ModelProgress(_) { e = next(out)? }
+            if e is .ModelDone { path, outcome } { assert outcome is .Completed && std.sys.Fs.read(path)? == [1u8, 2u8, 3u8] } else { assert false }
+            // The provider fails: the photo gets an answer without stars.
+            let _ = asks.try_send([ThumbRequest { id: "x", path: std.path.join(tmp.path(), "a.png"), format: "PNG", key: "k" }])
+            let got = next(out)?
+            if got is .Suggested(list) { assert list.len() == 1 && list[0].photo_id == "x" && list[0].stars.is_none() } else { assert false }
+        }
+    }
+}

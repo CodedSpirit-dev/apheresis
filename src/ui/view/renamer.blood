@@ -1,0 +1,106 @@
+namespace apheresis.app
+
+// Renaming dialog.
+
+/// Names listed at once; the rest are counted.
+const LISTED: u64 = 100
+
+fn wrong_text(s: State, w: apheresis.naming.Wrong) -> str {
+    match w {
+        .Empty => s.t(.RenameEmpty)
+        .Brace => s.t(.RenameBrace)
+        .Unknown(piece) => s.t1(.RenameUnknown, "piece", piece)
+    }
+}
+
+fn skip_text(s: State, k: apheresis.naming.Skip) -> str {
+    s.t(match k {
+        .NoDate => .RenameNoDate
+        .NoTime => .RenameNoTime
+        .NoCamera => .RenameNoCamera
+        .TooLong => .RenameTooLong
+        .Nothing => .RenameNothing
+    })
+}
+
+/// Small button with a text of its own size.
+fn chip(mut v: ui.View<Msg>, ix: u64, text: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        radius: 5.0,
+        border_w: 1.0,
+        border: .Some(ink(LINE)),
+        bg: .Some(ink(CARD)),
+        hover_bg: .Some(ink(LINE)),
+        pad: ui.Insets.xy(8.0, 0.0),
+    })
+    v.row_ix(ix, ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        say(mut v, "text", text, 12.0, TEXT, ui.FACE_REGULAR)
+    }
+}
+
+fn name_list(mut v: ui.View<Msg>, s: State) {
+    let items = s.renamer.plan.items
+    let st = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ink(LINE)), pad: ui.Insets.all(10.0) })
+    v.scroll("names", ui.Box { h: .Hug, max_h: 230.0, gap: 5.0, style: st }) { mut v =>
+        for i in 0..std.num.min(items.len(), LISTED) {
+            let x = items[i]
+            v.row_ix(i, ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                say_in(mut v, "before", x.before, 12.0, MUTED, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+                symbol(mut v, "to", "arrow.right", 10.0, MUTED)
+                if x.skip is .Some(k) {
+                    say_in(mut v, "skip", skip_text(s, k), 12.0, AMBER, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+                } else {
+                    say_in(mut v, "after", x.after, 12.0, TEXT, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+                }
+            }
+        }
+        if items.len() > LISTED { small(mut v, "more", s.t1(.RenameMore, "n", "${items.len() - LISTED}")) }
+    }
+}
+
+fn renamer(mut v: ui.View<Msg>, s: State) {
+    let r = s.renamer
+    let english = s.lang == .En
+    modal(mut v, "renamer", s.t(.RenameTitle), 680.0, s.win.h - 120.0, .CloseRenamer) { mut v =>
+        paragraph(mut v, "about", s.t1(.RenameAbout, "n", "${r.plan.items.len()}"), MUTED)
+        say(mut v, "pattern-label", s.t(.RenamePattern), 12.0, TEXT, ui.FACE_MEDIUM)
+        input(
+            mut v,
+            "pattern",
+            s.t(.RenamePattern),
+            r.pattern,
+            r.plan.wrong.is_some(),
+            |move text| .SetPattern(move text),
+        )
+        if r.plan.wrong is .Some(w) { paragraph(mut v, "wrong", wrong_text(s, w), RED) }
+        small(mut v, "pieces-label", s.t(.RenamePieces))
+        for half in 0..2u64 {
+            v.row_at("pieces", half, ui.Box { gap: 6.0 }) { mut v =>
+                for i in half * 6..half * 6 + 6 {
+                    let piece = "{${apheresis.naming.PARTS[i].word(english)}}"
+                    chip(mut v, i, piece, .SetPattern("${r.pattern}$piece"))
+                }
+            }
+        }
+        small(mut v, "examples-label", s.t(.RenameExamples))
+        let examples = apheresis.naming.examples(english)
+        v.col("examples", ui.Box { gap: 5.0 }) { mut v =>
+            for i in 0..examples.len() { chip(mut v, i, examples[i], .SetPattern(examples[i].clone())) }
+        }
+        if !r.plan.items.is_empty() { name_list(mut v, s) }
+        if r.done != "" { paragraph(mut v, "done", r.done, GREEN) }
+        if !r.errors.is_empty() { paragraph(mut v, "errors", std.text.join(r.errors, "\n"), RED) }
+        v.row("buttons", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+            press(mut v, "undo", s.t(.RenameUndo), .Secondary, r.ready() && r.plan.can_undo, .UndoRename)
+            press(
+                mut v,
+                "apply",
+                s.t1(.RenameApply, "n", "${r.plan.count}"),
+                .Primary,
+                r.ready() && r.plan.count > 0,
+                .Rename,
+            )
+        }
+    }
+}

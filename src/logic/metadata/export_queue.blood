@@ -1,0 +1,179 @@
+namespace apheresis.export
+
+// Edited metadata waits in a persistent queue with one row per photo and destination.
+
+/// Queues a photo at its current revision; a finished row is queued again.
+pub fn enqueue(
+    mut db: bsqlite.Database
+    photo_id: str
+    to: Destination
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "enqueue write",
+        r#"INSERT INTO pending_writes (photo_id, destination, state, revision, updated_at)
+            VALUES (
+                ?1, ?2, 'pending',
+                COALESCE((SELECT edit_revision FROM photo_edits WHERE photo_id = ?1), 1),
+                strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            ON CONFLICT(photo_id, destination) DO UPDATE SET
+                state = CASE WHEN state = 'writing' THEN state ELSE 'pending' END,
+                revision = excluded.revision,
+                updated_at = excluded.updated_at"#,
+        [apheresis.db.text(photo_id), apheresis.db.text(to.name())],
+    )?
+}
+
+/// Queues every edited photo that has no row for the destination yet; returns how many.
+pub fn enqueue_edited(mut db: bsqlite.Database, to: Destination) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.run(
+        mut db,
+        "enqueue edited photos",
+        r#"INSERT INTO pending_writes (photo_id, destination, state, revision, updated_at)
+            SELECT photo_id, ?1, 'pending', edit_revision, strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            FROM photo_edits e
+            WHERE (title IS NOT NULL OR description IS NOT NULL OR keywords IS NOT NULL OR author IS NOT NULL
+                OR copyright IS NOT NULL OR captured_at_override IS NOT NULL OR rating > 0 OR rating_rejected = 1)
+                AND NOT EXISTS (
+                    SELECT 1 FROM pending_writes w WHERE w.photo_id = e.photo_id AND w.destination = ?1)"#,
+        [apheresis.db.text(to.name())],
+    )?
+}
+
+pub fn queue(mut db: bsqlite.Database) -> Vec<Entry> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "list queue",
+        "SELECT photo_id, destination, state, revision, attempts, last_error FROM pending_writes ORDER BY id",
+        [],
+    )?
+    let out: Vec<Entry> = []
+    for i in 0..rows.rows.len() {
+        out.push(Entry {
+            photo_id: apheresis.db.get_text(rows, i, 0) ?? ""
+            destination: Destination.parse(apheresis.db.get_text(rows, i, 1) ?? "") ?? .Sidecar
+            state: apheresis.db.get_text(rows, i, 2) ?? "error"
+            revision: apheresis.db.get_int(rows, i, 3) ?? 0
+            attempts: apheresis.db.get_int(rows, i, 4) ?? 0
+            last_error: apheresis.db.get_text(rows, i, 5)
+        })
+    }
+    out
+}
+
+/// Rows left in `writing` by an interruption go back to pending. Called when an album opens.
+pub fn recover_interrupted(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.run(
+        mut db,
+        "recover interrupted writes",
+        r#"UPDATE pending_writes SET state = 'pending', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE state = 'writing'"#,
+        [],
+    )?
+}
+
+/// Writes the pending and failed rows, and the conflicts too with `force`. One failure never stops
+/// the rest; calling it again retries.
+pub fn process(
+    mut db: bsqlite.Database
+    meta_dir: str
+    options: Options
+) -> Vec<Report> needs { std.sys.Fs } fails { apheresis.Error } {
+    let reports: Vec<Report> = []
+    for e in queue(mut db)? {
+        let ready = e.state == "pending" || e.state == "error" || (options.force && e.state == "conflict")
+        if !ready || (!options.photo_ids.is_empty() && !options.photo_ids.contains(e.photo_id)) { continue }
+        if options.destination is .Some(d) && d != e.destination { continue }
+        let job = begin(mut db, e.photo_id, e.destination)?
+        let outcome = perform(mut db, meta_dir, job, options.force)
+        reports.push(finish(mut db, job, outcome)?)
+    }
+    reports
+}
+
+/// Claims a queued row and takes the snapshot to export.
+pub fn begin(
+    mut db: bsqlite.Database
+    photo_id: str
+    to: Destination
+) -> Job needs { std.sys.Fs } fails { apheresis.Error } {
+    let edits = apheresis.edit.get(mut db, photo_id)?
+    let claimed = apheresis.db.run(
+        mut db,
+        "claim write",
+        r#"UPDATE pending_writes SET
+                state = 'writing',
+                attempts = attempts + 1,
+                revision = ?3,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE photo_id = ?1 AND destination = ?2 AND state <> 'writing'"#,
+        [apheresis.db.text(photo_id), apheresis.db.text(to.name()), apheresis.db.int(edits.revision)],
+    )?
+    if claimed == 0 {
+        fail apheresis.Error.invalid(
+            "pending_writes",
+            "$photo_id is not queued for ${to.name()} or is already being written",
+        )
+    }
+    Job { photo_id: photo_id.clone(), destination: to, edits }
+}
+
+/// Records how a write ended.
+pub fn finish(
+    mut db: bsqlite.Database
+    job: Job
+    outcome: Outcome
+) -> Report needs { std.sys.Fs } fails { apheresis.Error } {
+    let current_revision = apheresis.edit.get(mut db, job.photo_id)?.revision
+    let report = report_of(job, outcome, current_revision)
+    let _ = apheresis.db.run(
+        mut db,
+        "finish write",
+        r#"UPDATE pending_writes SET
+                state = ?3,
+                revision = ?4,
+                last_error = ?5,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE photo_id = ?1 AND destination = ?2"#,
+        [
+            apheresis.db.text(report.photo_id),
+            apheresis.db.text(report.destination.name()),
+            apheresis.db.text(report.state),
+            apheresis.db.int(report.revision),
+            apheresis.db.opt_text(report.message),
+        ],
+    )?
+    report
+}
+
+/// A photo edited while it was being written stays pending: its file already misses that edit.
+fn report_of(job: Job, outcome: Outcome, current_revision: i64) -> Report {
+    let written = job.edits.revision
+    let report = Report {
+        photo_id: job.photo_id.clone(),
+        destination: job.destination,
+        state: "saved",
+        revision: written,
+        path: "",
+        message: .None,
+    }
+    match outcome {
+        .Saved(path) => {
+            report.path = path.clone()
+            if current_revision != written {
+                report.state = "pending"
+                report.revision = current_revision
+                report.message = .Some("edited during the write (r$written saved, r$current_revision pending)")
+            }
+        }
+        .Conflict(reason) => {
+            report.state = "conflict"
+            report.message = .Some(reason.clone())
+        }
+        .Failed(reason) => {
+            report.state = "error"
+            report.message = .Some(reason.clone())
+        }
+    }
+    report
+}

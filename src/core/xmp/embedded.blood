@@ -1,0 +1,244 @@
+namespace apheresis.xmp
+
+// Embedded packets. Pixels are never encoded again: only the metadata block changes.
+
+const JPEG_ID: str = "http://ns.adobe.com/xmp/1.0/\0"
+const PNG_KEYWORD: str = "XML:com.adobe.xmp\0"
+
+// Second byte of the JPEG markers used here.
+const JPEG_APP0: u8 = 0xE0
+const JPEG_APP1: u8 = 0xE1
+const JPEG_SCAN: u8 = 0xDA
+const JPEG_END: u8 = 0xD9
+
+@derive(Copy, Eq)
+pub enum Container { Jpeg, Png, Webp }
+
+/// One segment or chunk with its header and padding.
+@derive(Copy)
+struct Block {
+    start: u64
+    body: u64
+    end: u64
+    is_xmp: bool
+    /// Where a new packet may go: after this block (JPEG) or before it (PNG).
+    anchor: bool
+}
+
+pub fn container(data: [u8]) -> Option<Container> {
+    if data.len() < 12 { return .None }
+    if data[0] == 0xFF && data[1] == 0xD8 { return .Some(.Jpeg) }
+    if data[0..8].eq(b"\x89PNG\r\n\x1a\n") { return .Some(.Png) }
+    if data[0..4].eq(b"RIFF") && data[8..12].eq(b"WEBP") { return .Some(.Webp) }
+    .None
+}
+
+fn begins(data: [u8], at: u64, end: u64, prefix: str) -> bool {
+    at + prefix.len() <= end && data[at..at + prefix.len()].eq(std.bytes.of_str(prefix))
+}
+
+fn blocks(data: [u8]) -> (Container, Vec<Block>) fails { apheresis.Error } {
+    let .Some(kind) = container(data) else {
+        fail apheresis.Error.invalid("embedded", "embedding is only supported for JPEG, PNG and WEBP")
+    }
+    let list = if kind == .Jpeg { jpeg_segments(data)? } else { chunks(data, kind == .Webp)? }
+    (kind, list)
+}
+
+/// Segments of a JPEG up to its pixels.
+fn jpeg_segments(data: [u8]) -> Vec<Block> fails { apheresis.Error } {
+    let segments: Vec<Block> = []
+    let at: u64 = 2
+    let leading = true
+    loop {
+        while at + 1 < data.len() && data[at] == 0xFF && data[at + 1] == 0xFF { at += 1 }
+        if at + 1 >= data.len() || data[at] != 0xFF {
+            fail apheresis.Error.invalid("jpeg", "damaged JPEG (marker expected)")
+        }
+        let marker = data[at + 1]
+        if marker == JPEG_SCAN || marker == JPEG_END { return segments }
+        // These markers have no contents.
+        if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8) {
+            at += 2
+            continue
+        }
+        let size = apheresis.uint_at(data, at + 2, 2, false) ?? 0
+        if size < 2 || at + 2 + size > data.len() {
+            fail apheresis.Error.invalid("jpeg", "damaged JPEG (segment overruns file)")
+        }
+        leading = leading && (marker == JPEG_APP0 || marker == JPEG_APP1)
+        let end = at + 2 + size
+        let is_xmp = marker == JPEG_APP1 && begins(data, at + 4, end, JPEG_ID)
+        segments.push(Block { start: at, body: at + 4, end, is_xmp, anchor: leading })
+        at = end
+    }
+}
+
+/// Chunks of a PNG or a WEBP. A PNG chunk is size, name, contents and checksum; a WEBP one is name,
+/// size and contents padded to an even length.
+fn chunks(data: [u8], webp: bool) -> Vec<Block> fails { apheresis.Error } {
+    let list: Vec<Block> = []
+    let at: u64 = if webp { 12 } else { 8 }
+    while at + 8 <= data.len() {
+        let (name_at, size_at) = if webp { (at, at + 4) } else { (at + 4, at) }
+        let size = apheresis.uint_at(data, size_at, 4, webp) ?? 0
+        let end = at + 8 + size + (if webp { size % 2 } else { 4 })
+        if end > data.len() { fail apheresis.Error.invalid("embedded", "damaged image (truncated chunk)") }
+        let name = data[name_at..name_at + 4]
+        let is_xmp = if webp {
+            name.eq(b"XMP ")
+        } else {
+            (name.eq(b"iTXt") || name.eq(b"tEXt")) && begins(data, at + 8, end, PNG_KEYWORD)
+        }
+        list.push(Block { start: at, body: at + 8, end, is_xmp, anchor: name.eq(b"IDAT") })
+        at = end
+    }
+    list
+}
+
+/// The packet inside a JPEG, PNG or WEBP; empty when there is none.
+pub fn embedded_packet(data: [u8]) -> str fails { apheresis.Error } {
+    let (kind, list) = blocks(data)?
+    for b in list {
+        if !b.is_xmp { continue }
+        let from = b.body
+        let to = b.end
+        match kind {
+            .Jpeg => from += JPEG_ID.len()
+            .Webp => to = b.body + (apheresis.uint_at(data, b.start + 4, 4, true) ?? 0)
+            .Png => {
+                to -= 4
+                from += PNG_KEYWORD.len()
+                if data[b.start + 4] == 'i' {
+                    if from < to && data[from] != 0 {
+                        fail apheresis.Error.invalid("png xmp", "compressed XMP is not supported; left untouched")
+                    }
+                    // Compression flag and method, then the language and translated keyword.
+                    from += 2
+                    for _ in 0..2 {
+                        while from < to && data[from] != 0 { from += 1 }
+                        from += 1
+                    }
+                }
+            }
+        }
+        if from > to { return "" }
+        return try {
+            std.text.from_utf8_slice(data[from..to])?
+        } catch { e =>
+            fail apheresis.Error.invalid("embedded", "embedded XMP is not UTF-8; left untouched ($e)")
+        }
+    }
+    ""
+}
+
+/// Everything but the packet: it must be the same before and after embedding. The WEBP header
+/// that announces metadata is left out too.
+pub fn other_content(data: [u8]) -> Vec<u8> fails { apheresis.Error } {
+    let (kind, list) = blocks(data)?
+    let out = std.bytes.Bytes.with_capacity(data.len())
+    let at: u64 = if kind == .Webp { 12 } else { 0 }
+    for b in list {
+        if !b.is_xmp && !(kind == .Webp && data[b.start..b.start + 4].eq(b"VP8X")) { continue }
+        out.push_bytes(data[at..b.start])
+        at = b.end
+    }
+    out.push_bytes(data[at..])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Returns the image with its packet replaced or inserted.
+pub fn embed(data: [u8], packet: str) -> Vec<u8> fails { apheresis.Error } {
+    let (kind, list) = blocks(data)?
+    let out = std.bytes.Bytes.with_capacity(data.len() + packet.len() + 128)
+    if kind == .Webp {
+        embed_webp(data, list, packet, mut out)?
+        return std.bytes.Bytes.into_vec(move out)
+    }
+    let block = if kind == .Jpeg { jpeg_packet(packet)? } else { png_packet(packet) }
+    let .Some(insert_at) = packet_place(kind, list) else {
+        fail apheresis.Error.invalid("png xmp", "no image data found")
+    }
+    out.push_bytes(data[0..insert_at])
+    out.push_bytes(block)
+    let at = insert_at
+    // `packet_place` returns the first old packet, so all of them come after it.
+    for b in list {
+        if !b.is_xmp { continue }
+        out.push_bytes(data[at..b.start])
+        at = b.end
+    }
+    out.push_bytes(data[at..])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Where the packet goes: in place of the old one, or at the usual place of the format.
+fn packet_place(kind: Container, list: Vec<Block>) -> Option<u64> {
+    for b in list { if b.is_xmp { return .Some(b.start) } }
+    if kind == .Jpeg {
+        let place: u64 = 2
+        for b in list { if b.anchor { place = b.end } }
+        return .Some(place)
+    }
+    for b in list { if b.anchor { return .Some(b.start) } }
+    .None
+}
+
+fn jpeg_packet(packet: str) -> Vec<u8> fails { apheresis.Error } {
+    let size = 2 + JPEG_ID.len() + packet.len()
+    if size > 65535 { fail apheresis.Error.invalid("jpeg xmp", "the XMP packet does not fit in one JPEG segment") }
+    let segment = std.bytes.Bytes.with_capacity(size + 2)
+    segment.push_byte(0xFF)
+    segment.push_byte(JPEG_APP1)
+    segment.push_u16_be(size.to_u16())
+    segment.push_str(JPEG_ID)
+    segment.push_str(packet)
+    std.bytes.Bytes.into_vec(move segment)
+}
+
+fn png_packet(packet: str) -> Vec<u8> {
+    let chunk = std.bytes.Bytes.with_capacity(packet.len() + 64)
+    chunk.push_u32_be((PNG_KEYWORD.len() + 4 + packet.len()).to_u32())
+    chunk.push_str("iTXt")
+    chunk.push_str(PNG_KEYWORD)
+    // Not compressed, no language and no translated keyword.
+    chunk.push_u32_be(0)
+    chunk.push_str(packet)
+    let crc = std.hash.crc32(chunk.view_of()[4..])
+    chunk.push_u32_be(crc)
+    std.bytes.Bytes.into_vec(move chunk)
+}
+
+/// A WEBP carries metadata only in its extended form, so a simple one gains the `VP8X` header.
+fn embed_webp(data: [u8], list: Vec<Block>, packet: str, mut out: std.bytes.Bytes) fails { apheresis.Error } {
+    let body = std.bytes.Bytes.with_capacity(data.len() + packet.len() + 32)
+    if list.is_empty() { fail apheresis.Error.invalid("webp xmp", "no image data found") }
+    if !data[list[0].start..list[0].start + 4].eq(b"VP8X") {
+        let .Some(h) = image.probe(data, image.Caps { max_pixels: image.MAX_RASTER_PIXELS }) else {
+            fail apheresis.Error.invalid("webp xmp", "no image data found")
+        }
+        body.push_str("VP8X")
+        body.push_u32_le(10)
+        body.push_u32_le(if h.has_alpha { 0x14 } else { 0x04 })
+        for side in [h.w - 1, h.h - 1] {
+            body.push_u16_le((side & 0xFFFF).to_u16())
+            body.push_byte((side >> 16).to_u8())
+        }
+    }
+    for b in list {
+        if b.is_xmp { continue }
+        if data[b.start..b.start + 4].eq(b"VP8X") {
+            body.push_bytes(data[b.start..b.body])
+            body.push_byte(data[b.body] | 0x04)
+            body.push_bytes(data[b.body + 1..b.end])
+        } else { body.push_bytes(data[b.start..b.end]) }
+    }
+    body.push_str("XMP ")
+    body.push_u32_le(packet.len().to_u32())
+    body.push_str(packet)
+    if packet.len() % 2 == 1 { body.push_byte(0) }
+    out.push_str("RIFF")
+    out.push_u32_le((body.len() + 4).to_u32())
+    out.push_str("WEBP")
+    out.push_bytes(body.view_of())
+}

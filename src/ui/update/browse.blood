@@ -1,0 +1,129 @@
+namespace apheresis.app
+
+// Which photos are shown, and moving among them.
+
+/// The photos shown are others: they start from the first, so the change is seen.
+fn State.show_from_top(mut s: State) {
+    s.refresh()
+    s.scroll_to(0.0)
+}
+
+fn State.set_view(mut s: State, view: SessionView) {
+    s.view = view
+    s.show_from_top()
+}
+
+fn State.set_quick(mut s: State, quick: Quick) {
+    s.quick = quick
+    s.picker = .None
+    s.show_from_top()
+}
+
+fn State.set_folder(mut s: State, folder: str) {
+    s.folder = folder.clone()
+    s.picker = .None
+    s.show_from_top()
+}
+
+fn State.filters_changed(mut s: State) {
+    let text = std.json.encode(s.filters)
+    s.save_setting("filters", text)
+    s.show_from_top()
+}
+
+fn State.pick_stars(mut s: State, values: Vec<str>) {
+    s.filters.rating = values.clone()
+    s.filters_changed()
+}
+
+/// `additive` adds the value to the ones chosen, or takes it out, and leaves the menu open.
+fn State.pick_filter(mut s: State, field: apheresis.filters.Field, value: str, additive: bool) {
+    s.filters.set(field, apheresis.filters.pick(s.filters.get(field), value, additive))
+    if !additive { s.picker = .None }
+    s.filters_changed()
+}
+
+fn State.clear_filter(mut s: State, field: apheresis.filters.Field) {
+    s.filters.set(field, [])
+    s.picker = .None
+    s.filters_changed()
+}
+
+fn State.clear_filters(mut s: State) {
+    s.filters = apheresis.filters.State {}
+    s.quick = .All
+    s.folder = ""
+    s.filters_changed()
+}
+
+fn State.set_similarity(mut s: State, percent: i64, mut cmds: ui.Cmds<Msg>) {
+    if percent == s.similarity { return }
+    s.similarity = percent
+    s.ticket += 1
+    cmds.after(std.time.millis(SETTLE_MS), .Analyze(s.ticket))
+}
+
+fn State.set_photo_size(mut s: State, width: f64, mut cmds: ui.Cmds<Msg>) {
+    s.resize_photos(width)
+    s.size_ticket += 1
+    cmds.after(std.time.millis(SETTLE_MS), .KeepPhotoSize(s.size_ticket))
+}
+
+fn State.scroll_by(mut s: State, dx: f64, dy: f64) {
+    s.scroll_to(s.scroll + dy)
+    s.scroll_bar_to(.Across, s.scroll_x + dx)
+}
+
+fn State.next_group(mut s: State) {
+    for i in 0..s.rows.len() {
+        if s.rows[i] is .Header(_) && s.tops[i] > s.scroll + 1.0 {
+            s.scroll_to(s.tops[i])
+            return
+        }
+    }
+}
+
+/// Moves the active photo along the photos shown and keeps it on screen.
+fn State.step(mut s: State, forward: bool) {
+    let shown: Vec<u64> = []
+    for section in s.sections { for i in section.photos { shown.push(i) } }
+    if shown.is_empty() { return }
+    let next = neighbour(shown, s.active_at(), forward)
+    s.active = .Some(s.cards[shown[next]].id.clone())
+    s.bring_into_view(next)
+}
+
+/// Position after or before `current` in the list, without leaving it; the first when `current` is not there.
+fn neighbour(shown: Vec<u64>, current: Option<u64>, forward: bool) -> u64 {
+    let .Some(photo) = current else { return 0 }
+    for at in 0..shown.len() {
+        if shown[at] != photo { continue }
+        if forward { return std.num.min(at + 1, shown.len() - 1) }
+        return if at > 0 { at - 1 } else { 0 }
+    }
+    0
+}
+
+/// Scrolls just enough to see the photo at that position of the ones shown.
+fn State.bring_into_view(mut s: State, position: u64) {
+    let first_of_row: u64 = 0
+    for i in 0..s.rows.len() {
+        let .Photos { section: _, from, to } = s.rows[i] else { continue }
+        let next_row = first_of_row + to - from
+        if position < next_row {
+            s.show_column(position - first_of_row)
+            if s.tops[i] < s.scroll { s.scroll_to(s.tops[i]) }
+            if s.tops[i + 1] > s.scroll + s.grid_h() { s.scroll_to(s.tops[i + 1] - s.grid_h()) }
+            return
+        }
+        first_of_row = next_row
+    }
+}
+
+/// Brings a column into view when the row is wider than the window.
+fn State.show_column(mut s: State, column: u64) {
+    let w = s.card_w()
+    let left = PAD + column.to_f64() * (w + GAP)
+    if left - GAP < s.scroll_x { s.scroll_bar_to(.Across, left - PAD) }
+    if left + w + GAP > s.scroll_x + s.grid_w() { s.scroll_bar_to(.Across, left + w + PAD - s.grid_w()) }
+}

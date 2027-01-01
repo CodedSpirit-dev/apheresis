@@ -1,0 +1,13 @@
+namespace apheresis.models
+
+pub struct Progress {
+    pub done: u64
+    /// Full size, when the server reported it.
+    pub total: Option<u64>
+}
+
+pub enum Outcome {
+    Completed
+    /// The `.part` file is kept, so the next call resumes.
+    Cancelled { done: u64 }
+}

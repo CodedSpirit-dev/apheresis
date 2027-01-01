@@ -1,0 +1,139 @@
+namespace apheresis.session
+
+// What each command does to the open album.
+
+fn action_of(c: Cmd) -> Action {
+    match c {
+        .Setting { .. } => .Setting
+        .Correct(_) => .Analysis
+        .Details(_) => .Details
+        .Edit { .. } => .Edit
+        .Save { .. } => .Save
+        .SetFraming(_) | .PrepareCrops { .. } => .Crop
+        .PlanRename { .. } | .Rename { .. } | .UndoRename => .Rename
+        _ => .State
+    }
+}
+
+fn run(
+    mut a: apheresis.album.Album
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    mut h: apheresis.catalog.History
+    c: Cmd
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.sys.Random } {
+    if (try perform(mut a, store, mut h, c, out)).err() is .Some(e) { report(out, action_of(c), e) }
+}
+
+fn perform(
+    mut a: apheresis.album.Album
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    mut h: apheresis.catalog.History
+    c: Cmd
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
+    match c {
+        .SetState { ids, patch } => {
+            h.record(apheresis.catalog.apply_patch(mut a.db, ids, patch)?)
+            let states: Vec<apheresis.catalog.PhotoState> = []
+            for id in ids { states.push(apheresis.catalog.get_state(mut a.db, id)?) }
+            emit_states(mut a, h, states, out)?
+        }
+        .Undo => { if h.undo(mut a.db)? { emit_all_states(mut a, h, out)? } }
+        .Redo => { if h.redo(mut a.db)? { emit_all_states(mut a, h, out)? } }
+        .Setting { key, value } => save_setting(mut a.db, key, value)?
+        .Correct(change) => {
+            correct(mut a.db, change)?
+            emit_groups(mut a, 0, out)?
+        }
+        .Details(ids) => {
+            let edits: Vec<apheresis.edit.Edits> = []
+            for id in ids { edits.push(apheresis.edit.get(mut a.db, id)?) }
+            let queue: Vec<apheresis.export.Entry> = []
+            for e in apheresis.export.queue(mut a.db)? { if ids.contains(e.photo_id) { queue.push(e.clone()) } }
+            emit(out, Event.Details { edits, queue })
+        }
+        .Edit { ids, patch } => {
+            let failed = apheresis.edit.apply_all(mut a.db, ids, patch)
+            emit(out, Event.Edited { failed, pending: apheresis.catalog.pending_photo_ids(mut a.db)? })
+        }
+        .Save { ids, destination, force } => {
+            let reports = save_files(mut a, ids, destination, force)?
+            emit(out, Event.Saved { reports, pending: apheresis.catalog.pending_photo_ids(mut a.db)? })
+        }
+        .SetFraming(framing) => apheresis.crops.save(mut a.db, framing)?
+        .PrepareCrops { ids, ratios, folder } => {
+            let jobs = apheresis.crops.prepare(mut a.db, ids, ratios)?
+            emit(out, Event.CropsReady(CropOrder { jobs, folder: folder.clone() }))
+        }
+        .PlanRename { ids, pattern, english } => {
+            emit(out, Event.RenamePlan(apheresis.rename.plan(mut a.db, ids, pattern, english)?))
+        }
+        .Rename { ids, pattern, english } => {
+            let cache = apheresis.album.cache_dir(a.root)
+            emit(out, Event.Renamed(apheresis.rename.apply(mut a.db, cache, store, ids, pattern, english)?))
+        }
+        .UndoRename => {
+            let cache = apheresis.album.cache_dir(a.root)
+            emit(out, Event.Renamed(apheresis.rename.undo(mut a.db, cache, store)?))
+        }
+        // The rest belong to the worker, not to the album.
+        _ => {}
+    }
+}
+
+fn save_setting(
+    mut db: bsqlite.Database
+    key: str
+    value: str
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    if key != "crop_ratio" && key != "filters" && key != "rename_pattern" {
+        fail apheresis.Error.invalid("setting", "unknown album setting '$key'")
+    }
+    apheresis.db.set_setting(mut db, key, value)?
+}
+
+/// A manual correction of the groups.
+fn correct(mut db: bsqlite.Database, change: Correction) needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
+    match change {
+        .Separate(ids) => { for id in ids { apheresis.grouping.separate(mut db, id)? } }
+        .Join { photo_id, group_id } => apheresis.grouping.join(mut db, photo_id, group_id)?
+        .Move { photo_id, group_id } => apheresis.grouping.move_to(mut db, photo_id, group_id)?
+        .Create(ids) => { let _ = apheresis.grouping.create_group(mut db, ids)? }
+    }
+}
+
+/// Writes the metadata of these photos, or of every photo with unsaved changes when there are none.
+fn save_files(
+    mut a: apheresis.album.Album
+    ids: Vec<str>
+    destination: apheresis.export.Destination
+    force: bool
+) -> Vec<apheresis.export.Report> needs { std.sys.Fs } fails { apheresis.Error } {
+    if ids.is_empty() { let _ = apheresis.export.enqueue_edited(mut a.db, destination)? }
+    for id in ids { apheresis.export.enqueue(mut a.db, id, destination)? }
+    let options = apheresis.export.Options { photo_ids: ids.clone(), destination: .Some(destination), force }
+    apheresis.export.process(mut a.db, apheresis.album.meta_dir(a.root), options)?
+}
+
+fn emit_all_states(
+    mut a: apheresis.album.Album
+    h: apheresis.catalog.History
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    emit_states(mut a, h, apheresis.catalog.all_states(mut a.db)?, out)?
+}
+
+fn emit_states(
+    mut a: apheresis.album.Album
+    h: apheresis.catalog.History
+    states: Vec<apheresis.catalog.PhotoState>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    emit(out, Event.States {
+        states: states.clone(),
+        pending: apheresis.catalog.pending_photo_ids(mut a.db)?,
+        can_undo: h.can_undo(),
+        can_redo: h.can_redo(),
+    })
+}

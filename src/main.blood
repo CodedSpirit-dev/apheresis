@@ -1,0 +1,253 @@
+namespace apheresis.main
+
+// The program: one window, the background workers, and the messages between them.
+
+/// Reports applied before drawing again; it keeps the window answering during a big load.
+const EVENTS_PER_TURN: u64 = 64
+
+/// How long the window sleeps between turns, in milliseconds: little while things happen.
+const BUSY_WAIT_MS: u64 = 15
+const IDLE_WAIT_MS: u64 = 80
+const TURNS_TO_IDLE: u64 = 20
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, apheresis.system.Native } {
+        provide { http.DnsLookup } {
+            // The user types these addresses: a model server at home has no certificate.
+            provide { http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true }) } {
+                provide { http.Client.Redirects(http.RedirectConfig {}) } { start() }
+            }
+        }
+    }
+    0
+}
+
+/// The window as the user left it.
+fn first_state(
+    dirs: apheresis.session.Dirs
+    config: Option<apheresis.decision.Config>
+) -> apheresis.app.State needs { std.sys.Fs, std.sys.Env, std.sys.Process, apheresis.system.Native } {
+    let s = apheresis.app.State {}
+    let saved = Map.new<str, str>()
+    for name in apheresis.app.PREFERENCES { saved.insert(name.clone(), apheresis.system.preference(dirs.data, name)) }
+    let used_before = apheresis.system.is_file(std.path.join(dirs.data, "registry.json"))
+    s.adopt(saved, apheresis.system.language(), used_before)
+    s.prefs.screen = apheresis.system.screen_edge()
+    if config is .Some(c) {
+        s.provider = .Some(apheresis.app.Provider {
+            remote: c.remote
+            model: c.model.clone()
+            data_sent: apheresis.decision.data_sent(c)
+        })
+    }
+    s
+}
+
+/// Applies what the workers reported since the last turn. `true` when there was something.
+fn receive_events(
+    mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>
+    mut s: apheresis.app.State
+    mut shown: apheresis.pictures.Shown
+    out: std.sync.Channel<apheresis.session.Event>
+    thumbs: std.sync.Channel<apheresis.session.ThumbCmd>
+    hd: std.sync.Channel<apheresis.session.HdCmd>
+) -> bool needs { ui.WindowHost } {
+    for count in 0..EVENTS_PER_TURN {
+        let got = out.try_recv()
+        let .Some(event) = got.ok() else { return count > 0 }
+        let opening = event is .Opening { .. }
+        let loaded = event is .Loaded { .. }
+        let filled = event is .Filled
+        if opening {
+            // Nothing of the previous album is wanted any more.
+            let _ = thumbs.try_send(.Show([]))
+            let _ = thumbs.try_send(.Fill([]))
+            let _ = hd.try_send(.Show([]))
+            let _ = hd.try_send(.Fill([]))
+        }
+        apheresis.pictures.receive(mut r, mut s, mut shown, event)
+        if loaded { apheresis.pictures.fill_thumbs(s, thumbs) }
+        if filled && s.prefs.hd { apheresis.pictures.fill_hd(s, hd) }
+    }
+    true
+}
+
+/// Height of what the side panel holds, as it was drawn.
+fn side_height(mut r: ui.app.Runner<ui.app.Main, apheresis.app.Msg>) -> Option<f64> {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return .None }
+    let .Some(slot) = r.take_slot(at) else { return .None }
+    let id = ui.key("root")
+    for name in ["window", "content", "side", "side-list", "side-content"] { id = id.child(name) }
+    let rect = slot.session.scene.rect_of(id)
+    r.restore_slot(at, move slot)
+    if rect is .Some(x) { .Some(x.h.to_f64()) } else { .None }
+}
+
+/// Delivers what the window asked for.
+fn deliver(
+    mut s: apheresis.app.State
+    dirs: apheresis.session.Dirs
+    review: std.sync.Channel<apheresis.session.Cmd>
+    large: std.sync.Channel<apheresis.session.LargeRequest>
+    models: std.sync.Channel<apheresis.session.ModelCmd>
+    advise: std.sync.Channel<Vec<apheresis.session.ThumbRequest>>
+    crops: std.sync.Channel<apheresis.session.CropOrder>
+    folders: std.sync.Channel<apheresis.session.Purpose>
+    hd: std.sync.Channel<apheresis.session.HdCmd>
+    cancel_download: std.sync.Atomic<bool>
+    cancel_crops: std.sync.Atomic<bool>
+) needs { std.sys.Fs, apheresis.system.Native } {
+    for request in std.mem.replace(mut s.outbox, []) {
+        match request {
+            .Session(c) => { let _ = review.try_send(c.clone()) }
+            .Large(photo) => { let _ = large.try_send(photo.clone()) }
+            .Advise(photos) => { let _ = advise.try_send(photos.clone()) }
+            .ForgetHd => { let _ = hd.try_send(.Forget) }
+            .Model(m) => {
+                if m is .Download { .. } { cancel_download.store(false, .Release) }
+                let _ = models.try_send(m.clone())
+            }
+            .CancelModel => cancel_download.store(true, .Release)
+            .Crop(order) => {
+                cancel_crops.store(false, .Release)
+                let _ = crops.try_send(order.clone())
+            }
+            .CancelCrops => cancel_crops.store(true, .Release)
+            .ChooseFolder(purpose) => {
+                // Windows wants its dialog on the thread of the window.
+                if std.os.target() == .Windows {
+                    s.folder_chosen(purpose, apheresis.system.choose_folder_native())
+                } else {
+                    let _ = folders.try_send(purpose)
+                }
+            }
+            .SavePreference { name, value } => apheresis.system.save_preference(dirs.data, name, value)
+        }
+    }
+}
+
+// A thread cannot share a structure that holds channels, so they go one by one.
+
+/// Starts the workers, shows the window and stays until it is closed.
+fn start() needs {
+    std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.tasks.Tasks
+    http.Client, ui.WindowHost, apheresis.system.Native
+} {
+    let data = apheresis.system.data_folder(apheresis.system.DATA_ID)
+    if apheresis.registry.former_data(data) is .Some(old) { data = apheresis.registry.adopt(old, data) }
+    let dirs = apheresis.session.Dirs { data }
+    let config = apheresis.decision.config_from_env()
+    let s = first_state(dirs, config)
+    // The window takes the engine when it opens.
+    if s.prefs.by_processor { apheresis.system.draw_on_processor() }
+
+    let review: std.sync.Channel<apheresis.session.Cmd> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move review)
+    let thumbs: std.sync.Channel<apheresis.session.ThumbCmd> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move thumbs)
+    let large: std.sync.Channel<apheresis.session.LargeRequest> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move large)
+    let models: std.sync.Channel<apheresis.session.ModelCmd> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move models)
+    let advise: std.sync.Channel<Vec<apheresis.session.ThumbRequest>> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move advise)
+    let crops: std.sync.Channel<apheresis.session.CropOrder> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move crops)
+    let folders: std.sync.Channel<apheresis.session.Purpose> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move folders)
+    let hd: std.sync.Channel<apheresis.session.HdCmd> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move hd)
+    let out: std.sync.Channel<apheresis.session.Event> = std.sync.Channel.new(0)
+    defer std.sync.Channel.release(move out)
+    let store = apheresis.card.PreviewFile.none()
+    defer apheresis.card.PreviewFile.release(move store)
+    let cancel_download = std.sync.Atomic.new(false)
+    let cancel_crops = std.sync.Atomic.new(false)
+
+    let _ = review.try_send(.ListAlbums)
+    let args = std.os.args()
+    if args.len() > 0 { let _ = review.try_send(.Open { folder: args[0].clone(), recursive: true }) }
+
+    scope {
+        let reviewer = fork { apheresis.session.review(dirs, store, review, out) }
+        let thumbnailer = fork { apheresis.session.thumbs(store, thumbs, out) }
+        let viewer = fork { apheresis.session.viewer(large, out) }
+        let downloader = fork { apheresis.session.models(dirs, models, cancel_download, out) }
+        let advisor = fork { apheresis.session.advisor(config, store, advise, out) }
+        let cropper = fork { apheresis.session.cropper(crops, cancel_crops, out) }
+        let chooser = fork { apheresis.session.chooser(folders, out) }
+        let sharpener = fork { apheresis.session.sharpener(store, hd, out) }
+        defer {
+            cancel_crops.store(true, .Release)
+            cancel_download.store(true, .Release)
+            // A worker ends when its channel closes.
+            std.sync.Channel.close(review)
+            std.sync.Channel.close(thumbs)
+            std.sync.Channel.close(large)
+            std.sync.Channel.close(models)
+            std.sync.Channel.close(advise)
+            std.sync.Channel.close(crops)
+            std.sync.Channel.close(folders)
+            std.sync.Channel.close(hd)
+            std.tasks.Task.join_ok(move reviewer)
+            std.tasks.Task.join_ok(move thumbnailer)
+            std.tasks.Task.join_ok(move viewer)
+            std.tasks.Task.join_ok(move downloader)
+            std.tasks.Task.join_ok(move advisor)
+            std.tasks.Task.join_ok(move cropper)
+            std.tasks.Task.join_ok(move chooser)
+            std.tasks.Task.join_ok(move sharpener)
+        }
+
+        show_window(
+            mut s, dirs, review, thumbs, large, models, advise, crops, folders, hd, out, cancel_download, cancel_crops,
+        )
+    }
+}
+
+/// Opens the window and moves pictures and messages between it and the workers, once per turn.
+fn show_window(
+    mut s: apheresis.app.State
+    dirs: apheresis.session.Dirs
+    review: std.sync.Channel<apheresis.session.Cmd>
+    thumbs: std.sync.Channel<apheresis.session.ThumbCmd>
+    large: std.sync.Channel<apheresis.session.LargeRequest>
+    models: std.sync.Channel<apheresis.session.ModelCmd>
+    advise: std.sync.Channel<Vec<apheresis.session.ThumbRequest>>
+    crops: std.sync.Channel<apheresis.session.CropOrder>
+    folders: std.sync.Channel<apheresis.session.Purpose>
+    hd: std.sync.Channel<apheresis.session.HdCmd>
+    out: std.sync.Channel<apheresis.session.Event>
+    cancel_download: std.sync.Atomic<bool>
+    cancel_crops: std.sync.Atomic<bool>
+) needs { std.sys.Fs, ui.WindowHost, apheresis.system.Native } {
+    let r = ui.app.Runner.open<ui.app.Main, apheresis.app.Msg>()
+    defer r.close()
+    let shown = apheresis.pictures.Shown {}
+    let quiet_turns: u64 = 0
+    while r.next(
+        mut s,
+        |_s, mut shell| {
+            shell.window_with(ui.app.MAIN, "Apheresis", ui.app.WindowSpec {
+                kind: .Standard {
+                    initial_size: ui.Size { w: 1440.0, h: 900.0 }
+                    min: .Some(ui.Size { w: 1100.0, h: 700.0 })
+                }
+            })
+            shell.on_change(|info| apheresis.app.Msg.Resized(info))
+        },
+        |_id, st, mut v| apheresis.app.draw(st, mut v),
+        |mut st, move msg, mut cmds| apheresis.app.update(mut st, move msg, mut cmds),
+    ) {
+        let changed = receive_events(mut r, mut s, mut shown, out, thumbs, hd)
+        s.settle()
+        if side_height(mut r) is .Some(h) && s.side_measured(h) { changed = true }
+        apheresis.pictures.drop_unseen_large(mut r, mut s)
+        deliver(mut s, dirs, review, large, models, advise, crops, folders, hd, cancel_download, cancel_crops)
+        apheresis.pictures.ask_thumbs(s, mut shown, thumbs)
+        apheresis.pictures.ask_sharp(mut r, mut s, mut shown, hd)
+        if changed { r.invalidate(ui.app.MAIN) }
+        quiet_turns = if changed { 0 } else { quiet_turns + 1 }
+        r.set_idle_wait_ms(if quiet_turns < TURNS_TO_IDLE { BUSY_WAIT_MS } else { IDLE_WAIT_MS })
+    }
+}

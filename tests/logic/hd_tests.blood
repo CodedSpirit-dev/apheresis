@@ -1,0 +1,43 @@
+namespace apheresis.card
+
+test "copies follow their photo, are pruned and can be deleted" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-hd")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        assert hd_folder(store) == ""
+        open(store, std.path.join(tmp.path(), "Boda.apheresis"), "x")?
+        let folder = hd_folder(store)
+        let size = apheresis.preview.HdSize { percent: 50, screen: 3840 }
+        let other = apheresis.preview.HdSize { percent: 60, screen: 3840 }
+        for k in ["a", "b"] { keep_hd(folder, size, k, [1u8, 2u8, 3u8])? }
+        keep_hd(folder, other, "a", [1u8])?
+        assert (hd_size(folder, size, "a") ?? 0) == 3
+        follow_key(store, "a", "c")
+        assert hd_size(folder, size, "a").is_none() && hd_size(folder, size, "c").is_some() && hd_size(folder, other, "c").is_some()
+        prune(store, ["c"])?
+        assert hd_size(folder, size, "b").is_none() && hd_size(folder, size, "c").is_some()
+        forget_hd(folder, .Some(size))
+        assert hd_size(folder, size, "c").is_some() && hd_size(folder, other, "c").is_none()
+        forget_hd(folder, .None)
+        assert hd_size(folder, size, "c").is_none()
+    }
+}
+
+/// The camera files live in `fixtures/` and are not versioned, so absence skips it.
+test "the biggest picture of a RAW is found without reading the whole file" {
+    provide { std.sys.Host } {
+        let seen: u64 = 0
+        for folder in ["fixtures/nef", "fixtures/arw"] {
+            for f in (try apheresis.importer.scan(folder, true)).ok() ?? [] {
+                let data = apheresis.system.read(f.path)?
+                let (from, to, _) = apheresis.preview.biggest(f.path, f.format, data)?
+                let (picture, orientation) = apheresis.source.biggest(f.path, f.format)?
+                assert picture == data[from..to].to_vec() && orientation == (apheresis.exif.read_meta(data).orientation ?? 1)
+                seen += 1
+            }
+        }
+        if seen == 0 { std.sys.Stdio.eprintln("[skipped] no camera files in fixtures") }
+    }
+}

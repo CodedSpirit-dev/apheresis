@@ -1,0 +1,424 @@
+namespace apheresis.rename
+
+// Renames photos in their folder. This is the only place that renames an original, and only when the
+// user confirms the list. Files never leave their folder, nothing is overwritten, sidecars and the
+// other half of a RAW+JPEG pair go along, and the last renaming can be undone.
+
+pub struct Item {
+    /// File names, for the list the user confirms.
+    pub before: str
+    pub after: str
+    pub skip: Option<apheresis.naming.Skip>
+}
+
+pub struct Plan {
+    pub items: Vec<Item> = []
+    /// Files that change their name.
+    pub count: u64 = 0
+    pub wrong: Option<apheresis.naming.Wrong> = .None
+    pub can_undo: bool = false
+}
+
+/// A photo with a new name.
+pub struct Moved { pub id: str, pub path: str, pub file: str, pub thumb: str }
+
+pub struct Outcome { pub moved: Vec<Moved> = [], pub failed: Vec<str> = [], pub can_undo: bool = false }
+
+@derive(std.Json)
+struct Photo { id: str, before: str, after: str }
+
+@derive(std.Json)
+struct Pair { before: str, after: str }
+
+/// One shot changing its name: its photos, by their path in the catalog, and all its files.
+@derive(std.Json)
+struct Step { photos: Vec<Photo>, files: Vec<Pair> }
+
+const STEPS: str = "rename_steps"
+/// Step in progress; the amount of steps when all of them ended.
+const AT: str = "rename_at"
+
+struct Member { id: str, rel: str, file: str }
+
+struct Group {
+    shot: apheresis.naming.Shot
+    /// Folder inside the root, with its last `/`.
+    dir: str
+    order: str
+    members: Vec<Member>
+}
+
+/// The photos asked for, with the rest of their shots, by capture time. Also the keys of the photos
+/// that stay, the missing ones among them.
+fn gather(
+    mut db: bsqlite.Database
+    ids: Vec<str>
+) -> (Vec<Group>, Set<str>) needs { std.sys.Fs } fails { apheresis.Error } {
+    let asked = Set.new<str>()
+    for id in ids { let _ = asked.insert(id.clone()) }
+    let rows = apheresis.db.query(
+        mut db,
+        "photos to rename",
+        r#"SELECT p.id, r.path, p.rel_path, p.captured_at, p.captured_subsec, e.captured_at_override,
+                m.camera_model, e.rating, p.status
+            FROM photos p
+            JOIN roots r ON r.id = p.root_id
+            LEFT JOIN photo_edits e ON e.photo_id = p.id
+            LEFT JOIN photo_meta m ON m.photo_id = p.id
+            ORDER BY p.rel_path"#,
+        [],
+    )?
+    let position = Map.new<str, u64>()
+    let all: Vec<Group> = []
+    let wanted: Vec<bool> = []
+    let staying = Set.new<str>()
+    for i in 0..rows.rows.len() {
+        let group = group_of(rows, i)
+        let key = apheresis.naming.key(group.shot.folder, group.shot.stem)
+        if (apheresis.db.get_text(rows, i, 8) ?? "") == "missing" {
+            let _ = staying.insert(key)
+            continue
+        }
+        let at = position.lookup(key) ?? all.len()
+        if at < all.len() {
+            all[at].members.push(group.members[0].clone())
+        } else {
+            position.insert(key, at)
+            all.push(group.clone())
+            wanted.push(false)
+        }
+        if asked.contains(group.members[0].id) { wanted[at] = true }
+    }
+    let moving: Vec<Group> = []
+    for i in 0..all.len() {
+        if wanted[i] {
+            moving.push(all[i].clone())
+        } else {
+            let _ = staying.insert(apheresis.naming.key(all[i].shot.folder, all[i].shot.stem))
+        }
+    }
+    moving.sort_by { a, b => a.order.cmp(b.order) }
+    (moving, staying)
+}
+
+/// The shot of a row of the query in [[gather]], with that photo as its only member.
+fn group_of(rows: bsqlite.RowSet, i: u64) -> Group {
+    let root = apheresis.db.get_text(rows, i, 1) ?? ""
+    let rel = apheresis.db.get_text(rows, i, 2) ?? ""
+    let (dir, file) = apheresis.split_path(rel)
+    let (stem, _) = apheresis.split_name(file)
+    let folder = apheresis.slashes(std.path.join(root, dir))
+    while folder.ends_with("/") { folder = folder[0..folder.len() - 1].clone() }
+    // The date the user corrected wins over the one of the camera.
+    let taken: Option<str> = apheresis.db.get_text(rows, i, 5)
+    if taken.is_none() && apheresis.db.get_text(rows, i, 3) is .Some(t) {
+        taken = .Some(apheresis.naming.iso_date(t))
+    }
+    Group {
+        shot: apheresis.naming.Shot {
+            folder,
+            stem,
+            taken: taken.clone(),
+            album: apheresis.folder_name(root),
+            camera: apheresis.db.get_text(rows, i, 6),
+            stars: apheresis.db.get_int(rows, i, 7) ?? 0,
+        },
+        dir,
+        // Photos without a date go last, by name.
+        order: "${taken ?? "9999"}|${apheresis.db.get_text(rows, i, 4) ?? ""}|$rel",
+        members: [Member { id: apheresis.db.get_text(rows, i, 0) ?? "", rel, file }],
+    }
+}
+
+/// Extension of a sidecar and the name it goes with, which is a photo (`a.ARW`) or a shot (`a`).
+fn sidecar_of(name: str) -> Option<(str, str)> {
+    let (owner, extension) = apheresis.split_name(name)
+    if apheresis.upper(extension) == "XMP" { .Some((owner, extension)) } else { .None }
+}
+
+/// Name of the shot a file belongs to.
+fn stem_of(name: str) -> str {
+    let (stem, extension) = apheresis.split_name(name)
+    if apheresis.upper(extension) != "XMP" { return if stem.is_empty() { name.clone() } else { stem } }
+    let (inner, format) = apheresis.split_name(stem)
+    if apheresis.canonical_format(format).is_some() { inner } else { stem }
+}
+
+/// The files of a folder that go with a group, as current name and new name.
+fn files_of(g: Group, listing: Vec<str>, to: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for m in g.members {
+        let (_, extension) = apheresis.split_name(m.file)
+        out.push((m.file.clone(), "$to.$extension"))
+    }
+    for name in listing {
+        let .Some((owner, xmp)) = sidecar_of(name) else { continue }
+        if apheresis.upper(owner) == apheresis.upper(g.shot.stem) { out.push((name.clone(), "$to.$xmp")) }
+        for m in g.members {
+            let (_, extension) = apheresis.split_name(m.file)
+            if apheresis.upper(owner) == apheresis.upper(m.file) { out.push((name.clone(), "$to.$extension.$xmp")) }
+        }
+    }
+    out
+}
+
+fn list(folder: str) -> Vec<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let entries = try { std.sys.Fs.list(folder)? } catch { e => fail apheresis.Error.io(e) }
+    [(e.name.clone()) for e in entries]
+}
+
+/// What the user confirms, and the steps that do it.
+fn work_out(
+    mut db: bsqlite.Database
+    ids: Vec<str>
+    pieces: Vec<apheresis.naming.Piece>
+    english: bool
+) -> (Vec<Item>, Vec<Step>) needs { std.sys.Fs } fails { apheresis.Error } {
+    let (groups, busy) = gather(mut db, ids)?
+    let listings = Map.new<str, Vec<str>>()
+    for g in groups {
+        if !listings.contains(g.shot.folder) { listings.insert(g.shot.folder.clone(), list(g.shot.folder)?) }
+    }
+    for key in names_of_others(groups, listings) { let _ = busy.insert(key.clone()) }
+    let shots: Vec<apheresis.naming.Shot> = [(g.shot.clone()) for g in groups]
+    let named = apheresis.naming.names(pieces, shots, busy, english)
+
+    let items: Vec<Item> = []
+    let moving: Vec<(Group, str)> = []
+    for i in 0..groups.len() {
+        let g = groups[i]
+        let skipped = named[i].skip.is_some()
+        for m in g.members {
+            let (_, extension) = apheresis.split_name(m.file)
+            let after = if skipped { m.file.clone() } else { "${named[i].stem}.$extension" }
+            items.push(Item { before: m.file.clone(), after, skip: named[i].skip })
+        }
+        if !skipped && named[i].stem != g.shot.stem { moving.push((g.clone(), named[i].stem.clone())) }
+    }
+    (items, steps_for(moving, listings))
+}
+
+/// Keys of the files in those folders that belong to none of the groups.
+fn names_of_others(groups: Vec<Group>, listings: Map<str, Vec<str>>) -> Vec<str> {
+    let ours = Set.new<str>()
+    for g in groups {
+        for (name, _) in files_of(g, listings.lookup(g.shot.folder) ?? [], "") {
+            let _ = ours.insert("${g.shot.folder}/$name")
+        }
+    }
+    let keys: Vec<str> = []
+    for (folder, names) in listings.entries() {
+        for name in names {
+            if !ours.contains("$folder/$name") { keys.push(apheresis.naming.key(folder, stem_of(name))) }
+        }
+    }
+    keys
+}
+
+/// One step per group, from its present name to the new one. When two groups swap names, one of them
+/// steps aside first with a provisional name.
+fn steps_for(moving: Vec<(Group, str)>, listings: Map<str, Vec<str>>) -> Vec<Step> {
+    let before: Vec<str> = []
+    let after: Vec<str> = []
+    for (g, stem) in moving {
+        before.push(apheresis.naming.key(g.shot.folder, g.shot.stem))
+        after.push(apheresis.naming.key(g.shot.folder, stem))
+    }
+    let steps: Vec<Step> = []
+    let aside = Set.new<u64>()
+    for turn in apheresis.naming.turns(before, after) {
+        let (g, stem) = moving[turn.at]
+        let listing: Vec<str> = listings.lookup(g.shot.folder) ?? []
+        let provisional = "apheresis-${g.members[0].id}"
+        let start = files_of(g, listing, provisional)
+        let end = files_of(g, listing, if turn.aside { provisional } else { stem })
+        let was_aside = aside.contains(turn.at)
+        let step = Step { photos: [], files: [] }
+        for k in 0..start.len() {
+            let from = if was_aside { start[k].1.clone() } else { start[k].0.clone() }
+            let to = end[k].1.clone()
+            step.files.push(Pair { before: "${g.shot.folder}/$from", after: "${g.shot.folder}/$to" })
+            // The photos come first in the list; the rest are their sidecars.
+            if k < g.members.len() {
+                step.photos.push(Photo { id: g.members[k].id.clone(), before: "${g.dir}$from", after: "${g.dir}$to" })
+            }
+        }
+        if turn.aside { let _ = aside.insert(turn.at) }
+        steps.push(step)
+    }
+    steps
+}
+
+fn stored_steps(mut db: bsqlite.Database) -> Vec<Step> needs { std.sys.Fs } fails { apheresis.Error } {
+    (try std.json.decode<Vec<Step>>(apheresis.db.setting(mut db, STEPS)? ?? "[]")).ok() ?? []
+}
+
+/// What a pattern would do. Changes nothing.
+pub fn plan(
+    mut db: bsqlite.Database
+    ids: Vec<str>
+    pattern: str
+    english: bool
+) -> Plan needs { std.sys.Fs } fails { apheresis.Error } {
+    let can_undo = !stored_steps(mut db)?.is_empty()
+    let parsed = try apheresis.naming.parse(pattern)
+    let .Ok(pieces) = parsed else { return Plan { wrong: parsed.err(), can_undo } }
+    let (items, _) = work_out(mut db, ids, pieces, english)?
+    let count: u64 = 0
+    for i in items { if i.before != i.after { count += 1 } }
+    Plan { items, count, can_undo }
+}
+
+/// Whether something else already has that name. A change of case only finds the file itself.
+fn occupied(p: Pair) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
+    if !apheresis.system.exists(p.after)? { return false }
+    if apheresis.upper(p.before) != apheresis.upper(p.after) { return true }
+    let (folder, name) = apheresis.split_path(p.after)
+    list(folder)?.contains(name)
+}
+
+fn move_file(p: Pair) needs { std.sys.Fs } fails { apheresis.Error } {
+    if occupied(p)? { fail apheresis.Error.invalid("name", "${p.after} already exists") }
+    try { std.sys.Fs.rename(p.before, p.after)? } catch { e => fail apheresis.Error.io(e) }
+}
+
+fn turned(p: Pair) -> Pair { Pair { before: p.after.clone(), after: p.before.clone() } }
+
+/// Writes the new paths of a step and that it ended.
+fn record(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.script(mut db, "begin rename", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    for p in s.photos {
+        let (_, file) = apheresis.split_path(p.after)
+        let _ = apheresis.db.run(
+            mut db,
+            "rename photo",
+            "UPDATE photos SET rel_path = ?1, file_name = ?2 WHERE id = ?3",
+            [apheresis.db.text(p.after), apheresis.db.text(file), apheresis.db.text(p.id)],
+        )?
+    }
+    apheresis.db.set_setting(mut db, AT, "${at + 1}")?
+    apheresis.db.script(mut db, "commit rename", "COMMIT")?
+}
+
+/// All the files of a step and its rows in the catalog, or none of them.
+fn perform(mut db: bsqlite.Database, s: Step, at: u64) needs { std.sys.Fs } fails { apheresis.Error } {
+    let done: u64 = 0
+    try {
+        for p in s.files {
+            move_file(p)?
+            done += 1
+        }
+        record(mut db, s, at)?
+    } catch { e => {
+        while done > 0 {
+            done -= 1
+            let _ = try move_file(turned(s.files[done]))
+        }
+        fail e
+    } }
+}
+
+/// Runs the steps, each on its own: one that fails leaves its shot as it was.
+fn run(
+    mut db: bsqlite.Database
+    cache: str
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    steps: Vec<Step>
+) -> (Vec<Step>, Vec<Step>, Outcome) needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.set_setting(mut db, STEPS, std.json.encode(steps))?
+    let ended: Vec<Step> = []
+    let left: Vec<Step> = []
+    let out = Outcome {}
+    let last = Map.new<str, Moved>()
+    for i in 0..steps.len() {
+        let s = steps[i]
+        // A step that ended already moved the mark.
+        if left.len() > 0 || i == 0 { apheresis.db.set_setting(mut db, AT, "$i")? }
+        if (try perform(mut db, s, i)).err() is .Some(e) {
+            out.failed.push(e.message())
+            left.push(s.clone())
+            continue
+        }
+        for k in 0..s.photos.len() {
+            let to = s.files[k].after
+            let (_, file) = apheresis.split_path(to)
+            let thumb = apheresis.card.follow(cache, store, s.files[k].before, to)
+            last.insert(s.photos[k].id.clone(), Moved { id: s.photos[k].id.clone(), path: to.clone(), file, thumb })
+        }
+        ended.push(s.clone())
+    }
+    for (_, m) in last.entries() { out.moved.push(m.clone()) }
+    (ended, left, out)
+}
+
+fn remember(mut db: bsqlite.Database, steps: Vec<Step>) needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.set_setting(mut db, AT, "${steps.len()}")?
+    apheresis.db.set_setting(mut db, STEPS, std.json.encode(steps))?
+}
+
+/// Renames the photos as [[plan]] shows.
+pub fn apply(
+    mut db: bsqlite.Database
+    cache: str
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    ids: Vec<str>
+    pattern: str
+    english: bool
+) -> Outcome needs { std.sys.Fs } fails { apheresis.Error } {
+    let pieces = try {
+        apheresis.naming.parse(pattern)?
+    } catch { _ =>
+        fail apheresis.Error.invalid("pattern", pattern)
+    }
+    let (_, steps) = work_out(mut db, ids, pieces, english)?
+    if steps.is_empty() { return Outcome { can_undo: !stored_steps(mut db)?.is_empty() } }
+    let (ended, _, out) = run(mut db, cache, store, steps)?
+    remember(mut db, ended)?
+    out.can_undo = !ended.is_empty()
+    out
+}
+
+/// Gives the photos of the last renaming their previous names back.
+pub fn undo(
+    mut db: bsqlite.Database
+    cache: str
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+) -> Outcome needs { std.sys.Fs } fails { apheresis.Error } {
+    let steps = stored_steps(mut db)?
+    let back: Vec<Step> = []
+    for i in 0..steps.len() { back.push(turned_step(steps[steps.len() - 1 - i])) }
+    let (_, left, out) = run(mut db, cache, store, back)?
+    // What could not go back can be tried again.
+    let again: Vec<Step> = []
+    for i in 0..left.len() { again.push(turned_step(left[left.len() - 1 - i])) }
+    remember(mut db, again)?
+    out.can_undo = !again.is_empty()
+    out
+}
+
+fn turned_step(s: Step) -> Step {
+    Step {
+        photos: [(Photo { id: p.id.clone(), before: p.after.clone(), after: p.before.clone() }) for p in s.photos],
+        files: [(turned(p)) for p in s.files],
+    }
+}
+
+/// Finishes a renaming the last run left halfway, before the folder is looked at: otherwise the
+/// renamed photo would look like a new one, without its stars. Returns whether there was one.
+pub fn recover(mut db: bsqlite.Database) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
+    let .Some(at) = (try std.num.parse_u64(apheresis.db.setting(mut db, AT)? ?? "")).ok() else { return false }
+    let steps = stored_steps(mut db)?
+    if at >= steps.len() { return false }
+    let s = steps[at]
+    let begun = false
+    for p in s.files { if !apheresis.system.exists(p.before)? && apheresis.system.exists(p.after)? { begun = true } }
+    let kept: Vec<Step> = [(steps[i].clone()) for i in 0..at]
+    if begun {
+        for p in s.files { if apheresis.system.exists(p.before)? { let _ = try move_file(p) } }
+        record(mut db, s, at)?
+        kept.push(s.clone())
+    }
+    remember(mut db, kept)?
+    true
+}

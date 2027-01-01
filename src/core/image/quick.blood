@@ -1,0 +1,122 @@
+namespace apheresis.preview
+
+// The pictures cameras and editors leave ready inside a file. Reading them takes the start of the
+// file, or a small piece of it, instead of the whole photo.
+
+/// Start of a file that is read first. It holds the EXIF data and the small picture.
+pub const QUICK_BYTES: u64 = 262_144
+
+/// Smallest long edge a small picture needs to be shown and compared.
+const QUICK_MIN_EDGE: u32 = 120
+
+/// Cuts the black bars of a picture whose photo measures `w` by `h`: cameras put 3:2 photos on 4:3
+/// thumbnails.
+pub fn without_bars(img: image.Image, w: u32, h: u32) -> image.Image {
+    let (iw, ih, pw, ph) = (img.w.to_u64(), img.h.to_u64(), w.to_u64(), h.to_u64())
+    if pw == 0 || ph == 0 { return img.clone() }
+    let high = std.num.max((iw * ph + pw / 2) / pw, 1)
+    let wide = std.num.max((ih * pw + ph / 2) / ph, 1)
+    if high + 2 < ih { return apheresis.crop.cut(img, 0, (ih - high) / 2, iw, high) }
+    if wide + 2 < iw { return apheresis.crop.cut(img, (iw - wide) / 2, 0, wide, ih) }
+    img.clone()
+}
+
+/// The small picture at the start of a JPEG or RAW, and the size of the photo.
+fn small_in(format: str, head: [u8]) -> Option<(Candidate, u32, u32)> {
+    let raw = apheresis.is_raw(format)
+    if !raw && format != "JPG" { return .None }
+    let .Some(start) = apheresis.exif.find_tiff(head) else { return .None }
+    let .Some(found) = find_embedded(head[start..]) else { return .None }
+    let (w, h) = if raw { (found.width, found.height) } else { jpeg_dims(head) ?? (0u32, 0u32) }
+    if w == 0 || h == 0 { return .None }
+    let best: Option<Candidate> = .None
+    for c in found.candidates {
+        let edge = long_edge(c.width, c.height)
+        if edge < QUICK_MIN_EDGE { continue }
+        if best is .Some(b) && long_edge(b.width, b.height) <= edge { continue }
+        best = .Some(Candidate { at: start + c.at, ..c })
+    }
+    let .Some(c) = best else { return .None }
+    .Some((c, w, h))
+}
+
+/// Whether the start of a file is enough for [[quick]].
+pub fn has_quick(format: str, head: [u8]) -> bool { small_in(format, head).is_some() }
+
+/// The small picture at the start of a JPEG or RAW, upright and without bars, with the size of the
+/// photo. `.None` when there is none in `head`, and the photo itself has to be read.
+pub fn quick(format: str, head: [u8]) -> Option<Preview> {
+    let .Some((c, w, h)) = small_in(format, head) else { return .None }
+    let made = try {
+        let img = image.decode(head[c.at..c.at + c.len], caps())?
+        let thumb = thumbnail(without_bars(img, w, h), apheresis.exif.read_meta(head).orientation ?? 1)?
+        Preview {
+            thumb_jpeg: image.jpeg_encode(thumb, THUMB_QUALITY)?
+            thumb_width: thumb.w
+            thumb_height: thumb.h
+            full_width: w
+            full_height: h
+            origin: if apheresis.is_raw(format) { "embedded-jpeg" } else { "native" }
+            source_width: c.width
+            source_height: c.height
+            image: thumb
+        }
+    }
+    made.ok()
+}
+
+/// Where the pictures that follow the photo in a camera JPEG are, smallest first, as start and
+/// length. Their list is in the MPF segment, at the start of the file.
+pub fn followers(head: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if !starts_as_jpeg(head, 0) { return out }
+    let at: u64 = 2
+    while at + 8 <= head.len() && head[at] == 0xFF && head[at + 1] != 0xDA && head[at + 1] != 0xD9 {
+        let size = apheresis.uint_at(head, at + 2, 2, false) ?? 0
+        if size < 2 { break }
+        if head[at + 1] == 0xE2 && head[at + 4..at + 8].eq(b"MPF\x00") {
+            let base = at + 8
+            let little = (apheresis.uint_at(head, base, 2, false) ?? 0) == 0x4949
+            let dir = base + (apheresis.uint_at(head, base + 4, 4, little) ?? 0)
+            for i in 0..apheresis.uint_at(head, dir, 2, little) ?? 0 {
+                let e = dir + 2 + i * 12
+                if (apheresis.uint_at(head, e, 2, little) ?? 0) != 0xB002 { continue }
+                let list = base + (apheresis.uint_at(head, e + 8, 4, little) ?? 0)
+                for k in 0..std.num.min((apheresis.uint_at(head, e + 4, 4, little) ?? 0) / 16, 16) {
+                    let len = apheresis.uint_at(head, list + k * 16 + 4, 4, little) ?? 0
+                    let from = apheresis.uint_at(head, list + k * 16 + 8, 4, little) ?? 0
+                    // The photo itself is listed at zero.
+                    if from > 0 && len > 0 { out.push((base + from, len)) }
+                }
+            }
+            break
+        }
+        at += 2 + size
+    }
+    out.sort_by { a, b => a.1.cmp(b.1) }
+    out
+}
+
+/// Thumbnail made of one of the [[followers]] of a JPEG whose start is `head`. `.None` when that
+/// picture is not a JPEG or is too small.
+pub fn from_follower(head: [u8], picture: [u8]) -> Option<Preview> {
+    let .Some(size) = jpeg_dims(picture) else { return .None }
+    let .Some((w, h)) = jpeg_dims(head) else { return .None }
+    if long_edge(size.0, size.1) < THUMB_MAX_EDGE { return .None }
+    let made = try {
+        let img = without_bars(image.decode(picture, caps())?, w, h)
+        let thumb = thumbnail(img, apheresis.exif.read_meta(head).orientation ?? 1)?
+        Preview {
+            thumb_jpeg: image.jpeg_encode(thumb, THUMB_QUALITY)?
+            thumb_width: thumb.w
+            thumb_height: thumb.h
+            full_width: w
+            full_height: h
+            origin: "native"
+            source_width: size.0
+            source_height: size.1
+            image: thumb
+        }
+    }
+    made.ok()
+}

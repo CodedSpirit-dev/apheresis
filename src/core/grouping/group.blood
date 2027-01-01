@@ -1,0 +1,11 @@
+namespace apheresis.grouping
+
+pub struct GroupInfo {
+    pub id: str
+    pub title: str
+    pub cover_photo_id: Option<str>
+    /// `auto` or `manual`.
+    pub kind: str
+    /// Ordered by capture time, undated last.
+    pub members: Vec<str>
+}

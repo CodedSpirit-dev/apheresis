@@ -1,0 +1,56 @@
+namespace apheresis.card
+
+/// What was read from the file. Stored as JSON beside the thumbnail.
+@derive(std.Json)
+pub struct Info {
+    /// `embedded-jpeg`, `native` or `unknown`.
+    pub preview_origin: str = "unknown"
+    pub width: Option<i64> = .None
+    pub height: Option<i64> = .None
+    pub camera: Option<str> = .None
+    pub lens: Option<str> = .None
+    pub iso: Option<i64> = .None
+    pub aperture: Option<f64> = .None
+    pub exposure_secs: Option<f64> = .None
+    pub exposure_label: Option<str> = .None
+    pub aperture_label: Option<str> = .None
+    pub captured_at: Option<str> = .None
+    pub tz_known: bool = false
+}
+
+pub struct Card {
+    /// Catalog id, or the file signature when the file could not be indexed.
+    pub id: str
+    pub path: str
+    pub file: str
+    pub format: str
+    /// Its key in the file of previews; empty when it has no picture.
+    pub thumb: str = ""
+    pub info: Info = Info {}
+    pub rating: i64 = 0
+    pub selection: str = apheresis.catalog.PENDING
+    pub reviewed: bool = false
+    pub pending_metadata: bool = false
+    /// Problem of this file only; the rest of the folder is shown anyway.
+    pub error: Option<str> = .None
+}
+
+/// The visible metadata of a photo, before its preview is known.
+pub fn info_of(m: apheresis.exif.Meta) -> Info {
+    Info {
+        camera: m.camera_model.clone()
+        lens: m.lens_model.clone()
+        iso: m.iso
+        aperture: m.aperture
+        exposure_secs: m.exposure_secs
+        exposure_label: if m.exposure_secs is .Some(s) { apheresis.exif.format_exposure(s) } else { .None }
+        aperture_label: if m.aperture is .Some(a) { apheresis.exif.format_aperture(a) } else { .None }
+        captured_at: if m.capture is .Some(c) { .Some(c.original.clone()) } else { .None }
+        tz_known: if m.capture is .Some(c) { c.tz_known } else { false }
+    }
+}
+
+/// Card of a file nothing is known about yet; its id is provisional.
+pub fn blank(f: apheresis.importer.FoundFile) -> Card {
+    Card { id: f.path.clone(), path: f.path.clone(), file: f.file_name.clone(), format: f.format.clone() }
+}

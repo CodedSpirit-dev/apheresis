@@ -1,0 +1,70 @@
+namespace apheresis.grouping
+
+// What is compared of each photo: a 64-bit gradient hash plus an 8x8 colour thumbnail.
+//
+// With h = different hash bits / 64 and c = mean colour difference / 255:
+//   distance = 0.5 * min(1, h / 0.5) + 0.5 * min(1, c / 0.30);  similarity % = 100 * (1 - distance)
+// 100 % means equal at this resolution, not equal files: that is what the content hash is for.
+
+/// Names the algorithm and thumbnail scale. The suffix keeps these descriptors apart from the Rust
+/// version's, whose decoder and resampler round differently.
+pub const ALGO: str = "dhash64-rgb8x8-t640-blood"
+const VERSION: i64 = 1
+
+const COLOR_LEN: u64 = 192
+
+pub struct Descriptor {
+    pub hash: u64
+    /// 8x8 RGB, row by row.
+    pub color: Vec<u8>
+}
+
+fn luma(p: [u8], at: u64) -> u64 {
+    (p[at].to_u64() * 2126 + p[at + 1].to_u64() * 7152 + p[at + 2].to_u64() * 722) / 10000
+}
+
+pub fn describe_image(img: image.Image) -> Descriptor fails { image.Error } {
+    let gray = image.resample(img, 9, 8, .Bilinear)?
+    let hash: u64 = 0
+    for y in 0..8 {
+        for x in 0..8 {
+            let at = (y * 9 + x) * 4
+            hash = (hash << 1) | (if luma(gray.pixels, at) > luma(gray.pixels, at + 4) { 1 } else { 0 })
+        }
+    }
+    let small = image.resample(img, 8, 8, .Bilinear)?
+    let color: Vec<u8> = []
+    for i in 0..64 {
+        for channel in 0..3 { color.push(small.pixels[i * 4 + channel]) }
+    }
+    Descriptor { hash, color }
+}
+
+/// Similarity 0 to 100 between two descriptors.
+pub fn similarity(a: Descriptor, b: Descriptor) -> i64 {
+    let h = (a.hash ^ b.hash).popcount().to_f64() / 64.0
+    let sum: u64 = 0
+    for i in 0..COLOR_LEN {
+        let x = a.color[i].to_u64()
+        let y = b.color[i].to_u64()
+        sum += if x > y { x - y } else { y - x }
+    }
+    let c = sum.to_f64() / (COLOR_LEN.to_f64() * 255.0)
+    let dh = if h > 0.5 { 1.0 } else { h / 0.5 }
+    let dc = if c > 0.30 { 1.0 } else { c / 0.30 }
+    (100.0 * (1.0 - 0.5 * dh - 0.5 * dc) + 0.5).to_i64()
+}
+
+fn to_blob(d: Descriptor) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(8 + COLOR_LEN)
+    out.push_u64_le(d.hash)
+    out.push_bytes(d.color)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn from_blob(blob: [u8]) -> Option<Descriptor> {
+    if blob.len() != 8 + COLOR_LEN { return .None }
+    let color: Vec<u8> = []
+    for i in 8..blob.len() { color.push(blob[i]) }
+    .Some(Descriptor { hash: apheresis.uint_at(blob, 0, 8, true) ?? 0, color })
+}

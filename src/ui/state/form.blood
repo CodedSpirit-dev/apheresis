@@ -1,0 +1,75 @@
+namespace apheresis.form
+
+// Metadata editor form. For one photo it shows the stored values: leaving one alone keeps it and
+// emptying it clears it. For several photos every field has an explicit mode, "keep" at first, so
+// nothing is overwritten silently.
+
+@derive(Copy, Eq)
+pub enum Field { Title, Description, Keywords, Author, Copyright, Date }
+
+pub const FIELDS: [Field; 6] = [.Title, .Description, .Keywords, .Author, .Copyright, .Date]
+
+@derive(Copy, Eq)
+pub enum Mode { Keep, Replace, Append, Clear }
+
+pub const MODES: [Mode; 4] = [.Keep, .Replace, .Append, .Clear]
+
+pub fn Field.index(f: Field) -> u64 {
+    match f { .Title => 0, .Description => 1, .Keywords => 2, .Author => 3, .Copyright => 4, .Date => 5 }
+}
+
+/// Stored value as the text the editor shows.
+pub fn stored(e: Option<apheresis.edit.Edits>, f: Field) -> str {
+    let .Some(x) = e else { return "" }
+    match f {
+        .Title => (x.title ?? "").clone()
+        .Description => (x.description ?? "").clone()
+        .Keywords => std.text.join(x.keywords, ", ")
+        .Author => (x.author ?? "").clone()
+        .Copyright => (x.copyright ?? "").clone()
+        .Date => (x.captured_at_override ?? "").clone()
+    }
+}
+
+/// What to do with a field when one photo is edited.
+pub fn single(before: str, after: str) -> apheresis.edit.TextOp {
+    if after == before { return .Keep }
+    if after.trim().is_empty() { .Clear } else { .Replace(after.clone()) }
+}
+
+/// What to do with a field when several photos are edited.
+pub fn batch(mode: Mode, value: str) -> apheresis.edit.TextOp {
+    let empty = value.trim().is_empty()
+    match mode {
+        .Keep => .Keep
+        .Clear => .Clear
+        .Replace => if empty { .Clear } else { .Replace(value.clone()) }
+        .Append => if empty { .Keep } else { .Append(value.clone()) }
+    }
+}
+
+fn words(op: apheresis.edit.TextOp) -> apheresis.edit.ListOp {
+    match op {
+        .Keep => .Keep
+        .Clear => .Clear
+        .Replace(v) => .Replace(v.split(","))
+        .Append(v) => .Append(v.split(","))
+    }
+}
+
+/// Patch from one operation per field, in the order of [[FIELDS]].
+pub fn patch(ops: Vec<apheresis.edit.TextOp>) -> apheresis.edit.Patch {
+    apheresis.edit.Patch {
+        title: ops[0].clone()
+        description: ops[1].clone()
+        keywords: words(ops[2])
+        author: ops[3].clone()
+        copyright: ops[4].clone()
+        captured_at_override: ops[5].clone()
+    }
+}
+
+pub fn changes(ops: Vec<apheresis.edit.TextOp>) -> bool {
+    for op in ops { if !(op is .Keep) { return true } }
+    false
+}

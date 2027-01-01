@@ -1,0 +1,43 @@
+namespace apheresis.crop
+
+fn numbered(w: u64, h: u64) -> image.Image {
+    let pixels: Vec<u8> = Vec.filled(w * h * 4, 255)
+    for i in 0..w * h { pixels[i * 4] = i.to_u8() }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+test "cuts the pixels asked for" {
+    let c = cut(numbered(5, 4), 1, 2, 3, 2)
+    assert c.w == 3 && c.h == 2 && c.pixels.len() == 24
+    assert c.pixels[0] == 11 && c.pixels[8] == 13 && c.pixels[12] == 16
+    assert suffix("4:5") == "4x5"
+}
+
+test "a copy keeps the date and the colour profile, upright and without the old thumbnail" {
+    // Little endian TIFF: orientation 6 and date in IFD0, then a link to IFD1.
+    let exif = std.bytes.Bytes.new()
+    exif.push_bytes(b"Exif\x00\x00II*\x00\x08\x00\x00\x00")
+    exif.push_u16_le(2)
+    exif.push_bytes(b"\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00")
+    exif.push_bytes(b"\x32\x01\x02\x00\x14\x00\x00\x00\x26\x00\x00\x00")
+    exif.push_u32_le(0x26)
+    exif.push_bytes(b"2024:05:01 12:34:56\x00")
+    let plain = image.jpeg_encode(numbered(16, 16), 90)?
+    let source = std.bytes.Bytes.new()
+    source.push_bytes(plain[0..2])
+    source.push_u16_be(0xFFE1)
+    source.push_u16_be((exif.len() + 2).to_u16())
+    source.push_bytes(exif.view_of())
+    source.push_bytes(b"\xFF\xE2\x00\x12ICC_PROFILE\x00\x01\x01AB")
+    source.push_bytes(plain[2..])
+    assert (apheresis.exif.read_meta(source.view_of()).orientation ?? 0) == 6
+    let copy = describe(image.jpeg_encode(numbered(8, 8), 90)?, source.view_of(), 8, 8)
+    let meta = apheresis.exif.read_meta(copy)
+    assert (meta.orientation ?? 0) == 1
+    if meta.capture is .Some(c) { assert c.original == "2024:05:01 12:34:56" } else { assert false }
+    assert std.text.from_utf8_lossy(copy).contains("ICC_PROFILE")
+    let back = image.decode(copy, image.Caps { max_pixels: 1000 })?
+    assert back.w == 8 && back.h == 8
+    // A PNG has nothing to copy from here.
+    assert describe(plain, image.png_encode(numbered(4, 4))?, 16, 16) == plain
+}

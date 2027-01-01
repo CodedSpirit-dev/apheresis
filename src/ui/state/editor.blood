@@ -1,0 +1,48 @@
+namespace apheresis.app
+
+// State of the metadata editor.
+
+pub struct Editor {
+    pub open: bool = false
+    pub ids: Vec<str> = []
+    pub edits: Option<apheresis.edit.Edits> = .None
+    /// The catalog just took the texts, so the form shows them as they were stored.
+    pub refill: bool = false
+    /// One text and one mode per field, in the order of `apheresis.form.FIELDS`.
+    pub values: Vec<str> = ["", "", "", "", "", ""]
+    pub modes: Vec<apheresis.form.Mode> = [.Keep, .Keep, .Keep, .Keep, .Keep, .Keep]
+    pub destination: apheresis.export.Destination = .AlbumMeta
+    pub busy: bool = false
+    /// Files are written once the catalog accepted the edits; the value is "overwrite".
+    pub then_save: Option<bool> = .None
+    pub error: str = ""
+    pub reports: Vec<apheresis.export.Report> = []
+}
+
+pub fn Editor.ops(ed: Editor) -> Vec<apheresis.edit.TextOp> {
+    let out: Vec<apheresis.edit.TextOp> = []
+    for f in apheresis.form.FIELDS {
+        let i = f.index()
+        out.push(if ed.ids.len() > 1 {
+            apheresis.form.batch(ed.modes[i], ed.values[i])
+        } else {
+            apheresis.form.single(apheresis.form.stored(ed.edits, f), ed.values[i])
+        })
+    }
+    out
+}
+
+/// A date the editor accepts: a day with an optional time, or nothing.
+pub fn valid_date(value: str) -> bool { value.trim().is_empty() || apheresis.edit.valid_date(value.trim()) }
+
+/// The date is only written when its mode asks for it.
+pub fn Editor.date_ok(ed: Editor) -> bool {
+    let i = apheresis.form.Field.Date.index()
+    if ed.ids.len() > 1 && (ed.modes[i] == .Keep || ed.modes[i] == .Clear) { return true }
+    valid_date(ed.values[i])
+}
+
+pub fn Editor.has_conflict(ed: Editor) -> bool {
+    for r in ed.reports { if r.state == "conflict" { return true } }
+    false
+}

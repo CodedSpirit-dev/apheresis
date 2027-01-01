@@ -1,0 +1,61 @@
+namespace apheresis.scroll
+
+// Scroll bars and the size of the photos in the grid, in points.
+
+pub const BAR: f64 = 14.0
+const MIN_THUMB: f64 = 36.0
+
+/// Something bigger than its window, and how far it is scrolled.
+@derive(Copy)
+pub struct Span {
+    pub at: f64 = 0.0
+    /// What is on screen.
+    pub view: f64 = 1.0
+    pub whole: f64 = 0.0
+}
+
+pub fn Span.max(s: Span) -> f64 { if s.whole > s.view { s.whole - s.view } else { 0.0 } }
+
+pub fn Span.kept(s: Span, at: f64) -> f64 {
+    let max = s.max()
+    if at < 0.0 { 0.0 } else if at > max { max } else { at }
+}
+
+/// Start and length of the thumb on a track of that length.
+pub fn Span.thumb(s: Span, track: f64) -> (f64, f64) {
+    let max = s.max()
+    if max <= 0.0 { return (0.0, track) }
+    let part = track * s.view / s.whole
+    let len = std.num.min(if part < MIN_THUMB { MIN_THUMB } else { part }, track)
+    ((track - len) * s.kept(s.at) / max, len)
+}
+
+/// Where the pointer holds the thumb. Outside it, the thumb comes to the pointer.
+pub fn Span.grab(s: Span, track: f64, pointer: f64) -> f64 {
+    let (from, len) = s.thumb(track)
+    if pointer >= from && pointer <= from + len { pointer - from } else { len / 2.0 }
+}
+
+/// Scroll that puts the thumb under the pointer.
+pub fn Span.dragged(s: Span, track: f64, pointer: f64, held: f64) -> f64 {
+    let (_, len) = s.thumb(track)
+    if track - len <= 0.0 { return 0.0 }
+    s.kept((pointer - held) / (track - len) * s.max())
+}
+
+pub const MIN_CARD: f64 = 140.0
+/// Bigger than this and the thumbnails look soft.
+pub const MAX_CARD: f64 = 900.0
+pub const DEFAULT_CARD: f64 = 320.0
+
+pub fn card_width(wanted: f64) -> f64 {
+    if wanted < MIN_CARD { MIN_CARD } else if wanted > MAX_CARD { MAX_CARD } else { wanted }
+}
+
+/// Columns and width of the photos for a wanted width. They stretch to fill the row; when not even
+/// two fit, they keep their width and the row is wider than the window.
+pub fn columns(room: f64, gap: f64, wanted: f64) -> (u64, f64) {
+    let fit = ((room + gap) / (wanted + gap)).floor()
+    if fit < 2.0 { return (2, wanted.floor()) }
+    (fit.to_u64(), ((room - gap * (fit - 1.0)) / fit).floor())
+}

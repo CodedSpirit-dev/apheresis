@@ -1,0 +1,42 @@
+namespace apheresis.xmp
+
+// Sidecars are named `<full file name>.xmp` so `photo.ARW` and `photo.JPG` never share one. The
+// usual `photo.xmp` is used when it can only belong to that photo.
+
+/// `photo.ARW` -> `photo.ARW.xmp`.
+pub fn sidecar_path(photo: str) -> str { "$photo.xmp" }
+
+/// `photo.xmp`, when it exists and can only belong to this photo: always for a RAW, otherwise when
+/// no other supported file has the same name.
+pub fn shared_sidecar_path(photo: str) -> Option<str> needs { std.sys.Fs } {
+    let (folder, name) = apheresis.split_path(photo)
+    let (stem, extension) = apheresis.split_name(name)
+    let path = "$folder$stem.xmp"
+    if !apheresis.system.is_file(path) { return .None }
+    let .Some(format) = apheresis.canonical_format(extension) else { return .None }
+    if apheresis.is_raw(format) { return .Some(path) }
+    let .Some(entries) = (try std.sys.Fs.list(if folder.is_empty() { "." } else { folder })).ok() else { return .None }
+    for e in entries {
+        let (other, other_extension) = apheresis.split_name(e.name)
+        if e.name != name && apheresis.upper(other) == apheresis.upper(stem) && apheresis.canonical_format(other_extension).is_some() {
+            return .None
+        }
+    }
+    .Some(path)
+}
+
+/// Where a write goes: the sidecar that already applies, or the collision-free name.
+pub fn sidecar_target(photo: str) -> str needs { std.sys.Fs } {
+    let own = sidecar_path(photo)
+    if apheresis.system.is_file(own) { own } else { shared_sidecar_path(photo) ?? own }
+}
+
+/// Stars of a photo from its sidecar, or from the packet inside `data`, its contents when they are at
+/// hand. A rejected photo reads as 0.
+pub fn read_rating(photo: str, data: [u8]) -> Option<i64> needs { std.sys.Fs } {
+    let found: Option<i64> = .None
+    if (try std.sys.Fs.read_text(sidecar_target(photo))).ok() is .Some(text) { found = parse_rating(text) }
+    if found.is_none() && (try embedded_packet(data)).ok() is .Some(packet) { found = parse_rating(packet) }
+    let .Some(n) = found else { return .None }
+    .Some(std.num.clamp(n, 0, 5))
+}

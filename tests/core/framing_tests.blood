@@ -1,0 +1,28 @@
+namespace apheresis.framing
+
+fn close(a: f64, b: f64) -> bool { a - b < 0.0001 && b - a < 0.0001 }
+
+const WIDE: apheresis.compare.Size = apheresis.compare.Size { w: 6000.0, h: 4000.0 }
+
+test "the largest frame of a ratio stays inside the photo wherever it is dragged" {
+    let square = kept(Framing {}, WIDE, 1.0)
+    assert close(square.w, 2.0 / 3.0) && close(square.h, 1.0) && close(square.x, 1.0 / 6.0) && close(square.y, 0.0)
+    let left = kept(Framing { cx: -3.0, cy: 9.0 }, WIDE, 1.0)
+    assert close(left.x, 0.0) && close(left.y, 0.0)
+    let small = kept(Framing { cx: 1.0, cy: 1.0, size: 0.5 }, WIDE, 16.0 / 9.0)
+    assert close(small.w, 0.5) && close(small.x + small.w, 1.0) && close(small.y + small.h, 1.0)
+}
+
+test "the frame in pixels has the ratio and never leaves the photo" {
+    assert pixels(kept(Framing {}, WIDE, 0.8), 6000, 4000) == (1400, 0, 3200, 4000)
+    let (x, y, w, h) = pixels(kept(Framing { cx: 1.0, cy: 1.0, size: 0.333 }, WIDE, 0.8), 6000, 4000)
+    assert x + w <= 6000 && y + h <= 4000 && close((w.to_f64() / h.to_f64() - 0.8) / 100.0, 0.0)
+    assert pixels(apheresis.compare.Rect { x: 0.99, y: 0.99, w: 0.001, h: 0.001 }, 3, 3) == (2, 2, 1, 1)
+}
+
+test "a placed photo covers its frame" {
+    let frame = apheresis.compare.Size { w: 200.0, h: 200.0 }
+    let (zoom, ax, _) = placed(Framing { cx: 0.0 }, WIDE, 1.0, frame)
+    // Fitted, the photo is as wide as the frame; its left edge must land on the edge of the frame.
+    assert close(zoom, 1.5) && close(ax, 0.0)
+}

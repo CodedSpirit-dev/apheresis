@@ -1,0 +1,25 @@
+namespace apheresis.card
+
+// The previews file of the open album, shared by the workers behind a lock. They share one
+// connection because, on Windows, an open writer keeps everybody else out.
+
+/// The open file, or nothing when no album is open: it holds one database at most.
+pub linear struct PreviewFile { databases: Vec<bsqlite.Database> }
+
+pub fn PreviewFile.is_open(file: PreviewFile) -> bool { !file.databases.is_empty() }
+
+pub fn PreviewFile.none() -> std.sync.Mutex<PreviewFile> {
+    std.sync.Mutex.new(PreviewFile { databases: Vec.new_linear<bsqlite.Database>() })
+}
+
+pub fn PreviewFile.release(move store: std.sync.Mutex<PreviewFile>) needs { std.sys.Fs } {
+    let PreviewFile { databases } = std.sync.Mutex.into_inner(move store)
+    Vec.drain_with(move databases) { move db => bsqlite.Database.close(move db) }
+}
+
+pub fn PreviewFile.close(store: std.sync.Mutex<PreviewFile>) needs { std.sys.Fs } {
+    store.with { mut file =>
+        let last = try file.databases.pop_linear()
+        if move last is .Ok(db) { bsqlite.Database.close(move db) }
+    }
+}

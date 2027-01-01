@@ -1,0 +1,226 @@
+namespace apheresis.naming
+
+/// What a name can say about one shot. A RAW and its JPEG are the same shot and share the name.
+pub struct Shot {
+    pub folder: str
+    /// Current name without extension.
+    pub stem: str
+    /// Capture date, `YYYY-MM-DD` with an optional time. Never the date of the file.
+    pub taken: Option<str> = .None
+    pub album: str = ""
+    pub camera: Option<str> = .None
+    pub stars: i64 = 0
+}
+
+/// Why a shot keeps its name.
+@derive(Copy, Eq)
+pub enum Skip { NoDate, NoTime, NoCamera, TooLong, Nothing }
+
+pub struct Named { pub stem: str, pub skip: Option<Skip> = .None }
+
+const MONTHS: [str; 12] = [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+]
+const MONTHS_EN: [str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+]
+const RESERVED: [str; 22] = [
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+]
+/// Room for the extension, a sidecar and a repeat number under the 255 every system allows.
+const MAX_BYTES: u64 = 200
+
+/// `2024:05:01 12:34:56` from EXIF as `2024-05-01T12:34:56`.
+pub fn iso_date(exif: str) -> str {
+    let halves = exif.trim().split(" ")
+    if halves.len() < 2 { return halves[0].replace(":", "-") }
+    "${halves[0].replace(":", "-")}T${halves[1]}"
+}
+
+/// A name every system accepts.
+pub fn safe(name: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let bad = c < 32 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*'
+        out.push_byte(if bad { '-' } else { c })
+    }
+    let s = std.text.from_utf8_lossy(out.view_of()).trim()
+    while s.starts_with(".") || s.starts_with(" ") { s = s[1..].clone() }
+    while s.ends_with(".") || s.ends_with(" ") { s = s[0..s.len() - 1].clone() }
+    for r in RESERVED { if apheresis.upper(s) == r { return "_$s" } }
+    s
+}
+
+fn padded(n: u64, digits: u64) -> str {
+    let s = "$n"
+    while s.len() < digits { s = "0$s" }
+    s
+}
+
+fn fill(part: Part, digits: u64, s: Shot, number: u64, english: bool) -> str fails { Skip } {
+    match part {
+        .Year | .Month | .MonthName | .Day => {
+            let .Some(t) = s.taken else { fail Skip.NoDate }
+            if t.len() < 10 { fail Skip.NoDate }
+            if part == .Year { return t[0..4].clone() }
+            if part == .Month { return t[5..7].clone() }
+            if part == .Day { return t[8..10].clone() }
+            let m = (try std.num.parse_u64(t[5..7].clone())).ok() ?? 0
+            if m < 1 || m > 12 { fail Skip.NoDate }
+            if english { MONTHS_EN[m - 1].clone() } else { MONTHS[m - 1].clone() }
+        }
+        .Hour | .Minute | .Second => {
+            let .Some(t) = s.taken else { fail Skip.NoDate }
+            if t.len() < 19 { fail Skip.NoTime }
+            let at: u64 = if part == .Hour { 11 } else if part == .Minute { 14 } else { 17 }
+            t[at..at + 2].clone()
+        }
+        .Number => padded(number, digits)
+        .Name => s.stem.clone()
+        .Album => s.album.clone()
+        .Camera => {
+            let .Some(c) = s.camera else { fail Skip.NoCamera }
+            c.clone()
+        }
+        .Stars => "${s.stars}"
+    }
+}
+
+fn render(pieces: Vec<Piece>, s: Shot, number: u64, digits: u64, english: bool) -> str fails { Skip } {
+    let out = ""
+    for p in pieces {
+        match p {
+            .Text(t) => out = "$out$t"
+            .Fill { part, digits: own } => {
+                let value = fill(part, if own > 0 { own } else { digits }, s, number, english)?
+                out = "$out$value"
+            }
+        }
+    }
+    let name = safe(out)
+    if name.is_empty() { fail Skip.Nothing }
+    if name.len() > MAX_BYTES { fail Skip.TooLong }
+    name
+}
+
+/// How two names are compared: some systems see `A` and `a` as the same file.
+pub fn key(folder: str, stem: str) -> str { "$folder/${apheresis.upper(stem)}" }
+
+/// New names, in the order of the shots, which is also the order of the numbers. `busy` holds the
+/// keys of the files that do not move; a name already used gets ` (2)`, ` (3)`…
+pub fn names(pieces: Vec<Piece>, shots: Vec<Shot>, busy: Set<str>, english: bool) -> Vec<Named> {
+    let used = Set.new<str>()
+    for k in busy.items_view() { let _ = used.insert(k.clone()) }
+    let out: Vec<Named> = []
+    let count: u64 = 0
+    for s in shots {
+        match try render(pieces, s, 1, 1, english) {
+            .Ok(_) => {
+                count += 1
+                out.push(Named { stem: s.stem.clone() })
+            }
+            .Err(why) => {
+                let _ = used.insert(key(s.folder, s.stem))
+                out.push(Named { stem: s.stem.clone(), skip: .Some(why) })
+            }
+        }
+    }
+    let digits = std.num.max("$count".len(), 3)
+    let number: u64 = 0
+    for i in 0..shots.len() {
+        if out[i].skip.is_some() { continue }
+        number += 1
+        let .Some(name) = (try render(pieces, shots[i], number, digits, english)).ok() else { continue }
+        let free = name.clone()
+        let n: u64 = 2
+        while !used.insert(key(shots[i].folder, free)) {
+            free = "$name ($n)"
+            n += 1
+        }
+        out[i].stem = free
+    }
+    out
+}
+
+/// One renaming in the order it can be done; `aside` leaves the shot under a provisional name.
+@derive(Copy, Eq)
+pub struct Turn { pub at: u64, pub aside: bool }
+
+/// Order in which every shot finds its new name free, from the keys before and after. Shots that
+/// swap their names go through a provisional one.
+pub fn turns(before: Vec<str>, after: Vec<str>) -> Vec<Turn> {
+    let holder = Map.new<str, u64>()
+    let wanted = Map.new<str, u64>()
+    for i in 0..before.len() {
+        holder.insert(before[i].clone(), i)
+        wanted.insert(after[i].clone(), i)
+    }
+    let gone: Vec<bool> = Vec.filled(before.len(), false)
+    let done: Vec<bool> = Vec.filled(before.len(), false)
+    let out: Vec<Turn> = []
+    for pass in 0..2u64 {
+        for i in 0..before.len() {
+            if done[i] { continue }
+            let next: Option<u64> = .Some(i)
+            if holder.lookup(after[i]) is .Some(h) && h != i && !gone[h] {
+                // Somebody still has that name; after the first pass only circles are left.
+                if pass == 0 { continue }
+                out.push(Turn { at: i, aside: true })
+                gone[i] = true
+                next = wanted.lookup(before[i])
+            }
+            while next is .Some(k) {
+                if done[k] { break }
+                out.push(Turn { at: k, aside: false })
+                done[k] = true
+                gone[k] = true
+                next = wanted.lookup(before[k])
+            }
+        }
+    }
+    out
+}

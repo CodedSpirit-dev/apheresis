@@ -1,0 +1,90 @@
+namespace apheresis.registry
+
+test "albums, names and preferences persist" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-registry")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let reg = load(tmp.path())?
+        assert reg.preferences.default_similarity_pct == 75
+        reg.add(Entry { id: "a", name: "Milo · tarde en el parque", path: "/photos/milo" })?
+        reg.preferences.default_similarity_pct = 60
+        reg.save(tmp.path())?
+        let again = load(tmp.path())?
+        assert again.albums.len() == 1
+        assert again.albums[0].name == "Milo · tarde en el parque"
+        assert again.preferences.default_similarity_pct == 60
+        assert again.preferences.dark_theme
+    }
+}
+
+test "missing fields take defaults and a damaged file is an error" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-registry-bad")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.write_text(file(tmp.path()), "{}")?
+        assert load(tmp.path())?.preferences.default_similarity_pct == 75
+        std.sys.write_text(file(tmp.path()), "nope")?
+        assert (try load(tmp.path())).is_err()
+    }
+}
+
+test "duplicates are refused, and removing or renaming needs a known id" {
+    let reg = Registry {}
+    reg.add(Entry { id: "1", name: "A", path: "/x" })?
+    assert (try reg.add(Entry { id: "1", name: "B", path: "/y" })).is_err()
+    assert (try reg.add(Entry { id: "2", name: "C", path: "/x" })).is_err()
+    reg.rename("1", "Z")?
+    assert reg.albums[0].name == "Z"
+    assert (try reg.rename("9", "Z")).is_err()
+    assert !reg.remove("9")
+    assert reg.remove("1")
+    assert reg.albums.is_empty()
+}
+
+test "data of the former name moves with its albums, and only once" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-adopt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let old = "${tmp.path().replace("\\", "/")}/old"
+        let new = "${tmp.path().replace("\\", "/")}/new"
+        // Nothing to bring: nothing is created.
+        assert adopt(old, new) == new && !std.sys.Fs.exists(new)?
+        let album = "$old/albums/x"
+        apheresis.album.Album.close(apheresis.album.create(album, "Boda")?)
+        let reg = Registry {}
+        reg.add(Entry { id: "a", name: "Boda", path: album })?
+        reg.add(Entry { id: "b", name: "Other", path: "/elsewhere/b" })?
+        reg.save(old)?
+        assert adopt(old, new) == new && !std.sys.Fs.exists(old)?
+        let moved = load(new)?.albums
+        assert moved.len() == 2 && moved[0].path == "$new/albums/x" && moved[1].path == "/elsewhere/b"
+        let a = apheresis.album.open(moved[0].path)?
+        assert a.name == "Boda"
+        apheresis.album.Album.close(move a)
+        // With data under the new name, what is left under the old one is not touched.
+        Registry {}.save(old)?
+        assert adopt(old, new) == new && std.sys.Fs.exists(old)? && load(new)?.albums.len() == 2
+    }
+}
+
+test "data of an earlier version is recognised by its ending and its albums" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-former")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path().replace("\\", "/")
+        let current = "$root/apheresis"
+        let reg = Registry {}
+        reg.add(Entry { id: "a", name: "Boda", path: "$root/x" })?
+        // Other programs, and folders without albums, are left alone.
+        reg.save("$root/com.other.program")?
+        Registry {}.save("$root/com.example.apheresis")?
+        assert former_data(current) == .None
+        reg.save("$root/com.example.frame")?
+        assert former_data(current) == .Some("$root/com.example.frame")
+        reg.save("$root/com.example.apheresis")?
+        assert former_data(current) == .Some("$root/com.example.apheresis")
+        // The current folder is never taken for an earlier one.
+        assert adopt(former_data(current) ?? "", current) == current
+        assert former_data(current) == .Some("$root/com.example.frame")
+    }
+}

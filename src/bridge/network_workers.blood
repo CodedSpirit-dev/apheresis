@@ -1,0 +1,68 @@
+namespace apheresis.session
+
+// Workers that use the network.
+
+pub fn models(
+    dirs: Dirs
+    cmds: std.sync.Channel<ModelCmd>
+    cancel: std.sync.Atomic<bool>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.sys.Clock, http.Client } {
+    loop {
+        let got = try cmds.recv()
+        let .Ok(cmd) = move got else { return }
+        try {
+            match cmd {
+                .Size(url) => emit(out, Event.ModelSize(apheresis.models.remote_size(url)?))
+                .Download { url, file_name } => {
+                    if !apheresis.plain_name(file_name) {
+                        fail apheresis.Error.Invalid { field: "model", detail: "invalid model file name" }
+                    }
+                    let dir = std.path.join(dirs.data, "models")
+                    apheresis.system.make_dir(dir)?
+                    let dest = std.path.join(dir, file_name)
+                    let last: u64 = 0
+                    // One notice per megabyte is enough for a bar.
+                    let outcome = apheresis.models.download(url, dest, .None, |p| {
+                        if p.done >= last + 1_048_576 || p.done < last {
+                            last = p.done
+                            emit(out, Event.ModelProgress(p.clone()))
+                        }
+                        !cancel.load(.Acquire)
+                    })?
+                    emit(out, Event.ModelDone { path: dest, outcome })
+                }
+            }
+        } catch { e => emit(out, Event.ModelFailed(e.message())) }
+    }
+}
+
+/// Star suggestions for the photos of a request. Nothing is written: the user accepts them.
+pub fn advisor(
+    config: Option<apheresis.decision.Config>
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    cmds: std.sync.Channel<Vec<ThumbRequest>>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, http.Client } {
+    loop {
+        let got = try cmds.recv()
+        let .Ok(photos) = move got else { return }
+        let list: Vec<apheresis.decision.Suggestion> = []
+        if config is .Some(c) {
+            for p in photos { list.push(apheresis.decision.suggest(c, p.id, measure(store, p))) }
+        }
+        emit(out, Event.Suggested(list))
+    }
+}
+
+/// Signals of the thumbnail, built now if it is missing; none when it cannot be, and the provider then
+/// abstains.
+fn measure(
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    p: ThumbRequest
+) -> apheresis.signals.Signals needs { std.sys.Fs } {
+    let .Some(img) = (try apheresis.card.fine(store, p.key, p.path, p.format)).ok() else {
+        return apheresis.signals.Signals {}
+    }
+    apheresis.signals.measure(img)
+}

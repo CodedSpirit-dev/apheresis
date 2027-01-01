@@ -1,0 +1,118 @@
+namespace apheresis.naming
+
+// File names from a pattern such as `foto de la boda - {año} {mes largo} {día} - {número}`. Text
+// stays as it is and each piece in braces is filled in for every photo. Nothing here touches files.
+
+@derive(Copy, Eq)
+pub enum Part { Year, Month, MonthName, Day, Hour, Minute, Second, Number, Name, Album, Camera, Stars }
+
+pub const PARTS: [Part; 12] = [
+    .Year,
+    .Month,
+    .MonthName,
+    .Day,
+    .Hour,
+    .Minute,
+    .Second,
+    .Number,
+    .Name,
+    .Album,
+    .Camera,
+    .Stars,
+]
+
+pub enum Piece {
+    Text(str)
+    /// `digits` is only for the number; 0 lets the amount of photos decide.
+    Fill { part: Part, digits: u64 }
+}
+
+/// What is wrong with a pattern.
+@derive(Eq)
+pub enum Wrong {
+    Empty
+    /// A brace without its pair.
+    Brace
+    Unknown(str)
+}
+
+/// Name of a piece as it is written between braces.
+pub fn Part.word(p: Part, english: bool) -> str {
+    let (es, en) = match p {
+        .Year => ("año", "year")
+        .Month => ("mes", "month")
+        .MonthName => ("mes largo", "month name")
+        .Day => ("día", "day")
+        .Hour => ("hora", "hour")
+        .Minute => ("minuto", "minute")
+        .Second => ("segundo", "second")
+        .Number => ("número", "number")
+        .Name => ("nombre", "name")
+        .Album => ("álbum", "album")
+        .Camera => ("cámara", "camera")
+        .Stars => ("estrellas", "stars")
+    }
+    if english { en } else { es }
+}
+
+/// Accents and case are forgiven; both languages always work.
+fn plain(word: str) -> str {
+    let w = word.trim()
+    for (a, b) in [("á", "A"), ("í", "I"), ("ú", "U"), ("ñ", "N"), ("Á", "A"), ("Í", "I"), ("Ú", "U"), ("Ñ", "N")] {
+        w = w.replace(a, b)
+    }
+    apheresis.upper(w)
+}
+
+fn part_of(word: str) -> Option<Part> {
+    let w = plain(word)
+    for p in PARTS { if w == plain(p.word(false)) || w == plain(p.word(true)) { return .Some(p) } }
+    .None
+}
+
+pub fn parse(pattern: str) -> Vec<Piece> fails { Wrong } {
+    if pattern.trim().is_empty() { fail Wrong.Empty }
+    let out: Vec<Piece> = []
+    let from: u64 = 0
+    while from < pattern.len() {
+        let rest = pattern[from..].clone()
+        let open = (try rest.find("{")).ok() ?? rest.len()
+        if rest[0..open].contains("}") { fail Wrong.Brace }
+        if open > 0 { out.push(.Text(rest[0..open].clone())) }
+        if open == rest.len() { break }
+        let .Some(close) = (try rest.find("}")).ok() else { fail Wrong.Brace }
+        let inside = rest[open + 1..close].clone()
+        let halves = inside.split(":")
+        let .Some(part) = part_of(halves[0]) else { fail Wrong.Unknown(inside) }
+        let digits: u64 = 0
+        if halves.len() > 1 {
+            let wanted = (try std.num.parse_u64(halves[1].trim())).ok() ?? 0
+            if part != .Number || halves.len() > 2 || wanted < 1 || wanted > 9 { fail Wrong.Unknown(inside) }
+            digits = wanted
+        }
+        out.push(.Fill { part, digits })
+        from += close + 1
+    }
+    out
+}
+
+/// Patterns offered to start with.
+pub fn examples(english: bool) -> Vec<str> {
+    if english {
+        [
+            "{day}-{month}-{year} - {number}",
+            "{year}-{month}-{day} - {number}",
+            "{album} - {year} {month name} {day} - {number}",
+            "{year}{month}{day}_{hour}{minute}{second}_{number}",
+            "{name} - {number}",
+        ]
+    } else {
+        [
+            "{día}-{mes}-{año} - {número}",
+            "{año}-{mes}-{día} - {número}",
+            "{álbum} - {año} {mes largo} {día} - {número}",
+            "{año}{mes}{día}_{hora}{minuto}{segundo}_{número}",
+            "{nombre} - {número}",
+        ]
+    }
+}

@@ -1,0 +1,74 @@
+namespace apheresis.app
+
+// State of the crop screen: one photo at a time and the ratios its copies are written in.
+
+pub struct Cutter {
+    pub open: bool = false
+    pub ids: Vec<str> = []
+    pub at: u64 = 0
+    /// Ratio being framed.
+    pub ratio: str = ""
+    /// Ratios to write.
+    pub picked: Vec<str> = []
+    /// Last pointer position of a drag.
+    pub drag: Option<(f64, f64)> = .None
+    /// The framing on screen is not in the catalog yet.
+    pub dirty: bool = false
+    pub busy: bool = false
+    pub progress: Option<Count> = .None
+    pub done: str = ""
+    pub errors: Vec<str> = []
+}
+
+fn framing_key(id: str, ratio: str) -> str { "$id|$ratio" }
+
+/// Framing of a photo in a ratio: the one the user chose, or the usual one.
+pub fn State.framing(s: State, id: str, ratio: str) -> apheresis.framing.Framing {
+    s.framings.lookup(framing_key(id, ratio)) ?? apheresis.framing.Framing {}
+}
+
+/// Photo on the crop screen.
+pub fn State.cutting(s: State) -> Option<str> {
+    if s.cutter.open && s.cutter.at < s.cutter.ids.len() { .Some(s.cutter.ids[s.cutter.at].clone()) } else { .None }
+}
+
+/// Photos whose big picture is on screen; the main loop frees the rest.
+pub fn State.inspects(s: State, id: str) -> bool {
+    if s.cutting() is .Some(c) { return c == id }
+    if s.comparing { for p in s.compare.panes { if p.id == id { return true } } }
+    false
+}
+
+/// Ratio a card is shown in.
+pub fn State.card_ratio(s: State, id: str) -> Option<f64> {
+    if s.only_marked && !s.marked.contains(id) { return .None }
+    apheresis.compare.parse_ratio(s.crop)
+}
+
+/// Height of the crop screen around the photo.
+pub const CUT_HEAD: f64 = 190.0
+
+/// Room for the photo on the crop screen.
+pub fn State.cut_pane(s: State) -> apheresis.compare.Size {
+    let w = s.win.w.to_f64() - SIDE_W - COMPARE_PAD * 2.0
+    let h = s.win.h.to_f64() - TOP_H - COMPARE_PAD * 2.0 - CUT_HEAD
+    apheresis.compare.Size { w: if w < 40.0 { 40.0 } else { w.floor() }, h: if h < 40.0 { 40.0 } else { h.floor() } }
+}
+
+/// The whole photo, fitted and centred in that room.
+pub fn State.cut_photo(s: State, id: str) -> apheresis.compare.Rect {
+    let pane = s.cut_pane()
+    let r = apheresis.compare.rendered(s.image_size(id), pane, apheresis.compare.View {})
+    apheresis.compare.Rect { x: (pane.w - r.w) / 2.0, y: (pane.h - r.h) / 2.0, w: r.w, h: r.h }
+}
+
+/// The frame on screen.
+pub fn State.cut_frame(s: State, id: str) -> apheresis.compare.Rect {
+    let p = s.cut_photo(id)
+    let k = apheresis.framing.kept(
+        s.framing(id, s.cutter.ratio),
+        s.image_size(id),
+        apheresis.compare.parse_ratio(s.cutter.ratio) ?? 1.0,
+    )
+    apheresis.compare.Rect { x: p.x + k.x * p.w, y: p.y + k.y * p.h, w: k.w * p.w, h: k.h * p.h }
+}

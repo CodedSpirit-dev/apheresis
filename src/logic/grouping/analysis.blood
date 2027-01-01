@@ -1,0 +1,383 @@
+namespace apheresis.grouping
+
+// Analysis. It runs in steps so the interface can show progress and stop between two photos:
+// `photos`, then `describe` for a few at a time, then `regroup`. Descriptors already stored are kept.
+// Stars and selection are neither read nor written here.
+
+pub struct PhotoRow {
+    pub id: str
+    pub file: apheresis.importer.FoundFile
+    /// Another photo could be an exact copy of it and its contents were not hashed yet.
+    pub needs_hash: bool
+    /// The file is present and can be analysed now.
+    pub analyzable: bool
+    pub epoch_ms: Option<i64>
+}
+
+pub struct Failure {
+    pub photo_id: str
+    pub message: str
+}
+
+pub struct Report {
+    pub photos: u64 = 0
+    pub described: u64 = 0
+    pub reused: u64 = 0
+    pub failed: Vec<Failure> = []
+    pub threshold: i64 = 0
+    pub groups: u64 = 0
+    pub grouped_photos: u64 = 0
+    pub exact_duplicate_sets: u64 = 0
+    pub raw_jpeg_pairs: u64 = 0
+}
+
+/// A copy has the same size and the same capture date.
+fn twin_key(size: i64, epoch_ms: Option<i64>) -> str { "$size|${epoch_ms ?? 0}" }
+
+pub fn photos(mut db: bsqlite.Database) -> Vec<PhotoRow> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "list photos",
+        r#"SELECT p.id, r.path, p.rel_path, p.file_mtime_ns, p.content_hash IS NOT NULL,
+                p.status = 'present' AND r.missing = 0, p.captured_epoch_ms, p.file_name, p.format, p.file_size
+            FROM photos p
+            JOIN roots r ON r.id = p.root_id
+            ORDER BY p.id"#,
+        [],
+    )?
+    let seen = Set.new<str>()
+    let twins = Set.new<str>()
+    for i in 0..rows.rows.len() {
+        let key = twin_key(apheresis.db.get_int(rows, i, 9) ?? 0, apheresis.db.get_int(rows, i, 6))
+        if !seen.insert(key.clone()) { let _ = twins.insert(key) }
+    }
+    let out: Vec<PhotoRow> = []
+    for i in 0..rows.rows.len() {
+        let epoch_ms = apheresis.db.get_int(rows, i, 6)
+        let size = apheresis.db.get_int(rows, i, 9) ?? 0
+        let rel = apheresis.db.get_text(rows, i, 2) ?? ""
+        out.push(PhotoRow {
+            id: apheresis.db.get_text(rows, i, 0) ?? ""
+            file: apheresis.importer.FoundFile {
+                path: std.path.join(apheresis.db.get_text(rows, i, 1) ?? "", rel)
+                rel
+                file_name: apheresis.db.get_text(rows, i, 7) ?? ""
+                format: apheresis.db.get_text(rows, i, 8) ?? ""
+                size: size.to_u64()
+                mtime_ns: apheresis.db.get_int(rows, i, 3) ?? 0
+            }
+            needs_hash: (apheresis.db.get_int(rows, i, 4) ?? 0) == 0 && twins.contains(twin_key(size, epoch_ms))
+            analyzable: (apheresis.db.get_int(rows, i, 5) ?? 0) != 0
+            epoch_ms
+        })
+    }
+    out
+}
+
+/// Descriptors that match the current file of each photo.
+fn stored_descriptors(mut db: bsqlite.Database) -> Map<str, Descriptor> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "load descriptors",
+        r#"SELECT d.photo_id, d.vector
+            FROM descriptors d
+            JOIN photos p ON p.id = d.photo_id
+            WHERE d.algo = ?1 AND d.version = ?2 AND d.file_mtime_ns = p.file_mtime_ns"#,
+        [apheresis.db.text(ALGO), apheresis.db.int(VERSION)],
+    )?
+    let out = Map.new<str, Descriptor>()
+    for i in 0..rows.rows.len() {
+        if rows.cell(i, 1) is .Some(v) {
+            if v is .Blob(bytes) {
+                if from_blob(bytes) is .Some(d) { out.insert(apheresis.db.get_text(rows, i, 0) ?? "", d) }
+            }
+        }
+    }
+    out
+}
+
+struct Job { photo: PhotoRow, described: bool }
+
+struct Described {
+    hash: Option<str> = .None
+    descriptor: Option<Descriptor> = .None
+    error: str = ""
+}
+
+/// The descriptor comes from the preview of the photo, never from the original.
+fn compute(store: std.sync.Mutex<apheresis.card.PreviewFile>, job: Job) -> Described needs { std.sys.Fs } {
+    let f = job.photo.file
+    let out = Described {}
+    if job.photo.needs_hash && (try apheresis.system.read(f.path)).ok() is .Some(data) {
+        out.hash = .Some(apheresis.content_hash(data))
+    }
+    if job.described { return out }
+    try {
+        let img = apheresis.card.compared(store, f)?
+        try {
+            out.descriptor = .Some(describe_image(img)?)
+        } catch { e =>
+            fail apheresis.Error.invalid("descriptor", "unreadable thumbnail for ${f.path}: $e")
+        }
+    } catch { e => out.error = e.message() }
+    out
+}
+
+/// Makes sure a few photos have a current descriptor, and a content hash when they may have a copy;
+/// counts them in the report. A file that cannot be analysed is reported and does not stop the album.
+pub fn describe(
+    mut db: bsqlite.Database
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    photos: [PhotoRow]
+    mut report: Report
+) needs { std.sys.Fs, std.tasks.Tasks } fails { apheresis.Error } {
+    let jobs: Vec<Job> = []
+    for p in photos {
+        if !p.analyzable { continue }
+        let known = apheresis.db.query(
+            mut db,
+            "find descriptor",
+            "SELECT 1 FROM descriptors WHERE photo_id = ?1 AND algo = ?2 AND version = ?3 AND file_mtime_ns = ?4",
+            [
+                apheresis.db.text(p.id),
+                apheresis.db.text(ALGO),
+                apheresis.db.int(VERSION),
+                apheresis.db.int(p.file.mtime_ns),
+            ],
+        )?
+        let described = known.rows.len() > 0
+        if described { report.reused += 1 }
+        if !described || p.needs_hash { jobs.push(Job { photo: p.clone(), described }) }
+    }
+    let done = std.tasks.par_map(jobs, |j| compute(store, j))
+    for i in 0..done.len() {
+        let photo = jobs[i].photo
+        if done[i].hash is .Some(hash) {
+            let _ = apheresis.db.run(
+                mut db,
+                "store content hash",
+                "UPDATE photos SET content_hash = ?1 WHERE id = ?2",
+                [apheresis.db.text(hash), apheresis.db.text(photo.id)],
+            )?
+        }
+        if done[i].error != "" {
+            report.failed.push(Failure { photo_id: photo.id.clone(), message: done[i].error.clone() })
+        }
+        let .Some(descriptor) = done[i].descriptor else { continue }
+        store_descriptor(mut db, photo.id, photo.file.mtime_ns, descriptor)?
+        report.described += 1
+    }
+}
+
+/// Keeps what a photo is compared with, for its file as it is now.
+pub fn store_descriptor(
+    mut db: bsqlite.Database
+    photo_id: str
+    mtime_ns: i64
+    d: Descriptor
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "store descriptor",
+        r#"INSERT INTO descriptors (photo_id, algo, version, file_mtime_ns, vector, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            ON CONFLICT(photo_id, algo, version)
+            DO UPDATE SET file_mtime_ns = excluded.file_mtime_ns, vector = excluded.vector, created_at = excluded.created_at"#,
+        [
+            apheresis.db.text(photo_id),
+            apheresis.db.text(ALGO),
+            apheresis.db.int(VERSION),
+            apheresis.db.int(mtime_ns),
+            bsqlite.OwnedVal.Blob(to_blob(d)),
+        ],
+    )?
+}
+
+/// Forgets every descriptor; the next analysis works them out again. Groups and corrections stay.
+pub fn forget_descriptors(mut db: bsqlite.Database) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(mut db, "forget descriptors", "DELETE FROM descriptors", [])?
+}
+
+/// Runs the whole analysis without stopping.
+pub fn analyze(
+    mut db: bsqlite.Database
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+) -> Report needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    let report = Report {}
+    describe(mut db, store, photos(mut db)?, mut report)?
+    regroup(mut db, mut report)?
+    report
+}
+
+fn text_map(rows: bsqlite.RowSet) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for i in 0..rows.rows.len() {
+        out.insert(apheresis.db.get_text(rows, i, 0) ?? "", apheresis.db.get_text(rows, i, 1) ?? "")
+    }
+    out
+}
+
+struct Overlap {
+    shared: u64
+    cluster: u64
+    group: str
+}
+
+/// Rebuilds groups and RAW+JPEG pairs from the stored descriptors, in one transaction. Manual
+/// corrections win, photos that cannot be analysed now stay where they were, and a group keeps its
+/// id when most of its photos are still together.
+pub fn regroup(
+    mut db: bsqlite.Database
+    mut report: Report
+) needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
+    let pct = threshold(mut db)?
+    let window_ms = window_secs(mut db)? * 1000
+    let all = photos(mut db)?
+    let descriptors = stored_descriptors(mut db)?
+    let old_group = text_map(apheresis.db.query(mut db, "read membership", "SELECT photo_id, group_id FROM group_members", [])?)
+    let covers = text_map(apheresis.db.query(mut db, "read groups", "SELECT id, cover_photo_id FROM groups", [])?)
+    let pinned = pinned_photos(mut db, covers)?
+
+    let free: Vec<str> = []
+    let nodes: Vec<Node> = []
+    for p in all {
+        if pinned.contains(p.id) { continue }
+        if descriptors.lookup(p.id) is .Some(d) {
+            free.push(p.id.clone())
+            nodes.push(Node { epoch_ms: p.epoch_ms, descriptor: d.clone() })
+        } else if old_group.lookup(p.id) is .Some(g) {
+            // A photo that cannot be compared now stays where it was.
+            pinned.insert(p.id.clone(), g.clone())
+        }
+    }
+    let clusters: Vec<Vec<str>> = []
+    for c in cluster(nodes, pct, window_ms) { clusters.push([free[i].clone() for i in c]) }
+
+    // photo id -> group id
+    let assigned = Map.new<str, str>()
+    let inherited = inherited_groups(clusters, old_group)
+    for k in 0..clusters.len() {
+        let id = inherited.lookup(k) ?? ""
+        if id.is_empty() { id = apheresis.system.new_id("group id")? }
+        for photo in clusters[k] { assigned.insert(photo.clone(), id.clone()) }
+    }
+    for photo in pinned.keys_view() {
+        let group = pinned.lookup(photo) ?? ""
+        if !group.is_empty() { assigned.insert(photo.clone(), group) }
+    }
+
+    store_groups(mut db, members_by_time(all, assigned), covers, mut report)?
+    report.photos = all.len()
+    report.threshold = pct
+    report.exact_duplicate_sets = exact_duplicate_sets(mut db)?.len()
+}
+
+/// The group the user chose for each corrected photo; empty for a photo separated from all.
+fn pinned_photos(
+    mut db: bsqlite.Database
+    covers: Map<str, str>
+) -> Map<str, str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let corrections = apheresis.db.query(
+        mut db,
+        "read corrections",
+        r#"SELECT photo_id, action, group_id
+            FROM group_corrections
+            WHERE id IN (SELECT max(id) FROM group_corrections GROUP BY photo_id)"#,
+        [],
+    )?
+    let pinned = Map.new<str, str>()
+    for i in 0..corrections.rows.len() {
+        let photo = apheresis.db.get_text(corrections, i, 0) ?? ""
+        let group = apheresis.db.get_text(corrections, i, 2) ?? ""
+        if (apheresis.db.get_text(corrections, i, 1) ?? "") == "separate" {
+            pinned.insert(photo, "")
+        } else if covers.contains(group) {
+            pinned.insert(photo, group)
+        }
+    }
+    pinned
+}
+
+/// Each cluster inherits the old group it shares most photos with, and each group has one heir.
+fn inherited_groups(clusters: Vec<Vec<str>>, old_group: Map<str, str>) -> Map<u64, str> {
+    let overlaps: Vec<Overlap> = []
+    for k in 0..clusters.len() {
+        let counts = Map.new<str, u64>()
+        for photo in clusters[k] {
+            if old_group.lookup(photo) is .Some(g) { counts.insert(g.clone(), (counts.lookup(g) ?? 0) + 1) }
+        }
+        for g in counts.keys_view() {
+            overlaps.push(Overlap { shared: counts.lookup(g) ?? 0, cluster: k, group: g.clone() })
+        }
+    }
+    overlaps.sort_by { x, y =>
+        if x.shared != y.shared {
+            y.shared.cmp(x.shared)
+        } else if x.cluster != y.cluster {
+            x.cluster.cmp(y.cluster)
+        } else {
+            x.group.cmp(y.group)
+        }
+    }
+    let inherited = Map.new<u64, str>()
+    let used = Set.new<str>()
+    for o in overlaps {
+        if inherited.contains(o.cluster) || used.contains(o.group) { continue }
+        let _ = used.insert(o.group.clone())
+        inherited.insert(o.cluster, o.group.clone())
+    }
+    inherited
+}
+
+/// Members of every group by capture time, so the first one is the default cover.
+fn members_by_time(all: Vec<PhotoRow>, assigned: Map<str, str>) -> Map<str, Vec<str>> {
+    let ordered: Vec<(i64, str)> = []
+    for p in all { ordered.push((p.epoch_ms ?? std.i64.MAX, p.id.clone())) }
+    ordered.sort_by { x, y => if x.0 != y.0 { x.0.cmp(y.0) } else { x.1.cmp(y.1) } }
+    let groups = Map.new<str, Vec<str>>()
+    for item in ordered {
+        let .Some(group) = assigned.lookup(item.1) else { continue }
+        let members: Vec<str> = groups.lookup(group) ?? []
+        members.push(item.1.clone())
+        groups.insert(group.clone(), members)
+    }
+    groups
+}
+
+/// Replaces the stored groups, all or nothing. A group keeps its cover while the photo is in it.
+fn store_groups(
+    mut db: bsqlite.Database
+    groups: Map<str, Vec<str>>
+    covers: Map<str, str>
+    mut report: Report
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.script(mut db, "begin grouping", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    apheresis.db.script(mut db, "clear members", "DELETE FROM group_members")?
+    report.groups = 0
+    report.grouped_photos = 0
+    for group in groups.keys_view() {
+        let members: Vec<str> = groups.lookup(group) ?? []
+        if members.len() < 2 { continue }
+        let old_cover = covers.lookup(group) ?? ""
+        let cover = if members.contains(old_cover) { old_cover } else { members[0].clone() }
+        let _ = apheresis.db.run(
+            mut db,
+            "upsert group",
+            r#"INSERT INTO groups (id, kind, cover_photo_id, created_at)
+                VALUES (?1, 'auto', ?2, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(id) DO UPDATE SET cover_photo_id = excluded.cover_photo_id"#,
+            [apheresis.db.text(group), apheresis.db.text(cover)],
+        )?
+        for photo in members { insert_member(mut db, group, photo)? }
+        report.groups += 1
+        report.grouped_photos += members.len()
+    }
+    apheresis.db.script(
+        mut db,
+        "drop empty groups",
+        "DELETE FROM groups WHERE id NOT IN (SELECT group_id FROM group_members)",
+    )?
+    report.raw_jpeg_pairs = pair_raw_jpeg(mut db)?
+    apheresis.db.script(mut db, "commit grouping", "COMMIT")?
+}

@@ -1,0 +1,84 @@
+namespace apheresis.architecture
+
+// The rules of AGENTS.md that a program can check. They read the sources, from the repository root.
+
+fn sources(root: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<(str, str)> = []
+    let dirs: Vec<str> = [root.clone()]
+    while (try dirs.pop()).ok() is .Some(dir) {
+        for e in std.sys.Fs.list(dir)? {
+            let path = "$dir/${e.name}"
+            if e.kind is .Dir { dirs.push(path) } else if e.name.ends_with(".blood") {
+                let code: Vec<str> = []
+                for l in std.sys.Fs.read_text(path)?.lines() { if !l.trim().starts_with("//") { code.push(l.clone()) } }
+                out.push((path, std.text.join(code, "\n")))
+            }
+        }
+    }
+    out
+}
+
+/// Files of `root` that contain any of the words.
+fn offenders(root: str, words: [str]) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let out: Vec<str> = []
+    for (path, code) in sources(root)? {
+        for w in words { if code.contains(w) { out.push("$path: $w") } }
+    }
+    out
+}
+
+test "core asks nothing of the system" {
+    provide { std.sys.Host } {
+        assert sources("src/core")?.len() > 10
+        assert offenders("src/core", ["needs {", "std.sys.Fs", "bsqlite.", "http.", "ui.", "std.tasks"])?.is_empty()
+    }
+}
+
+test "logic knows neither the messages nor the window" {
+    provide { std.sys.Host } { assert offenders("src/logic", ["apheresis.session", "apheresis.app", "ui."])?.is_empty() }
+}
+
+test "the bridge does not know the window" {
+    provide { std.sys.Host } { assert offenders("src/bridge", ["apheresis.app", "ui."])?.is_empty() }
+}
+
+test "the interface touches neither files nor the catalog" {
+    provide { std.sys.Host } { assert offenders("src/ui", ["std.sys.", "bsqlite.", "http.", "apheresis.db.", "apheresis.system.", "apheresis.importer.", "apheresis.ingest."])?.is_empty() }
+}
+
+test "tests live in their own folder" {
+    provide { std.sys.Host } { assert offenders("src", ["\ntest \""])?.is_empty() }
+}
+
+const MAX_LINE: u64 = 140
+const MAX_FUNCTION: u64 = 60
+/// Flat lists with one entry per line: they are long, but there is nothing to follow in them.
+const TABLES: [str; 5] = ["fn start(", "fn both(", "fn update(", "fn State.receive(", "fn tag_name("]
+
+fn is_table(line: str) -> bool {
+    for name in TABLES { if line.contains(name) { return true } }
+    false
+}
+
+test "lines and functions are short enough to read" {
+    provide { std.sys.Host } {
+        let long: Vec<str> = []
+        for (path, code) in sources("src")? {
+            let name = ""
+            let length: u64 = 0
+            for l in code.lines() {
+                if !path.ends_with("texts.blood") && l.len() > MAX_LINE { long.push("$path: $l") }
+                if (l.starts_with("fn ") || l.starts_with("pub fn ")) && !l.ends_with("}") {
+                    name = l.clone()
+                    length = 0
+                }
+                length += 1
+                if l == "}" && name != "" {
+                    if length > MAX_FUNCTION && !is_table(name) { long.push("$path: $length lines: $name") }
+                    name = ""
+                }
+            }
+        }
+        assert long == []
+    }
+}

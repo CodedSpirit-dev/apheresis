@@ -1,0 +1,41 @@
+namespace apheresis.exif
+
+/// Reads a real camera file from `fixtures/`; the bytes are not versioned, so absence skips.
+fn fixture(rel: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = std.path.join("fixtures", rel)
+    if std.sys.Fs.exists(path)? { return .Some(std.sys.Fs.read(path)?) }
+    std.sys.Stdio.eprintln("[skipped] fixture absent: $rel")
+    .None
+}
+
+test "real NIKON Z 8 NEF files" {
+    provide { std.sys.Host } {
+        for rel in ["nef/nikon-z8/sesion-003/PHT_0002.NEF", "nef/nikon-z8/sesion-003/PHT_0057.NEF", "nef/nikon-z8/sesion-007/PHT_2046.NEF"] {
+            if fixture(rel)? is .Some(bytes) {
+                let m = read_meta(bytes)
+                std.sys.Stdio.eprintln("[read] $rel ${m.camera_model ?? "?"} ISO ${m.iso ?? 0} ${format_exposure(m.exposure_secs ?? 0.0) ?? "?"} ${format_aperture(m.aperture ?? 0.0) ?? "?"}")
+                assert (m.camera_make ?? "") == "NIKON CORPORATION"
+                assert (m.camera_model ?? "").contains("Z 8")
+                assert m.iso.is_some() && m.aperture.is_some() && m.exposure_secs.is_some()
+                let .Some(c) = m.capture else { fail std.NotFound {} }
+                assert c.tz_known && c.epoch_ms > 0
+                let raw = raw_values(bytes)
+                assert raw.contains("JPEGInterchangeFormat") && raw.contains("DateTimeOriginal")
+            }
+        }
+    }
+}
+
+test "real Sony ARW files" {
+    provide { std.sys.Host } {
+        for item in [("arw/ILCE-1/A1_full_compressed.ARW", "ILCE-1"), ("arw/ILCE-7M3/_DSC0009.ARW", "ILCE-7M3"), ("arw/ILCE-7M4/ILCE-7M4_DSC06677_FullFrame-Raw-Compressed.ARW", "ILCE-7M4")] {
+            if fixture(item.0)? is .Some(bytes) {
+                let m = read_meta(bytes)
+                std.sys.Stdio.eprintln("[read] ${item.0} ${m.camera_model ?? "?"} ISO ${m.iso ?? 0}")
+                assert (m.camera_make ?? "") == "SONY"
+                assert (m.camera_model ?? "") == item.1
+                assert m.capture.is_some()
+            }
+        }
+    }
+}

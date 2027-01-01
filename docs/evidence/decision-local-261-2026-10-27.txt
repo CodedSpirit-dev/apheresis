@@ -1,0 +1,2 @@
+local selector (no model): agreement with the reviewer 83/261
+chance expectation 89.6/261 (34%); local pick within ±1 frame of the kept one: 205/261 (79%)

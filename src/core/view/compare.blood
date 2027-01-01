@@ -1,0 +1,159 @@
+namespace apheresis.compare
+
+// View maths of the comparison (2 to 4 photos). A view is a zoom relative to "fit to window" and
+// the normalized image point shown at the centre of the pane, so one view makes sense for photos
+// of different sizes. Nothing here touches files.
+
+@derive(Copy, Eq)
+pub struct View {
+    pub zoom: f64 = 1.0
+    pub cx: f64 = 0.5
+    pub cy: f64 = 0.5
+}
+
+@derive(Copy, Eq)
+pub struct Size { pub w: f64, pub h: f64 }
+
+@derive(Copy)
+pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+pub const ZOOM_MIN: f64 = 1.0
+pub const ZOOM_MAX: f64 = 8.0
+pub const ZOOM_STEP: f64 = 1.25
+
+/// Crop previews, in menu order. They only change what is drawn.
+pub const CROPS: [str; 10] = ["none", "1:1", "4:5", "3:4", "2:3", "9:16", "5:4", "4:3", "3:2", "16:9"]
+
+fn low(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+fn high(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+fn clamp(v: f64, min: f64, max: f64) -> f64 { low(max, high(min, v)) }
+
+/// Scale that makes the whole image fit the pane.
+pub fn fit_scale(image: Size, pane: Size) -> f64 {
+    if image.w <= 0.0 || image.h <= 0.0 { return 1.0 }
+    low(pane.w / image.w, pane.h / image.h)
+}
+
+/// At least [[ZOOM_MAX]], and always enough for 4 points per image pixel.
+pub fn max_zoom(image: Size, pane: Size) -> f64 {
+    let fit = fit_scale(image, pane)
+    if fit > 0.0 { high(ZOOM_MAX, 4.0 / fit) } else { ZOOM_MAX }
+}
+
+/// Size of the image on screen for a view.
+pub fn rendered(image: Size, pane: Size, v: View) -> Size {
+    let scale = fit_scale(image, pane) * v.zoom
+    Size { w: image.w * scale, h: image.h * scale }
+}
+
+fn axis(c: f64, image: f64, pane: f64) -> f64 {
+    if image <= pane { return 0.5 }
+    let half = pane / 2.0 / image
+    clamp(c, half, 1.0 - half)
+}
+
+/// Keeps the pane inside the photo; a photo smaller than the pane stays centred.
+pub fn clamp_view(v: View, image: Size, pane: Size) -> View {
+    let zoom = clamp(v.zoom, ZOOM_MIN, max_zoom(image, pane))
+    let r = rendered(image, pane, View { zoom })
+    View { zoom, cx: axis(v.cx, r.w, pane.w), cy: axis(v.cy, r.h, pane.h) }
+}
+
+/// Moves the content with the pointer.
+pub fn pan(v: View, dx: f64, dy: f64, image: Size, pane: Size) -> View {
+    let r = rendered(image, pane, v)
+    clamp_view(View { zoom: v.zoom, cx: v.cx - dx / r.w, cy: v.cy - dy / r.h }, image, pane)
+}
+
+/// Zooms and keeps the image point under (`x`, `y`) in its place.
+pub fn zoom_at(v: View, next: f64, x: f64, y: f64, image: Size, pane: Size) -> View {
+    let zoom = clamp(next, ZOOM_MIN, max_zoom(image, pane))
+    let before = rendered(image, pane, v)
+    let after = rendered(image, pane, View { zoom })
+    let ox = x - pane.w / 2.0
+    let oy = y - pane.h / 2.0
+    clamp_view(
+        View { zoom, cx: v.cx + ox / before.w - ox / after.w, cy: v.cy + oy / before.h - oy / after.h },
+        image,
+        pane,
+    )
+}
+
+/// 1 means one image pixel per screen pixel; `dpr` is the scale of the display.
+pub fn pixel_ratio(image: Size, pane: Size, v: View, dpr: f64) -> f64 { fit_scale(image, pane) * v.zoom * dpr }
+
+pub fn actual_pixels(image: Size, pane: Size, dpr: f64) -> f64 {
+    let fit = fit_scale(image, pane)
+    if fit > 0.0 { 1.0 / (fit * dpr) } else { 1.0 }
+}
+
+/// Reads `w:h`; `.None` for no crop or a wrong value.
+pub fn parse_ratio(value: str) -> Option<f64> {
+    let parts = value.split(":")
+    if parts.len() != 2 { return .None }
+    let .Some(w) = (try std.text.parse_u64(parts[0])).ok() else { return .None }
+    let .Some(h) = (try std.text.parse_u64(parts[1])).ok() else { return .None }
+    if w == 0 || h == 0 { .None } else { .Some(w.to_f64() / h.to_f64()) }
+}
+
+/// Largest frame of a ratio inside a box, centred.
+pub fn largest(box: Size, ratio: f64) -> Rect {
+    let w: f64 = box.w
+    let h: f64 = w / ratio
+    if h > box.h {
+        h = box.h
+        w = h * ratio
+    }
+    Rect { x: (box.w - w) / 2.0, y: (box.h - h) / 2.0, w, h }
+}
+
+/// Frame of a ratio inside the pane, with a 4 % margin.
+pub fn crop_frame(pane: Size, ratio: f64) -> Rect {
+    let f = largest(Size { w: pane.w * 0.92, h: pane.h * 0.92 }, ratio)
+    Rect { x: (pane.w - f.w) / 2.0, y: (pane.h - f.h) / 2.0, w: f.w, h: f.h }
+}
+
+/// Scale of a view and the point of the picture that must stay still for its centre to land in the
+/// middle of the pane.
+pub fn anchored(v: View) -> (f64, f64, f64) {
+    if v.zoom <= 1.0001 { return (v.zoom, 0.5, 0.5) }
+    (v.zoom, (v.cx * v.zoom - 0.5) / (v.zoom - 1.0), (v.cy * v.zoom - 0.5) / (v.zoom - 1.0))
+}
+
+/// View really drawn: a crop frame is always covered with photo.
+pub fn displayed(v: View, image: Size, pane: Size, ratio: Option<f64>) -> View {
+    let zoom: f64 = v.zoom
+    if ratio is .Some(r) {
+        let f = crop_frame(pane, r)
+        let fit = fit_scale(image, pane)
+        zoom = high(zoom, high(f.w / (image.w * fit), f.h / (image.h * fit)))
+    }
+    clamp_view(View { zoom, cx: v.cx, cy: v.cy }, image, pane)
+}
+
+pub struct Pane { pub id: str, pub view: View }
+
+/// Views of the panes. While linked they are all the same one.
+pub struct State {
+    pub linked: bool = true
+    pub active: u64 = 0
+    pub panes: Vec<Pane> = []
+}
+
+pub fn start(ids: Vec<str>) -> State {
+    let s = State {}
+    for id in ids { s.panes.push(Pane { id: id.clone(), view: View {} }) }
+    s
+}
+
+/// Writes a view: every pane while linked, only `i` otherwise. `i` becomes the active one.
+pub fn State.set_view(mut s: State, i: u64, v: View) {
+    s.active = i
+    for k in 0..s.panes.len() { if s.linked || k == i { s.panes[k].view = v } }
+}
+
+/// Unlinking leaves every pane where it is; linking again takes the active one as reference.
+pub fn State.set_linked(mut s: State, linked: bool) {
+    s.linked = linked
+    if linked && s.active < s.panes.len() { s.set_view(s.active, s.panes[s.active].view) }
+}

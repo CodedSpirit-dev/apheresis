@@ -1,0 +1,110 @@
+namespace apheresis.app
+
+// Scroll bars of the grid and of the side panel. The state holds every position, so a bar can be
+// drawn and dragged.
+
+@derive(Copy, Eq)
+pub enum Bar { Down, Across, Side }
+
+/// Space below the last row, so the floating button never covers it.
+const TAIL: f64 = 72.0
+
+/// Width of all the columns with their margins.
+fn State.grid_whole_w(s: State) -> f64 {
+    let (n, w) = s.fit()
+    n.to_f64() * (w + GAP) - GAP + PAD * 2.0
+}
+
+pub fn State.span(s: State, bar: Bar) -> apheresis.scroll.Span {
+    match bar {
+        .Down => apheresis.scroll.Span { at: s.scroll, view: s.grid_h(), whole: s.tops[s.tops.len() - 1] + TAIL }
+        .Across => apheresis.scroll.Span { at: s.scroll_x, view: s.grid_w(), whole: s.grid_whole_w() }
+        .Side => apheresis.scroll.Span { at: s.side_scroll, view: s.side_view(), whole: s.side_h }
+    }
+}
+
+fn State.side_view(s: State) -> f64 {
+    let h = s.win.h.to_f64() - TOP_H
+    if h < 1.0 { 1.0 } else { h }
+}
+
+/// Length of a bar on screen.
+pub fn State.track(s: State, bar: Bar) -> f64 {
+    match bar {
+        .Down => s.grid_h()
+        .Across => if s.grid_w() > SIZE_W + 40.0 { s.grid_w() - SIZE_W } else { 40.0 }
+        .Side => s.side_view()
+    }
+}
+
+/// Moves something to a position, kept inside its limits.
+pub fn State.scroll_bar_to(mut s: State, bar: Bar, at: f64) {
+    let to = s.span(bar).kept(at)
+    match bar {
+        .Down => s.scroll = to
+        .Across => s.scroll_x = to
+        .Side => s.side_scroll = to
+    }
+}
+
+/// The pointer presses or drags a bar.
+pub fn State.drag_bar(mut s: State, bar: Bar, pointer: f64, start: bool) {
+    let span = s.span(bar)
+    let track = s.track(bar)
+    if start { s.held = span.grab(track, pointer) }
+    s.scroll_bar_to(bar, span.dragged(track, pointer, s.held))
+}
+
+/// The main loop measured the side panel. `true` when it changed.
+pub fn State.side_measured(mut s: State, h: f64) -> bool {
+    if (h - s.side_h).abs() < 0.5 { return false }
+    s.side_h = h
+    s.scroll_bar_to(.Side, s.side_scroll)
+    true
+}
+
+/// First photo on screen and how far its row is from the top; none at the top of the grid, which
+/// stays at the top.
+fn State.anchor(s: State) -> Option<(u64, f64)> {
+    if s.scroll <= 0.0 { return .None }
+    let (first, end) = s.shown_rows()
+    for i in first..end {
+        if s.rows[i] is .Photos {
+            section, from, to: _
+        } {
+            return .Some((s.sections[section].photos[from], s.tops[i] - s.scroll))
+        }
+    }
+    .None
+}
+
+/// Puts a photo back where `anchor` found it.
+fn State.hold(mut s: State, was: Option<(u64, f64)>) {
+    let .Some(a) = was else { return }
+    for i in 0..s.rows.len() {
+        if s.rows[i] is .Photos { section, from, to } {
+            for k in from..to {
+                if s.sections[section].photos[k] == a.0 {
+                    s.scroll_to(s.tops[i] - a.1)
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// Works out the grid again if the background changed it, without moving what is on screen.
+pub fn State.settle(mut s: State) {
+    if !s.stale { return }
+    let was = s.anchor()
+    s.refresh()
+    s.hold(was)
+}
+
+/// New size of the photos. The first one on screen stays.
+pub fn State.resize_photos(mut s: State, wanted: f64) {
+    let was = s.anchor()
+    s.photo_w = apheresis.scroll.card_width(wanted)
+    s.lay_out()
+    s.hold(was)
+}

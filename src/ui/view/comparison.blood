@@ -1,0 +1,176 @@
+namespace apheresis.app
+
+// The comparison of 2 to 4 photos.
+
+/// Darkens what a frame leaves out and draws its thirds.
+fn crop_marks(mut v: ui.View<Msg>, pane: apheresis.compare.Size, f: apheresis.compare.Rect, label: str) {
+    let (x, y, w, h) = (f.x.to_f32(), f.y.to_f32(), f.w.to_f32(), f.h.to_f32())
+    let (pw, ph) = (pane.w.to_f32(), pane.h.to_f32())
+    let dark = ui.Color.srgb(0u8, 0u8, 0u8, 0.58)
+    let thin = ui.Color.srgb(255u8, 255u8, 255u8, 0.25)
+    v.col("crop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x + 6.0, top: y + 4.0 } }) { mut v =>
+        for at in [
+            ui.Rect.new(0.0, 0.0, pw, y), ui.Rect.new(0.0, y + h, pw, ph - y - h),
+            ui.Rect.new(0.0, y, x, h), ui.Rect.new(x + w, y, pw - x - w, h),
+        ] { let _ = v.paint_rect(ui.PaintRect { at, fill: dark }) }
+        for at in [
+            ui.Rect.new(x + w / 3.0, y, 1.0, h), ui.Rect.new(x + w * 2.0 / 3.0, y, 1.0, h),
+            ui.Rect.new(x, y + h / 3.0, w, 1.0), ui.Rect.new(x, y + h * 2.0 / 3.0, w, 1.0),
+        ] { let _ = v.paint_rect(ui.PaintRect { at, fill: thin }) }
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(x, y, w, h),
+            fill: ui.Color.clear(),
+            border_w: 1.0,
+            border_color: ui.Color.srgb(255u8, 255u8, 255u8, 0.7),
+        })
+        say(mut v, "ratio", label, 11.0, TEXT, ui.FACE_MEDIUM)
+    }
+}
+
+/// The picture at its view. Layout centres it fitted to the pane; the scale and its anchor move
+/// the wanted point to the centre, and `clamp_view` keeps that anchor inside the picture.
+fn inspected(mut v: ui.View<Msg>, s: State, ix: u64) {
+    let id = s.compare.panes[ix].id
+    let fit = apheresis.compare.rendered(s.image_size(id), s.pane(), apheresis.compare.View {})
+    let at = s.shown_view(ix)
+    let .Some(picture) = s.picture(id, fit.w * at.zoom * s.win.scale.to_f64()) else { return }
+    let (zoom, ax, ay) = apheresis.compare.anchored(at)
+    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let st = v.style(ui.Style { scale: zoom.to_f32(), anchor_x: ax.to_f32(), anchor_y: ay.to_f32() })
+        v.image_styled("image", ui.Size { w: fit.w.to_f32(), h: fit.h.to_f32() }, picture, st)
+    }
+}
+
+fn pane(mut v: ui.View<Msg>, s: State, ix: u64) {
+    let id = s.compare.panes[ix].id
+    let size = s.pane()
+    let active = s.compare.active == ix
+    let dragging = s.drag.is_some()
+    let file = s.name(id)
+    let st = v.style(ui.Style {
+        radius: 8.0,
+        border_w: 2.0,
+        border: .Some(ink(if active { AMBER } else { LINE })),
+        bg: .Some(ink(0x0D0D0F)),
+        clip_children: true,
+    })
+    v.col_at(
+        "pane",
+        ix,
+        ui.Box { w: .Fixed { pt: size.w.to_f32() }, h: .Fixed { pt: (size.h + CAPTION_H).to_f32() }, style: st },
+    ) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("view", ui.Box { w: .Fill, h: .Fixed { pt: size.h.to_f32() }, style: clip }) { mut v =>
+            inspected(mut v, s, ix)
+            if apheresis.compare.parse_ratio(s.crop) is .Some(r) {
+                crop_marks(mut v, size, apheresis.compare.crop_frame(size, r), s.crop)
+            }
+        }
+        v.describe_image(file)
+        v.on_input { move ev =>
+            let (x, y) = (ev.x.to_f64(), ev.y.to_f64())
+            match ev.kind {
+                .Down { button, .. } => if button == .Left { .Send(Msg.PaneDown { pane: ix, x, y }) } else { .Pass }
+                .Move => if dragging { .Send(Msg.PaneMove { pane: ix, x, y }) } else { .Pass }
+                .Up { .. } => .Send(Msg.PaneUp)
+                .Cancel => .Send(Msg.PaneUp)
+                // A trackpad pinch arrives as Ctrl and the wheel.
+                .Wheel { dy, .. } => .Send(Msg.PaneWheel {
+                    pane: ix,
+                    x,
+                    y,
+                    factor: (dy.to_f64() * -(if ev.mods.cmd { 0.01 } else { 0.002 })).exp(),
+                })
+                _ => .Pass
+            }
+        }
+        v.row("caption", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            say(mut v, "file", file, 12.0, if active { TEXT } else { MUTED }, ui.FACE_REGULAR)
+        }
+    }
+}
+
+fn zoom_text(s: State) -> str {
+    let id = s.compare.panes[s.compare.active].id
+    let at = s.shown_view(s.compare.active)
+    let pct = (apheresis.compare.pixel_ratio(s.image_size(id), s.pane(), at, s.win.scale.to_f64()) * 100.0 + 0.5).to_i64()
+    s.t1(if at.zoom <= 1.001 { .CompareZoomFit } else { .CompareZoomPixels }, "pct", "$pct")
+}
+
+fn compare_tools(mut v: ui.View<Msg>, s: State) {
+    let linked = s.compare.linked
+    let zoom = s.shown_view(s.compare.active).zoom
+    let max = apheresis.compare.max_zoom(s.image_size(s.compare.panes[s.compare.active].id), s.pane())
+    v.row("tools", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0 }) { mut v =>
+        tool(
+            mut v,
+            "link",
+            "link",
+            s.t(if linked { .CompareSyncDisable } else { .CompareSyncEnable }),
+            linked,
+            true,
+            .ToggleLink,
+        )
+        tool(mut v, "crop", "crop", s.t(.CompareCrop), s.crop != "none", true, .ToggleMenu(.Crop))
+        if s.crop != "none" { small(mut v, "ratio", s.crop) }
+        tool(mut v, "reset", "arrow.counterclockwise", s.t(.CompareReset), false, true, .ResetViews)
+        v.space()
+        tool(
+            mut v,
+            "less",
+            "minus",
+            s.t(.CompareZoomOut),
+            false,
+            zoom > apheresis.compare.ZOOM_MIN,
+            .ZoomBy(1.0 / apheresis.compare.ZOOM_STEP),
+        )
+        ui.kit.slider(
+            mut v,
+            "zoom",
+            s.t(.CompareZoom),
+            zoom.to_f32(),
+            ui.kit.SliderSpec { min: 1.0, max: max.to_f32(), step: 0.05, width: 160.0 },
+            .Dark,
+            |z| .ZoomTo(z.to_f64()),
+        )
+        tool(mut v, "more", "plus", s.t(.CompareZoomIn), false, zoom < max, .ZoomBy(apheresis.compare.ZOOM_STEP))
+        let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ink(MUTED)), text_align: .Some(.Right) })
+        v.text_box("percent", zoom_text(s), .Fixed { pt: 190.0 }, .Fixed { pt: 16.0 }, st)
+    }
+}
+
+fn comparison(mut v: ui.View<Msg>, s: State) {
+    let n = s.compare.panes.len()
+    v.col(
+        "compare",
+        ui.Box { w: .Fill, h: .Fill, gap: COMPARE_GAP.to_f32(), pad: ui.Insets.all(COMPARE_PAD.to_f32()) },
+    ) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center }) { mut v =>
+            say(mut v, "title", s.t(.CompareTitle), 20.0, TEXT, ui.FACE_SEMIBOLD)
+            v.space()
+            tool(mut v, "close", "xmark", s.t(.CompareClose), false, true, .CloseCompare)
+        }
+        compare_tools(mut v, s)
+        v.row("help", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
+            small(
+                mut v,
+                "text",
+                if s.compare.linked {
+                    s.t(.CompareHelpLinked)
+                } else {
+                    s.t1(.CompareHelpActive, "file", s.name(s.compare.panes[s.compare.active].id))
+                },
+            )
+        }
+        for r in 0..(n + 1) / 2 {
+            v.row_at("panes", r, ui.Box { gap: COMPARE_GAP.to_f32() }) { mut v =>
+                for i in r * 2..std.num.min(r * 2 + 2, n) { pane(mut v, s, i) }
+            }
+        }
+    }
+    v.key(.Left, ui.Mods {}, .PanActive { dx: 1.0, dy: 0.0 })
+    v.key(.Right, ui.Mods {}, .PanActive { dx: -1.0, dy: 0.0 })
+    v.key(.Up, ui.Mods {}, .PanActive { dx: 0.0, dy: 1.0 })
+    v.key(.Down, ui.Mods {}, .PanActive { dx: 0.0, dy: -1.0 })
+    v.key(.Escape, ui.Mods {}, .CloseCompare)
+}

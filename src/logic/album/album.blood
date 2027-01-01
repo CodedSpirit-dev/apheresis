@@ -1,0 +1,154 @@
+namespace apheresis.album
+
+/// An open album: a folder with a stable UUID, its own `album.sqlite`, a regenerable cache, a
+/// private metadata folder and a cross-process lock.
+pub linear struct Album {
+    pub id: str
+    pub name: str
+    pub root: str
+    pub db: bsqlite.Database
+    lock: std.sys.Fs.Lock
+}
+
+pub fn db_file(root: str) -> str { std.path.join(root, "album.sqlite") }
+pub fn cache_dir(root: str) -> str { std.path.join(root, "cache") }
+pub fn meta_dir(root: str) -> str { std.path.join(root, "meta") }
+
+fn acquire(root: str) -> std.sys.Fs.Lock needs { std.sys.Fs } fails { apheresis.Error } {
+    let got = try { std.sys.Fs.try_lock_path(db_file(root))? } catch { e => fail apheresis.Error.io(e) }
+    let .Some(lock) = got else { fail apheresis.Error.AlbumInUse { root: root.clone() } }
+    lock
+}
+
+fn open_db(root: str) -> bsqlite.Database needs { std.sys.Fs } fails { apheresis.Error } {
+    try {
+        bsqlite.Database.open_rw(db_file(root))?
+    } catch { _ =>
+        fail apheresis.Error.NotAnAlbum { root: root.clone() }
+    }
+}
+
+/// Creates the album folder with its database and directories.
+pub fn create(root: str, name: str) -> Album needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
+    if apheresis.system.exists(db_file(root))? { fail apheresis.Error.AlbumExists { root: root.clone() } }
+    apheresis.system.make_dir(root)?
+    apheresis.system.make_dir(cache_dir(root))?
+    apheresis.system.make_dir(meta_dir(root))?
+    let id = apheresis.system.new_id("album id")?
+    let lock = acquire(root)?
+    errdefer std.sys.Fs.Lock.release(move lock)
+    let db = open_db(root)?
+    errdefer bsqlite.Database.close(move db)
+    let _ = apheresis.db.migrate(mut db)?
+    let _ = apheresis.db.run(
+        mut db,
+        "create album identity",
+        "INSERT INTO album_info (key, value) VALUES ('album_id', ?1), ('album_name', ?2)",
+        [apheresis.db.text(id), apheresis.db.text(name)],
+    )?
+    let _ = apheresis.db.run(
+        mut db,
+        "initial analysis settings",
+        "INSERT INTO analysis_config (key, value) VALUES ('similarity_pct', '75')",
+        [],
+    )?
+    Album { id, name: name.clone(), root: root.clone(), db, lock }
+}
+
+/// Opens an existing album. A broken or missing album fails on its own.
+pub fn open(root: str) -> Album needs { std.sys.Fs } fails { apheresis.Error } {
+    if !apheresis.system.exists(db_file(root))? { fail apheresis.Error.NotAnAlbum { root: root.clone() } }
+    let lock = acquire(root)?
+    errdefer std.sys.Fs.Lock.release(move lock)
+    let db = open_db(root)?
+    errdefer bsqlite.Database.close(move db)
+    let probe = try apheresis.db.query(mut db, "probe album", "SELECT count(*) FROM sqlite_master", [])
+    if probe.is_err() { fail apheresis.Error.NotAnAlbum { root: root.clone() } }
+    let _ = apheresis.db.migrate(mut db)?
+    let rows = apheresis.db.query(
+        mut db,
+        "read album identity",
+        r#"SELECT (SELECT value
+            FROM album_info
+            WHERE key = 'album_id'), (SELECT value
+            FROM album_info
+            WHERE key = 'album_name')"#,
+        [],
+    )?
+    let raw = apheresis.db.get_text(rows, 0, 0) ?? ""
+    let parsed = try std.Uuid.parse(raw)
+    if parsed.is_err() { fail apheresis.Error.NotAnAlbum { root: root.clone() } }
+    let name = apheresis.db.get_text(rows, 0, 1) ?? "Album"
+    Album { id: raw, name, root: root.clone(), db, lock }
+}
+
+pub fn Album.close(move a: Album) needs { std.sys.Fs } {
+    let Album { id: _, name: _, root: _, db, lock } = move a
+    db.close()
+    lock.release()
+}
+
+/// Changes the display name; the folder and the originals never move.
+pub fn Album.rename(mut a: Album, name: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut a.db,
+        "rename album",
+        "UPDATE album_info SET value = ?1 WHERE key = 'album_name'",
+        [apheresis.db.text(name)],
+    )?
+    a.name = name.clone()
+}
+
+/// Copies the catalog to `dest`. The write-ahead log is folded into the file first, so the
+/// copy is complete; the album lock keeps other processes away. Originals live outside the
+/// album and need their own backup.
+pub fn Album.backup_to(mut a: Album, dest: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    if apheresis.system.exists(dest)? {
+        fail apheresis.Error.Invalid { field: "backup", detail: "$dest already exists" }
+    }
+    let done = apheresis.db.query(mut a.db, "checkpoint before backup", "PRAGMA wal_checkpoint(TRUNCATE)", [])?
+    if (apheresis.db.get_int(done, 0, 0) ?? 0) != 0 {
+        fail apheresis.Error.Db { context: "checkpoint before backup", detail: "the catalog is busy" }
+    }
+    try { std.sys.Fs.write_atomic(dest, std.sys.Fs.read(db_file(a.root))?)? } catch { e => fail apheresis.Error.io(e) }
+    validate_backup(dest)?
+}
+
+fn validate_backup(path: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let refused = apheresis.Error.Invalid { field: "backup", detail: "$path is not an Apheresis album backup" }
+    let opened = try bsqlite.Database.open(path)
+    let .Ok(db) = move opened else { fail refused }
+    defer bsqlite.Database.close(move db)
+    let rows = (try apheresis.db.query(mut db, "validate backup", "SELECT value FROM album_info WHERE key = 'album_id'", [])).ok()
+    let id = if rows is .Some(r) { apheresis.db.get_text(r, 0, 0) ?? "" } else { "" }
+    if (try std.Uuid.parse(id)).is_err() { fail refused }
+}
+
+/// Replaces the catalog of a **closed** album with a backup. The new file is complete on disk
+/// before the old catalog and its log go away.
+pub fn restore(backup: str, root: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    validate_backup(backup)?
+    let lock = acquire(root)?
+    defer std.sys.Fs.Lock.release(move lock)
+    let target = db_file(root)
+    let ready = "$target.restore-tmp"
+    try {
+        std.sys.Fs.write_atomic(ready, std.sys.Fs.read(backup)?)?
+        for suffix in ["-wal", "-shm"] {
+            if std.sys.Fs.exists("$target$suffix")? { std.sys.Fs.remove("$target$suffix")? }
+        }
+        std.sys.Fs.rename(ready, target)?
+    } catch { e => fail apheresis.Error.io(e) }
+}
+
+/// First source folder of an album, read without taking its lock.
+pub fn primary_root(root: str) -> Option<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let db = try {
+        bsqlite.Database.open(db_file(root))?
+    } catch { e =>
+        fail apheresis.Error.db("open album read-only", e)
+    }
+    defer bsqlite.Database.close(move db)
+    let rows = apheresis.db.query(mut db, "first root", "SELECT path FROM roots ORDER BY id LIMIT 1", [])?
+    apheresis.db.get_text(rows, 0, 0)
+}

@@ -1,0 +1,179 @@
+namespace apheresis.exif
+
+// The metadata Apheresis uses, normalized.
+
+/// Capture time with its original and normalized forms. Without a timezone the wall clock is
+/// read as UTC, so differences stay valid, and `tz_known` says so.
+pub struct Capture {
+    pub original: str
+    pub epoch_ms: i64
+    pub tz_offset_min: Option<i64>
+    pub subsec: Option<str>
+    pub tz_known: bool
+}
+
+/// Metadata read from one file. A missing field stays `.None`; the file modification time is
+/// never used as a capture time.
+pub struct Meta {
+    pub capture: Option<Capture> = .None
+    pub camera_make: Option<str> = .None
+    pub camera_model: Option<str> = .None
+    pub lens_model: Option<str> = .None
+    pub iso: Option<i64> = .None
+    pub aperture: Option<f64> = .None
+    pub exposure_secs: Option<f64> = .None
+    pub width: Option<i64> = .None
+    pub height: Option<i64> = .None
+    pub orientation: Option<i64> = .None
+}
+
+const MAKE: u64 = 0x010F
+const MODEL: u64 = 0x0110
+const ORIENTATION: u64 = 0x0112
+const DATE_TIME: u64 = 0x0132
+const EXPOSURE_TIME: u64 = 0x829A
+const F_NUMBER: u64 = 0x829D
+const EXIF_IFD: u64 = 0x8769
+const GPS_IFD: u64 = 0x8825
+const ISO: u64 = 0x8827
+const DATE_ORIGINAL: u64 = 0x9003
+const DATE_DIGITIZED: u64 = 0x9004
+const OFFSET_TIME: u64 = 0x9010
+const OFFSET_ORIGINAL: u64 = 0x9011
+const OFFSET_DIGITIZED: u64 = 0x9012
+const SUBSEC: u64 = 0x9290
+const PIXEL_X: u64 = 0xA002
+const PIXEL_Y: u64 = 0xA003
+const LENS_MODEL: u64 = 0xA434
+const IMAGE_WIDTH: u64 = 0x0100
+const IMAGE_LENGTH: u64 = 0x0101
+
+fn find(tiff: Tiff, tag: u64, ifd: u8) -> Option<Entry> {
+    for e in tiff.entries {
+        if e.tag == tag && e.ifd == ifd { return .Some(e) }
+    }
+    .None
+}
+
+fn integer(data: [u8], tiff: Tiff, tag: u64, ifd: u8) -> Option<i64> {
+    let .Some(e) = find(tiff, tag, ifd) else { return .None }
+    if e.kind != 1 && e.kind != 3 && e.kind != 4 { return .None }
+    let .Some(v) = apheresis.uint_at(data, e.at, type_size(e.kind), tiff.little) else { return .None }
+    .Some(v.to_i64())
+}
+
+/// First positive integer among `tags`, in the main image before the thumbnail.
+fn positive(data: [u8], tiff: Tiff, tags: [u64]) -> Option<i64> {
+    for tag in tags {
+        for ifd in [0u8, 1u8] {
+            if integer(data, tiff, tag, ifd) is .Some(v) && v > 0 { return .Some(v) }
+        }
+    }
+    .None
+}
+
+fn text(data: [u8], tiff: Tiff, tag: u64) -> Option<str> {
+    let .Some(e) = find(tiff, tag, 0) else { return .None }
+    if e.kind != 2 { return .None }
+    let end = e.at + e.count
+    while end > e.at && data[end - 1] == 0 { end -= 1 }
+    let value = std.text.from_utf8_lossy(data[e.at..end]).trim()
+    if value.is_empty() { .None } else { .Some(value) }
+}
+
+fn rational(data: [u8], tiff: Tiff, tag: u64) -> Option<f64> {
+    let .Some(e) = find(tiff, tag, 0) else { return .None }
+    if e.kind != 5 { return .None }
+    let num = apheresis.uint_at(data, e.at, 4, tiff.little) ?? 0
+    let den = apheresis.uint_at(data, e.at + 4, 4, tiff.little) ?? 0
+    if den == 0 { .None } else { .Some(num.to_f64() / den.to_f64()) }
+}
+
+/// Reads the metadata of a JPEG, PNG, WEBP or TIFF/EP (ARW, NEF) file.
+pub fn read_meta(data: [u8]) -> Meta {
+    let .Some(tiff) = parse(data) else { return Meta {} }
+    let offset = text(data, tiff, OFFSET_ORIGINAL) ?? (text(data, tiff, OFFSET_DIGITIZED) ?? (text(data, tiff, OFFSET_TIME) ?? ""))
+    let subsec = text(data, tiff, SUBSEC) ?? ""
+    let capture: Option<Capture> = .None
+    for tag in [DATE_ORIGINAL, DATE_DIGITIZED, DATE_TIME] {
+        if capture.is_none() && text(data, tiff, tag) is .Some(original) {
+            capture = parse_datetime(original, subsec, offset)
+        }
+    }
+    Meta {
+        capture
+        camera_make: text(data, tiff, MAKE)
+        camera_model: text(data, tiff, MODEL)
+        lens_model: text(data, tiff, LENS_MODEL)
+        iso: positive(data, tiff, [ISO])
+        aperture: rational(data, tiff, F_NUMBER)
+        exposure_secs: rational(data, tiff, EXPOSURE_TIME)
+        width: positive(data, tiff, [PIXEL_X, IMAGE_WIDTH])
+        height: positive(data, tiff, [PIXEL_Y, IMAGE_LENGTH])
+        orientation: positive(data, tiff, [ORIENTATION])
+    }
+}
+
+fn number(s: str) -> Option<i64> { (try std.num.parse_i64(s)).ok() }
+
+/// Parses `YYYY:MM:DD HH:MM:SS`; empty `subsec` or `offset` means the field is absent.
+pub fn parse_datetime(date: str, subsec: str, offset: str) -> Option<Capture> {
+    let parts: Vec<i64> = []
+    for piece in date.trim().replace(":", " ").split(" ") {
+        if piece.is_empty() { continue }
+        let .Some(n) = number(piece) else { return .None }
+        parts.push(n)
+    }
+    if parts.len() < 6 || parts[1] < 1 || parts[1] > 12 || parts[2] < 1 || parts[2] > 31 { return .None }
+    let days = days_from_civil(parts[0], parts[1], parts[2])
+    let wall_ms = (days * 86400 + parts[3] * 3600 + parts[4] * 60 + parts[5]) * 1000
+    let tz = offset_minutes(offset)
+    let sub = subsec.trim()
+    .Some(Capture {
+        original: date.trim()
+        epoch_ms: wall_ms - (tz ?? 0) * 60000
+        tz_offset_min: tz
+        subsec: if sub.is_empty() { .None } else { .Some(sub) }
+        tz_known: tz.is_some()
+    })
+}
+
+fn offset_minutes(raw: str) -> Option<i64> {
+    let s = raw.trim()
+    if s.len() < 3 || !(s.starts_with("+") || s.starts_with("-")) { return .None }
+    let digits = s[1..].clone()
+    let body = digits.replace(":", "")
+    if body.len() < 2 { return .None }
+    let .Some(hours) = number(body[0..2]) else { return .None }
+    let minutes = if body.len() >= 4 { number(body[2..4]) ?? 0 } else { 0 }
+    let total = hours * 60 + minutes
+    .Some(if s.starts_with("-") { 0 - total } else { total })
+}
+
+/// Days since 1970-01-01 (Howard Hinnant's civil calendar algorithm).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+/// One decimal at most: `2`, `1.6`.
+fn short_decimal(x: f64) -> str {
+    let tenths = (x * 10.0 + 0.5).to_i64()
+    if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" }
+}
+
+/// Exposure the way photographers read it: `1/1000 s`, `2 s`, `1.6 s`.
+pub fn format_exposure(secs: f64) -> Option<str> {
+    if !(secs > 0.0) || secs > 1000000.0 { return .None }
+    if secs >= 1.0 { return .Some("${short_decimal(secs)} s") }
+    .Some("1/${(1.0 / secs + 0.5).to_i64()} s")
+}
+
+pub fn format_aperture(f: f64) -> Option<str> {
+    if !(f > 0.0) || f > 1000.0 { return .None }
+    .Some("f/${short_decimal(f)}")
+}

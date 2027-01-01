@@ -1,0 +1,21 @@
+namespace apheresis.preview
+
+fn plain(w: u32, h: u32) -> image.Image { image.Image { w, h, pixels: Vec.filled(w.to_u64() * h.to_u64() * 4, 120u8) } }
+
+test "a copy never goes over the percent, the monitor or the original" {
+    let photo = image.jpeg_encode(plain(2000, 1000), 90)?
+    let half = hd_copy("x", photo, 1, HdSize { percent: 50, screen: 3840 })?
+    assert (jpeg_dims(half) ?? (0u32, 0u32)) == (1000u32, 500u32)
+    let small_screen = hd_copy("x", photo, 1, HdSize { percent: 100, screen: 800 })?
+    assert (jpeg_dims(small_screen) ?? (0u32, 0u32)) == (800u32, 400u32)
+    // Nothing to reduce: the very same bytes.
+    assert hd_copy("x", photo, 1, HdSize { percent: 100, screen: 3840 })? == photo
+    // A sideways photo is written upright.
+    assert (jpeg_dims(hd_copy("x", photo, 6, HdSize { percent: 50, screen: 3840 })?) ?? (0u32, 0u32)) == (500u32, 1000u32)
+}
+
+test "the screen gets the pixels it asked for" {
+    let photo = image.jpeg_encode(plain(2000, 1000), 90)?
+    assert for_screen("x", photo, 768)?.w == 768 && for_screen("x", photo, 5000)?.w == 2000
+    assert hd_percent(70) == 70 && hd_percent(73) == HD_DEFAULT
+}

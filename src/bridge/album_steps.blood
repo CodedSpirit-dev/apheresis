@@ -1,0 +1,92 @@
+namespace apheresis.session
+
+// Background work of the album worker, in steps short enough to answer commands in between.
+
+/// Photos worked on at the same time: one file in memory per worker.
+const BATCH: u64 = 24
+/// Photos loaded before the first groups show; later ones wait for a quarter more.
+const FIRST_GROUPS: u64 = 48
+
+struct Load {
+    root_id: i64
+    files: Vec<apheresis.importer.FoundFile>
+    at: u64 = 0
+    /// Where the photos read so far are grouped again.
+    groups_at: u64 = FIRST_GROUPS
+}
+
+struct Analysis {
+    photos: Vec<apheresis.grouping.PhotoRow> = []
+    at: u64 = 0
+    report: apheresis.grouping.Report = apheresis.grouping.Report {}
+}
+
+/// Does a little of the load; `false` when it is finished.
+fn step_load(
+    mut a: apheresis.album.Album
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    mut l: Load
+    out: std.sync.Channel<Event>
+) -> bool
+    needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    let total = l.files.len()
+    if l.at == 0 { let _ = apheresis.importer.mark_missing(mut a.db, l.root_id, l.files)? }
+    let to = std.num.min(l.at + BATCH, total)
+    // Each batch goes all the way to its cards, so a big folder shows photos from the start.
+    let files: Vec<apheresis.importer.FoundFile> = [(l.files[i].clone()) for i in l.at..to]
+    let cards = apheresis.ingest.load(mut a.db, l.root_id, store, files)?
+    emit(out, Event.Cards { cards, done: to, total })
+    l.at = to
+    if to >= total {
+        apheresis.card.prune(store, [(apheresis.card.key_of(f)) for f in l.files])?
+        return false
+    }
+    // The photos group as they arrive; the analysis after the load has the last word.
+    if to >= l.groups_at {
+        let report = apheresis.grouping.Report {}
+        apheresis.grouping.regroup(mut a.db, mut report)?
+        emit_groups(mut a, 0, out)?
+        l.groups_at = to + std.num.max(to / 4, FIRST_GROUPS)
+    }
+    true
+}
+
+fn start_analysis(
+    mut a: apheresis.album.Album
+    threshold: i64
+) -> Analysis needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.grouping.set_threshold(mut a.db, threshold)?
+    Analysis { photos: apheresis.grouping.photos(mut a.db)? }
+}
+
+/// Describes a few photos, or groups them all after the last one; `false` when finished.
+fn step_analysis(
+    mut a: apheresis.album.Album
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    mut x: Analysis
+    out: std.sync.Channel<Event>
+) -> bool needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    let total = x.photos.len()
+    if x.at < total {
+        let to = std.num.min(x.at + BATCH, total)
+        apheresis.grouping.describe(mut a.db, store, x.photos[x.at..to], mut x.report)?
+        x.at = to
+        emit(out, Event.Analysing { done: x.at, total })
+        return true
+    }
+    apheresis.grouping.regroup(mut a.db, mut x.report)?
+    emit_groups(mut a, x.report.failed.len(), out)?
+    false
+}
+
+fn emit_groups(
+    mut a: apheresis.album.Album
+    failed: u64
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    emit(out, Event.Groups {
+        groups: apheresis.grouping.list_groups(mut a.db)?,
+        duplicates: apheresis.grouping.exact_duplicate_sets(mut a.db)?,
+        failed,
+    })
+}

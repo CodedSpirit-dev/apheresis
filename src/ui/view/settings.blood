@@ -1,0 +1,130 @@
+namespace apheresis.app
+
+// Settings, and the question about the language of the first run.
+
+/// Small button that stays lit when its value is the chosen one.
+fn choice(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    choice_in(mut v, key, label, on, .Hug, move msg)
+}
+
+fn choice_in(mut v: ui.View<Msg>, key: str, label: str, on: bool, w: ui.Sizing, move msg: Msg) {
+    let st = v.style(ui.Style {
+        radius: 6.0,
+        border_w: 1.0,
+        border: .Some(ink(if on { AMBER } else { LINE })),
+        bg: .Some(ink(if on { LINE } else { CARD })),
+        hover_bg: .Some(ink(HOVER)),
+        pad: ui.Insets.xy(if w is .Hug { 9.0 } else { 0.0 }, 0.0),
+    })
+    v.row(key, ui.Box { w, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        say(mut v, "label", label, 12.0, if on { AMBER } else { TEXT }, ui.FACE_MEDIUM)
+    }
+}
+
+fn topic(mut v: ui.View<Msg>, key: str, text: str) { say(mut v, key, text, 13.0, TEXT, ui.FACE_SEMIBOLD) }
+
+/// Bytes as megabytes or gigabytes, with one decimal.
+pub fn size_text(bytes: u64) -> str {
+    let (unit, name): (u64, str) = if bytes >= 1_000_000_000 { (1_000_000_000, "GB") } else { (1_000_000, "MB") }
+    let tenths = (bytes * 10 + unit / 2) / unit
+    "${tenths / 10}.${tenths % 10} $name"
+}
+
+/// How far the HD copies are and the disk they take.
+fn hd_state(s: State) -> str {
+    if s.prefs.error != "" { return s.t1(.SettingsHdError, "error", s.prefs.error) }
+    if !s.prefs.hd { return s.t(.SettingsHdOff) }
+    let .Some(c) = s.prefs.progress else { return s.t(.SettingsHdWaiting) }
+    if c.done >= c.total { return s.t1(.SettingsHdReady, "n", "${c.total}").replace("{size}", size_text(c.bytes)) }
+    let whole = if c.done > 0 { c.bytes / c.done * c.total } else { 0 }
+    s.t1(.SettingsHdProgress, "done", "${c.done}").replace("{total}", "${c.total}").replace("{size}", size_text(whole))
+}
+
+fn language_chips(mut v: ui.View<Msg>, s: State) {
+    let own = if s.prefs.system_lang == .Es { "Español" } else { "English" }
+    v.row("languages", ui.Box { gap: 8.0 }) { mut v =>
+        choice(mut v, "system", "${s.t(.SettingsSystem)} ($own)", s.prefs.lang == .System, .SetLanguage(.System))
+        choice(mut v, "es", "Español", s.prefs.lang == .Es, .SetLanguage(.Es))
+        choice(mut v, "en", "English", s.prefs.lang == .En, .SetLanguage(.En))
+    }
+}
+
+fn settings(mut v: ui.View<Msg>, s: State) {
+    modal(mut v, "settings", s.t(.SettingsTitle), 560.0, s.win.h - 120.0, .CloseSettings) { mut v =>
+        topic(mut v, "language", s.t(.LanguageTitle))
+        language_chips(mut v, s)
+        line(mut v, "l1")
+        topic(mut v, "display", s.t(.SettingsDisplay))
+        hd_settings(mut v, s)
+        line(mut v, "l2")
+        topic(mut v, "speed", s.t(.SettingsSpeed))
+        engine_settings(mut v, s)
+        effort_settings(mut v, s)
+    }
+}
+
+fn hd_settings(mut v: ui.View<Msg>, s: State) {
+    let p = s.prefs
+    v.row("hd-row", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center }) { mut v =>
+        ui.kit.switch(mut v, "hd", s.t(.SettingsHd), p.hd, .ToggleHd, .Dark)
+    }
+    paragraph(mut v, "hd-about", s.t(.SettingsHdAbout), MUTED)
+    if p.hd {
+        say(mut v, "limit", s.t(.SettingsHdLimit), 12.0, TEXT, ui.FACE_MEDIUM)
+        v.row("limits", ui.Box { gap: 6.0 }) { mut v =>
+            for n in apheresis.preview.HD_PERCENTS { choice(mut v, "p$n", "$n %", p.percent == n, .SetHdLimit(n)) }
+        }
+        paragraph(mut v, "limit-about", s.t1(.SettingsHdLimitAbout, "screen", "${p.screen}"), MUTED)
+    }
+    paragraph(mut v, "hd-state", hd_state(s), if p.error != "" { RED } else { AMBER })
+    if !p.hd {
+        v.row("forget-row", ui.Box { w: .Hug }) { mut v =>
+            press(mut v, "forget", s.t(.SettingsHdForget), .Secondary, s.album.is_some(), .ForgetHd)
+        }
+    }
+}
+
+/// Only Windows can draw with the processor; the others show the engine they have.
+fn engine_settings(mut v: ui.View<Msg>, s: State) {
+    let p = s.prefs
+    say(mut v, "engine", s.t(.SettingsEngine), 12.0, TEXT, ui.FACE_MEDIUM)
+    v.row("engines", ui.Box { gap: 8.0 }) { mut v =>
+        if std.os.target() == .Windows {
+            let card = s.t1(.SettingsByCard, "engine", "Direct3D 12")
+            let processor = s.t1(.SettingsByProcessor, "engine", "Direct3D 12")
+            choice(mut v, "card", card, !p.by_processor, .SetEngine(false))
+            choice(mut v, "processor", processor, p.by_processor, .SetEngine(true))
+        } else {
+            let engine = if std.os.target() == .MacOs { "Metal" } else { "Vulkan" }
+            say(mut v, "only", s.t1(.SettingsByCard, "engine", engine), 12.0, MUTED, ui.FACE_REGULAR)
+        }
+    }
+    if p.by_processor != p.drawn_by_processor { paragraph(mut v, "restart", s.t(.SettingsRestart), AMBER) }
+}
+
+fn effort_settings(mut v: ui.View<Msg>, s: State) {
+    let effort = s.prefs.effort
+    say(mut v, "effort", s.t(.SettingsEffort), 12.0, TEXT, ui.FACE_MEDIUM)
+    v.row("efforts", ui.Box { gap: 8.0 }) { mut v =>
+        choice(mut v, "low", s.t(.SettingsEffortLow), effort == 0, .SetEffort(0))
+        choice(mut v, "normal", s.t(.SettingsEffortNormal), effort == 1, .SetEffort(1))
+        choice(mut v, "high", s.t(.SettingsEffortHigh), effort == 2, .SetEffort(2))
+    }
+    paragraph(mut v, "effort-about", s.t(.SettingsEffortAbout), MUTED)
+}
+
+/// In both languages: nobody has chosen one yet. Closing it keeps the language of the system.
+fn welcome(mut v: ui.View<Msg>, s: State) {
+    modal(mut v, "welcome", "Idioma · Language", 460.0, s.win.h - 120.0, .SetLanguage(.System)) { mut v =>
+        paragraph(mut v, "about", "Elige el idioma de Apheresis. Puedes cambiarlo en Ajustes.", TEXT)
+        paragraph(mut v, "about-en", "Choose the language of Apheresis. You can change it in Settings.", TEXT)
+        let own = if s.prefs.system_lang == .Es { "Español" } else { "English" }
+        v.col("choices", ui.Box { gap: 8.0 }) { mut v =>
+            press(mut v, "system", "Idioma del sistema · System language ($own)", .Primary, true, .SetLanguage(.System))
+            press(mut v, "es", "Español", .Secondary, true, .SetLanguage(.Es))
+            press(mut v, "en", "English", .Secondary, true, .SetLanguage(.En))
+        }
+    }
+}

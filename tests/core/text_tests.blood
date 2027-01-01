@@ -1,0 +1,10 @@
+namespace apheresis
+
+test "supports the five required formats" {
+    for f in ["ARW", "NEF", "JPG", "JPEG", "PNG", "WEBP"] {
+        assert canonical_format(f).is_some()
+    }
+    assert (canonical_format("jpeg") ?? "") == "JPG"
+    assert (canonical_format(".jpg") ?? "") == "JPG"
+    assert canonical_format("TIFF").is_none()
+}

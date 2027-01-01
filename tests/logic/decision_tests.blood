@@ -1,0 +1,55 @@
+namespace apheresis.decision
+
+const OK: str = r#"{"choices":[{"logprobs":{"content":[{"token":"B","top_logprobs":[{"token":"B","logprob":-0.357},{"token":"A","logprob":-1.609},{"token":" b","logprob":-3.0},{"token":"Z","logprob":-2.9}]}]}}]}"#
+
+fn measured() -> apheresis.signals.Signals { apheresis.signals.Signals { sharpness: .Some(80.0) } }
+
+fn local() -> Config { config("http://127.0.0.1:8080/", "jev-test", .Some("sk-secret")) }
+
+test "the prompt has state, question and lettered options" {
+    let facts: Vec<apheresis.signals.Fact> = [apheresis.signals.Fact { name: "subject_sharpness", value: "42.0" }]
+    let p = build_prompt(facts, "Keep?", ["Yes", "No"])
+    assert p.ends_with("[State]\nsubject_sharpness: 42.0\n\n[Question]\nKeep?\n\n[Options]\nA. Yes\nB. No\n\nAnswer:")
+}
+
+test "letters add up and renormalize over the offered options" {
+    let a = parse_reply(OK, 5)?
+    assert a.best == 1
+    assert a.confidence > 0.75 && a.confidence < 0.82
+}
+
+test "reasoning markup is skipped, non-letters abstain and bad JSON is refused" {
+    let think = r#"{"choices":[{"logprobs":{"content":[{"token":"</think>","top_logprobs":[{"token":"The","logprob":-0.9}]},{"token":"\n\n","top_logprobs":[]},{"token":"B","top_logprobs":[{"token":"B","logprob":-0.05},{"token":"A","logprob":-3.0}]}]}}]}"#
+    assert parse_reply(think, 2)?.best == 1
+    let words = r#"{"choices":[{"logprobs":{"content":[{"token":"Sure","top_logprobs":[{"token":"Sure","logprob":-0.3},{"token":"A","logprob":-3.0}]}]}}]}"#
+    assert (try parse_reply(words, 3)).is_err()
+    assert (try parse_reply("{\"choices\":[]}", 3)).is_err()
+    assert (try parse_reply("not json", 3)).is_err()
+}
+
+test "stars come with their evidence, and failures abstain without the key" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/chat/completions", 200, OK)
+        let s = suggest(local(), "ph1", measured())
+        assert (s.stars ?? 0) == 2
+        assert s.reason.contains("subject_sharpness=80.0")
+        assert suggest(local(), "ph2", apheresis.signals.Signals {}).stars.is_none()
+    }
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/chat/completions", 500, "{}")
+        let s = suggest(local(), "ph1", measured())
+        assert s.stars.is_none()
+        assert s.reason == "provider error: HTTP 500"
+        assert !s.reason.contains("sk-secret")
+    }
+}
+
+test "the disclosure names every field, and only this machine is local" {
+    let d = data_sent(config("https://api.example.test", "m", .None))
+    for f in apheresis.signals.FIELDS { assert d.contains(f) }
+    assert d.contains("remote service") && d.contains("Not sent: image pixels")
+    assert !local().remote
+    assert local().base_url == "http://127.0.0.1:8080"
+    assert config("http://localhost.evil.test", "m", .None).remote
+    assert !request_body(local(), "q").contains("sk-secret")
+}

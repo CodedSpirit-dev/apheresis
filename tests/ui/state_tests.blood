@@ -1,0 +1,119 @@
+namespace apheresis.app
+
+test "the date correction accepts a day or a day with its time" {
+    assert valid_date("") && valid_date("2024-05-01") && valid_date("2024-05-01T10:20:30")
+    assert !valid_date("2024/05/01") && !valid_date("2024-05-01 10:20:30") && !valid_date("ayer")
+}
+
+test "the model file name comes from the address" {
+    assert model_file("https://example.org/a/b.gguf?download=true") == "b.gguf"
+    assert model_file("https://example.org") == "" && model_file("") == ""
+}
+
+fn edits_of(id: str, title: str) -> apheresis.edit.Edits {
+    apheresis.edit.Edits { photo_id: id.clone(), title: .Some(title.clone()), description: .Some("d"), keywords: [], author: .None, copyright: .None, captured_at_override: .None, rating: 0, rejected: false, revision: 1 }
+}
+
+test "stored texts fill the form without erasing what was typed meanwhile" {
+    let s = State {}
+    s.editor = Editor { open: true, ids: ["p"] }
+    s.editor.values[0] = "typed"
+    s.receive(.Details { edits: [edits_of("p", "old")], queue: [] })
+    assert s.editor.values[0] == "typed" && s.editor.values[1] == "d"
+    s.receive(.Edited { failed: [], pending: [] })
+    s.receive(.Details { edits: [edits_of("p", "stored")], queue: [] })
+    assert s.editor.values[0] == "stored"
+}
+
+test "a conflict reported by the export offers to overwrite" {
+    let report = apheresis.export.Report { photo_id: "p", destination: .Sidecar, state: "conflict", revision: 1, path: "", message: .None }
+    let s = State {}
+    s.receive(.Saved { reports: [report], pending: [] })
+    assert s.editor.has_conflict() && state_text(s, "saved") == s.t(.EditorStateSaved)
+}
+
+test "cards make sections, filters and views; a new album starts clean" {
+    let s = State {}
+    let cards: Vec<apheresis.card.Card> = [(apheresis.card.Card { id: "p$i", path: "/a/f$i.jpg", file: "f$i.jpg", format: "JPG" }) for i in 0..5]
+    s.photo_w = 500.0
+    s.receive(.Cards { cards, done: 5, total: 5 })
+    s.settle()
+    assert s.sections.len() == 1 && s.visible == 5 && s.rows.len() == 4 && (s.active ?? "") == "p0"
+    let state = apheresis.catalog.PhotoState { photo_id: "p1", rating: 3, reviewed: true, selection: "discarded" }
+    s.receive(.States { states: [state], pending: ["p1"], can_undo: true, can_redo: false })
+    assert s.visible == 4 && s.discarded == 1 && s.can_undo && s.cards[1].pending_metadata
+    s.receive(.Opening { folder: "/b" })
+    assert s.cards.is_empty() && s.rows.is_empty() && s.loading && !s.can_undo
+}
+
+test "regenerating previews needs an album that finished loading" {
+    let s = State {}
+    s.receive(.Opening { folder: "/a" })
+    assert !s.can_regenerate()
+    s.receive(.Opened { album_id: "x", name: "a", folder: "/a", cache: "/c", crop_ratio: .None, filters: .None, threshold: 75, rename_pattern: .None, framings: [] })
+    assert !s.can_regenerate()
+    s.receive(.Loaded { cancelled: true })
+    assert s.can_regenerate()
+}
+
+fn album(n: u64) -> State {
+    let s = State {}
+    let cards: Vec<apheresis.card.Card> = [(apheresis.card.Card { id: "p$i", path: "/a/f$i.jpg", file: "f$i.jpg", format: "JPG" }) for i in 0..n]
+    s.receive(.Cards { cards, done: n, total: n })
+    s.settle()
+    s
+}
+
+test "the bars move the grid and stay inside its limits" {
+    let s = album(200)
+    let whole = s.span(.Down)
+    assert whole.max() > 0.0 && s.span(.Across).max() == 0.0
+    s.drag_bar(.Down, s.track(.Down) - 1.0, true)
+    assert s.scroll == whole.max()
+    s.drag_bar(.Down, 0.0 - 500.0, false)
+    assert s.scroll == 0.0
+    // Big photos are wider than the window: the horizontal bar has somewhere to go.
+    s.resize_photos(900.0)
+    assert s.columns() == 2 && s.span(.Across).max() > 0.0
+    s.scroll_bar_to(.Across, 1e9)
+    assert s.scroll_x == s.span(.Across).max()
+    s.resize_photos(140.0)
+    assert s.scroll_x == 0.0 && s.columns() > 5
+}
+
+test "the photo on screen stays when groups arrive or the size changes" {
+    let s = album(200)
+    s.scroll_to(3000.0)
+    let was = s.anchor()
+    let .Some(a) = was else { assert false; return }
+    s.receive(.Groups { groups: [apheresis.grouping.GroupInfo { id: "g", title: "", kind: "auto", cover_photo_id: .None, members: ["p0", "p1", "p2", "p3", "p4"] }], duplicates: [], failed: 0 })
+    assert s.stale
+    s.settle()
+    let now = s.near_photos()
+    assert s.grouped && s.sections.len() == 2 && now.contains(a.0)
+    s.resize_photos(200.0)
+    assert s.near_photos().contains(a.0)
+}
+
+test "a huge window never asks for more pictures than the card takes" {
+    let s = album(3000)
+    s.win = ui.WindowInfo { w: 5120.0, h: 2880.0 }
+    s.resize_photos(140.0)
+    s.scroll_to(4000.0)
+    assert s.near_photos().len() <= 200
+}
+
+test "a new album asks for its name and place, once" {
+    let s = State {}
+    s.receive(.AskPlace { folder: "/fotos/boda", name: "boda", place: "/datos" })
+    s.folder_chosen(.Previews, .Some("/otro"))
+    assert s.place.open && s.place.place == "/otro"
+    s.place.name = "  "
+    s.create_album()
+    assert s.outbox.is_empty()
+    s.place.name = "Boda"
+    s.create_album()
+    s.create_album()
+    assert s.outbox.len() == 1 && !s.place.open
+    if s.outbox[0] is .Session(.Create { folder, name, place }) { assert folder == "/fotos/boda" && name == "Boda" && place == "/otro" } else { assert false }
+}

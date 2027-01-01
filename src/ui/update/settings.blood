@@ -1,0 +1,38 @@
+namespace apheresis.app
+
+// The settings dialog. Every change is saved at once.
+
+fn State.choose_language(mut s: State, l: LangChoice) {
+    s.set_language(l)
+    s.prefs.welcome = false
+    s.save(LANG, l.code())
+}
+
+fn State.toggle_hd(mut s: State) {
+    s.prefs.hd = !s.prefs.hd
+    s.forget_hd_progress()
+    s.save(HD, if s.prefs.hd { "on" } else { "off" })
+}
+
+fn State.set_hd_limit(mut s: State, percent: u64) {
+    if percent == s.prefs.percent { return }
+    s.prefs.percent = percent
+    s.forget_hd_progress()
+    s.save(HD_LIMIT, "$percent")
+}
+
+/// The copies start again with the new settings.
+fn State.forget_hd_progress(mut s: State) {
+    s.prefs.progress = .None
+    s.prefs.error = ""
+}
+
+fn State.set_engine(mut s: State, processor: bool) {
+    s.prefs.by_processor = processor
+    s.save(ENGINE, if processor { "processor" } else { "card" })
+}
+
+fn State.set_effort(mut s: State, level: u64) {
+    s.prefs.effort = level
+    s.save(EFFORT, "$level")
+}

@@ -1,0 +1,60 @@
+namespace apheresis.decision
+
+/// `.None` when the URL or the model is missing: the feature is off.
+pub fn config_from_env() -> Option<Config> needs { std.sys.Env } {
+    let .Some(url) = apheresis.system.env("APHERESIS_DECISION_BASE_URL") else { return .None }
+    let .Some(model) = apheresis.system.env("APHERESIS_DECISION_MODEL") else { return .None }
+    .Some(config(url, model, apheresis.system.env("APHERESIS_DECISION_API_KEY")))
+}
+
+fn ask(c: Config, prompt: str, options: u64) -> Answer needs { http.Client } fails { Refusal } {
+    let req = http.ClientRequest.post("${c.base_url}/v1/chat/completions")
+        .with_json_body(request_body(c, prompt))
+        .with_timeout(http.ClientTimeout { total_ms: 30_000 })
+    if c.api_key is .Some(key) {
+        req = try {
+            req.with_bearer(key)?
+        } catch { _ =>
+            fail Refusal { reason: "provider error: the API key is not a valid header" }
+        }
+    }
+    let body = try {
+        http.Client.execute(req)?.filter_status_ok()?.text()?
+    } catch { e => fail Refusal { reason: "provider error: ${failure(e)}" } }
+    parse_reply(body, options)?
+}
+
+/// Short text of an HTTP failure; it never includes headers, so the key cannot leak into it.
+pub fn failure(e: http.ClientError) -> str {
+    if http.ClientError.status(e) is .Some(code) { return "HTTP $code" }
+    match e {
+        .Request { kind, .. } => match kind {
+            .Timeout { .. } => "the server did not answer in time"
+            .Tls { detail, .. } => "secure connection failed: $detail"
+            .Dns { host, .. } => "cannot find $host"
+            .InvalidUrl { .. } => "the address is not valid"
+            .Cancelled => "cancelled"
+            _ => "cannot reach the server"
+        }
+        .Response { .. } => "unusable response"
+    }
+}
+
+/// Asks for 1-5 stars from this photo's known signals. Nothing is written: the user accepts a
+/// suggestion through the normal rating path.
+pub fn suggest(c: Config, photo_id: str, s: apheresis.signals.Signals) -> Suggestion needs { http.Client } {
+    let facts = apheresis.signals.facts(s)
+    if facts.is_empty() {
+        return Suggestion { photo_id: photo_id.clone(), stars: .None, reason: "not enough evidence" }
+    }
+    let evidence: Vec<str> = []
+    for f in facts { evidence.push("${f.name}=${f.value}") }
+    try {
+        let a = ask(c, build_prompt(facts, STARS_QUESTION, ["1", "2", "3", "4", "5"]), 5)?
+        let stars = a.best.to_i64() + 1
+        let confidence = apheresis.signals.fixed(a.confidence, 2)
+        let from = std.text.join(evidence, ", ")
+        let reason = "${c.model} suggests $stars star(s) (p=$confidence) from $from"
+        Suggestion { photo_id: photo_id.clone(), stars: .Some(stars), reason }
+    } catch { Refusal { reason } => Suggestion { photo_id: photo_id.clone(), stars: .None, reason } }
+}

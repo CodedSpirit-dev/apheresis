@@ -1,0 +1,33 @@
+namespace apheresis.exif
+
+fn put(mut data: Vec<u8>, at: u64, size: u64, little: bool, value: u64) {
+    for i in 0..size {
+        let shift = if little { i } else { size - 1 - i }
+        data[at + i] = ((value >> (shift * 8)) & 255).to_u8()
+    }
+}
+
+/// The TIFF block of an EXIF segment for an upright copy of `w` by `h`, after `head`. The thumbnail
+/// is unlinked, because it shows the photo before the change.
+pub fn for_copy(tiff_block: Vec<u8>, w: u32, h: u32, head: [u8]) -> Vec<u8> {
+    let data = tiff_block.clone()
+    if parse(data) is .Some(tiff) {
+        for e in tiff.entries {
+            if e.ifd != 0 || e.count != 1 || (e.kind != 3 && e.kind != 4) { continue }
+            let value: u64 = match e.tag {
+                0x0112 => 1
+                0xA002 | 0x0100 => w.to_u64()
+                0xA003 | 0x0101 => h.to_u64()
+                _ => continue
+            }
+            put(mut data, e.at, type_size(e.kind), tiff.little, value)
+        }
+        let first = apheresis.uint_at(data, 4, 4, tiff.little) ?? 0
+        let next = first + 2 + (apheresis.uint_at(data, first, 2, tiff.little) ?? 0) * 12
+        if next + 4 <= data.len() { put(mut data, next, 4, tiff.little, 0) }
+    }
+    let out = std.bytes.Bytes.with_capacity(head.len() + data.len())
+    out.push_bytes(head)
+    out.push_bytes(data)
+    std.bytes.Bytes.into_vec(move out)
+}

@@ -1,0 +1,17 @@
+namespace apheresis.form
+
+test "one photo compares with the stored value" {
+    assert single("a", "a") is .Keep
+    assert single("a", " ") is .Clear
+    if single("a", "b") is .Replace(v) { assert v == "b" } else { assert false }
+}
+
+test "several photos follow the mode and never overwrite by accident" {
+    assert batch(.Keep, "x") is .Keep
+    assert batch(.Append, "  ") is .Keep
+    assert batch(.Replace, "") is .Clear
+    let p = patch([.Keep, .Clear, .Append("a, b"), .Keep, .Keep, .Keep])
+    assert p.title is .Keep && p.description is .Clear
+    if p.keywords is .Append(list) { assert list.len() == 2 } else { assert false }
+    assert !changes([.Keep, .Keep]) && changes([.Keep, .Clear])
+}

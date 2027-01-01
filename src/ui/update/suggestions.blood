@@ -1,0 +1,55 @@
+namespace apheresis.app
+
+// Star suggestions, and the download of the model that makes them.
+
+fn State.open_suggest(mut s: State) {
+    let ids = s.dialog_targets()
+    s.suggest.open = true
+    s.suggest.ids = ids
+    s.suggest.list = []
+    s.suggest.accepted = []
+    s.suggest.error = ""
+}
+
+fn State.set_model_url(mut s: State, url: str, mut cmds: ui.Cmds<Msg>) {
+    s.suggest.url = url.clone()
+    s.suggest.size = .None
+    s.ticket += 1
+    // Typing an address takes longer than moving a slider.
+    cmds.after(std.time.millis(SETTLE_MS * 2), .CheckModel(s.ticket))
+}
+
+fn State.check_model(mut s: State) {
+    if model_file(s.suggest.url) != "" { s.outbox.push(.Model(.Size(s.suggest.url.clone()))) }
+}
+
+fn State.download_model(mut s: State) {
+    let file_name = model_file(s.suggest.url)
+    if file_name == "" || s.suggest.downloading { return }
+    s.suggest.downloading = true
+    s.suggest.error = ""
+    s.suggest.saved = ""
+    s.outbox.push(.Model(.Download { url: s.suggest.url.clone(), file_name }))
+}
+
+fn State.run_suggest(mut s: State) {
+    if s.suggest.busy || s.provider.is_none() || s.suggest.ids.is_empty() { return }
+    let photos: Vec<apheresis.session.ThumbRequest> = []
+    for id in s.suggest.ids {
+        if s.at(id) is .Some(i) { photos.push(apheresis.session.request(s.cards[i])) }
+    }
+    s.suggest.busy = true
+    s.suggest.error = ""
+    s.outbox.push(.Advise(photos))
+}
+
+fn State.accept(mut s: State, id: str) {
+    if s.suggest.accepted.contains(id) { return }
+    for x in s.suggest.list {
+        if x.photo_id == id && x.stars is .Some(stars) {
+            s.rate([id.clone()], stars)
+            s.suggest.accepted.push(id.clone())
+            return
+        }
+    }
+}

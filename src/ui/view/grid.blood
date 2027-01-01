@@ -1,0 +1,328 @@
+namespace apheresis.app
+
+// The grid of photos.
+
+fn progress(mut v: ui.View<Msg>, s: State) {
+    let .Some(c) = s.progress else {
+        small(mut v, "exploring", s.t(.MainLoadingExploring))
+        return
+    }
+    let part = if c.total > 0 { c.done.to_f32() / c.total.to_f32() } else { 0.0 }
+    let pct = (part * 100.0 + 0.5).to_i64()
+    let text = s.t1(.MainLoadingProgress, "done", "${c.done}").replace("{total}", "${c.total}").replace("{pct}", "$pct")
+    v.row("bar", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        ui.kit.progress_bar(mut v, "progress", part, 240.0, .Dark)
+        small(mut v, "text", if s.current_file == "" { text } else { "$text · ${s.current_file}" })
+        press(mut v, "cancel", s.t(.MainLoadingCancel), .Ghost, true, .CancelLoad)
+    }
+}
+
+fn grid_head(mut v: ui.View<Msg>, s: State) {
+    let n = s.marked.len()
+    let st = v.style(ui.Style { pad: ui.Insets { left: PAD.to_f32(), top: 24.0, right: PAD.to_f32() }, clip_children: true })
+    v.row("head", ui.Box { h: .Fixed { pt: HEAD_H.to_f32() }, gap: 24.0, style: st }) { mut v =>
+        v.col("titles", ui.Box { gap: 6.0 }) { mut v =>
+            if s.album is .Some(a) {
+                say(mut v, "eyebrow", apheresis.upper(apheresis.folder_name(a.folder)), 12.0, MUTED, ui.FACE_REGULAR)
+            }
+            say(mut v, "title", s.t(.MainTitle), 28.0, TEXT, ui.FACE_SEMIBOLD)
+            v.row("count-row", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 10.0 }) { mut v =>
+                if s.limits() > 0 {
+                    small(
+                        mut v,
+                        "count",
+                        s.t1(.MainVisibleOf, "n", "${s.visible}").replace("{total}", "${s.cards.len()}"),
+                    )
+                    say(mut v, "limits", filter_summary(s), 12.0, AMBER, ui.FACE_REGULAR)
+                    press(mut v, "clear", s.t(.MainEmptyClear), .Ghost, true, .ClearFilters)
+                } else { small(mut v, "count", s.t1(.MainVisible, "n", "${s.visible}")) }
+                if s.prefs.hd && s.prefs.progress is .Some(c) && c.done < c.total {
+                    small(mut v, "hd", "HD ${c.done} / ${c.total}")
+                }
+            }
+            if s.loading { progress(mut v, s) }
+            if s.load_error != "" {
+                say_in(
+                    mut v,
+                    "load-error",
+                    s.t1(.MainLoadError, "error", s.load_error),
+                    12.0,
+                    RED,
+                    ui.FACE_REGULAR,
+                    .Fixed { pt: 16.0 },
+                )
+            }
+            if s.save_error != "" {
+                say_in(mut v, "save-error", s.save_error, 12.0, RED, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+            }
+        }
+        v.col("actions", ui.Box { w: .Hug, align: .End, gap: 6.0 }) { mut v =>
+            ui.kit.button(
+                mut v,
+                "compare",
+                s.t1(.MainCompare, "n", "$n"),
+                ui.kit.ButtonStyle { kind: .Primary, size: .Lg, disabled: n < 2 || n > 4 },
+                .Dark,
+                .Compare,
+            )
+            // The line keeps its place, so the button under it does not move while marking.
+            small(mut v, "need", if n < 2 || n > 4 { s.t(.CompareNeedTwo) } else { " " })
+            v.row("ratio", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                if s.crop != "none" { small(mut v, "now", s.crop) }
+                tool(mut v, "ratio", "crop", s.t(.MainRatio), s.crop != "none", true, .ToggleMenu(.Crop))
+            }
+        }
+    }
+}
+
+/// A picture that covers its box, cut at the edges like the original `object-cover`.
+fn cover(mut v: ui.View<Msg>, p: Picture, w: f64, h: f64, label: str) {
+    let box = apheresis.compare.Size { w, h }
+    let photo = apheresis.compare.Size { w: p.w, h: p.h }
+    let fit = apheresis.compare.rendered(photo, box, apheresis.compare.View {})
+    let more = if w / fit.w > h / fit.h { w / fit.w } else { h / fit.h }
+    v.col("cover", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let st = v.style(ui.Style { scale: more.to_f32() })
+        v.image_styled("image", ui.Size { w: fit.w.to_f32(), h: fit.h.to_f32() }, p.image, st)
+        v.describe_image(label)
+    }
+}
+
+/// The part of a picture its framing keeps, as big as the box allows.
+fn framed(mut v: ui.View<Msg>, p: Picture, w: f64, h: f64, ratio: f64, f: apheresis.framing.Framing, label: str) {
+    let at = apheresis.compare.largest(apheresis.compare.Size { w, h }, ratio)
+    let frame = apheresis.compare.Size { w: at.w, h: at.h }
+    let photo = apheresis.compare.Size { w: p.w, h: p.h }
+    let fit = apheresis.compare.rendered(photo, frame, apheresis.compare.View {})
+    let (zoom, ax, ay) = apheresis.framing.placed(f, photo, ratio, frame)
+    v.col("framed", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.col(
+            "frame",
+            ui.Box {
+                w: .Fixed { pt: at.w.to_f32() },
+                h: .Fixed { pt: at.h.to_f32() },
+                align: .Center,
+                justify: .Center,
+                style: clip,
+            },
+        ) { mut v =>
+            let st = v.style(ui.Style { scale: zoom.to_f32(), anchor_x: ax.to_f32(), anchor_y: ay.to_f32() })
+            v.image_styled("image", ui.Size { w: fit.w.to_f32(), h: fit.h.to_f32() }, p.image, st)
+            v.describe_image(label)
+        }
+    }
+}
+
+fn check(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
+    let on = s.marked.contains(c.id)
+    v.row("marks", ui.Box { pad: ui.Insets.all(8.0) }) { mut v =>
+        let st = v.style(ui.Style {
+            radius: 4.0,
+            border_w: 1.0,
+            border: .Some(ink(if on { AMBER } else { MUTED })),
+            bg: .Some(if on { ink(AMBER) } else { ui.Color.srgb(0u8, 0u8, 0u8, 0.5) }),
+        })
+        v.row(
+            "mark",
+            ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center, style: st },
+        ) { mut v =>
+            v.on_click(.Mark(c.id.clone()))
+            v.describe_label(s.t1(.PhotoMarkForCompare, "file", c.file))
+            if on { symbol(mut v, "tick", "checkmark", 12.0, PAGE) }
+        }
+    }
+}
+
+fn stars(mut v: ui.View<Msg>, s: State, c: apheresis.card.Card) {
+    // Five stars and the bin have to fit in the smallest photos.
+    let tight = s.card_w() < 180.0
+    v.row("stars", ui.Box { align: .Center, gap: 2.0 }) { mut v =>
+        for k in 1..6u64 {
+            let i = k.to_i64()
+            let lit = i <= c.rating
+            v.row_ix(
+                k,
+                ui.Box {
+                    w: .Fixed { pt: if tight { 16.0 } else { 22.0 } },
+                    h: .Fixed { pt: 22.0 },
+                    align: .Center,
+                    justify: .Center,
+                },
+            ) { mut v =>
+                // The star of the current rating clears it.
+                v.on_click(.Rate { id: c.id.clone(), stars: if c.rating == i { 0 } else { i } })
+                v.describe_label(s.t1(.PhotoRate, "n", "$i"))
+                symbol(
+                    mut v,
+                    "star",
+                    if lit { "star.fill" } else { "star" },
+                    if tight { 12.0 } else { 15.0 },
+                    if lit { AMBER } else { STAR_OFF },
+                )
+            }
+        }
+        v.space()
+        let out = c.selection == apheresis.catalog.DISCARDED
+        v.row(
+            "discard",
+            ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center },
+        ) { mut v =>
+            v.on_click(.ToggleDiscard(c.id.clone()))
+            v.describe_label(s.t(if out { .PhotoRestore } else { .PhotoDiscard }))
+            symbol(mut v, "icon", if out { "arrow.uturn.backward" } else { "trash" }, 14.0, MUTED)
+        }
+    }
+}
+
+fn card(mut v: ui.View<Msg>, s: State, ix: u64) {
+    let c = s.cards[ix]
+    let w = s.card_w()
+    let h = s.image_h()
+    let active = s.active is .Some(id) && id == c.id
+    let st = v.style(ui.Style {
+        radius: 12.0
+        border_w: if active { 2.0 } else { 1.0 }
+        border: .Some(ink(if active { AMBER } else { LINE }))
+        bg: .Some(ink(CARD))
+        opacity: if c.selection == apheresis.catalog.DISCARDED { 0.5 } else { 1.0 }
+        clip_children: true
+    })
+    v.col_at(
+        "photo",
+        ix,
+        ui.Box { w: .Fixed { pt: w.to_f32() }, h: .Fixed { pt: (h + CARD_TEXT_H).to_f32() }, style: st },
+    ) { mut v =>
+        v.on_click(.Activate(c.id.clone()))
+        v.describe_label(c.file)
+        let back = v.style(ui.Style { bg: .Some(ink(0x0D0F0D)), clip_children: true })
+        v.stack("picture", ui.Box { h: .Fixed { pt: h.to_f32() }, style: back }) { mut v =>
+            if (try s.thumbs.get(c.id)).ok() is .Some(p) {
+                if s.card_ratio(c.id) is .Some(r) {
+                    framed(mut v, p, w, h, r, s.framing(c.id, s.crop), c.file)
+                } else {
+                    cover(mut v, p, w, h, c.file)
+                }
+            }
+            check(mut v, s, c)
+            if c.error is .Some(e) {
+                v.col(
+                    "problem",
+                    ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(8.0) },
+                ) { mut v =>
+                    say(mut v, "error", "${s.t(.PhotoError)}: $e", 11.0, RED, ui.FACE_REGULAR)
+                }
+            }
+        }
+        v.col("about", ui.Box { gap: 4.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+            v.row("name", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                say_in(mut v, "file", c.file, 13.0, TEXT, ui.FACE_REGULAR, .Fixed { pt: 18.0 })
+                if c.pending_metadata {
+                    let dot = v.style(ui.Style { radius: 3.0, bg: .Some(ink(AMBER)) })
+                    v.rect("pending", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot })
+                    v.describe_label(s.t(.PhotoPendingWrites))
+                }
+            }
+            stars(mut v, s, c)
+        }
+    }
+}
+
+fn section_head(mut v: ui.View<Msg>, s: State, ix: u64) {
+    let x = s.sections[ix]
+    let number = if ix < 9 { "0${ix + 1}" } else { "${ix + 1}" }
+    let title = match x.kind {
+        .Similar => s.t(.GroupsSimilarShots), .Ungrouped => s.t(.GroupsUngrouped), .AllShots => s.t(.GroupsAllShots)
+    }
+    say(mut v, "title", "$number · $title", 16.0, TEXT, ui.FACE_SEMIBOLD)
+    v.space()
+    small(mut v, "count", s.t1(.GroupsVisibleOfTotal, "visible", "${x.photos.len()}").replace("{total}", "${x.total}"))
+}
+
+fn grid(mut v: ui.View<Msg>, s: State) {
+    let (first, end) = s.shown_rows()
+    let at = ui.ListAt {
+        first,
+        end,
+        anchor: first,
+        top: (s.tops[first] - s.scroll).to_f32(),
+        sticky: .None,
+        count: s.rows.len(),
+    }
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("grid", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+        v.list("rows", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
+            for i in first..end { grid_row(mut v, s, i) }
+        }
+        next_group_button(mut v, s)
+    }
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move ev =>
+        if ev.kind is .Wheel { dx, dy, .. } { .Send(Msg.Scroll { dx: dx.to_f64(), dy: dy.to_f64() }) } else { .Pass }
+    }
+}
+
+/// The title of a section, or a line of photos.
+fn grid_row(mut v: ui.View<Msg>, s: State, i: u64) {
+    let height: ui.Sizing = .Fixed { pt: (s.tops[i + 1] - s.tops[i]).to_f32() }
+    match s.rows[i] {
+        .Header(section) => {
+            v.row_ix(i, ui.Box { h: height, align: .Center, pad: ui.Insets.xy(PAD.to_f32(), 0.0) }) { mut v =>
+                section_head(mut v, s, section)
+            }
+        }
+        .Photos { section, from, to } => {
+            // Aligned to its right edge, a row wider than its box sticks out on the left: that is the
+            // horizontal scroll.
+            let right = PAD - s.scroll_x + (to - from).to_f64() * (s.card_w() + GAP) - GAP
+            let cards = ui.Box { w: .Fixed { pt: right.to_f32() }, h: .Fill, gap: GAP.to_f32(), justify: .End }
+            v.row_ix(i, ui.Box { h: height }) { mut v =>
+                if right > 0.0 {
+                    v.row("cards", cards) { mut v =>
+                        for k in from..to { card(mut v, s, s.sections[section].photos[k]) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Round button that floats over the grid.
+fn next_group_button(mut v: ui.View<Msg>, s: State) {
+    let floating = ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 16.0 } }
+    v.col("floating", floating) { mut v =>
+        let round = v.style(ui.Style {
+            radius: 20.0,
+            border_w: 1.0,
+            border: .Some(ink(LINE)),
+            bg: .Some(ink(HOVER)),
+            hover_bg: .Some(ink(LINE)),
+        })
+        let side: ui.Sizing = .Fixed { pt: 40.0 }
+        v.row("next", ui.Box { w: side, h: side, align: .Center, justify: .Center, style: round }) { mut v =>
+            v.on_click(.NextGroup)
+            v.describe_label(s.t(.MainNextGroup))
+            symbol(mut v, "icon", "arrow.down", 15.0, TEXT)
+        }
+    }
+}
+
+fn empty(mut v: ui.View<Msg>, s: State) {
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 14.0, pad: ui.Insets { top: 96.0 } }) { mut v =>
+        if s.cards.is_empty() {
+            if !s.loading {
+                symbol(mut v, "icon", "photo", 40.0, MUTED)
+                ui.kit.button(
+                    mut v,
+                    "open",
+                    s.t(.MenuImportFolder),
+                    ui.kit.ButtonStyle { kind: .Primary, size: .Lg },
+                    .Dark,
+                    .ChooseFolder,
+                )
+            }
+        } else {
+            say(mut v, "text", s.t(.MainEmptyTitle), 13.0, MUTED, ui.FACE_REGULAR)
+            press(mut v, "clear", s.t(.MainEmptyClear), .Secondary, true, .ClearFilters)
+        }
+    }
+}

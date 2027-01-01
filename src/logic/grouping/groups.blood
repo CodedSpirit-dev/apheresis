@@ -1,0 +1,231 @@
+namespace apheresis.grouping
+
+// Reading the groups and correcting them by hand.
+
+/// Sets of present photos whose files are byte for byte the same.
+pub fn exact_duplicate_sets(mut db: bsqlite.Database) -> Vec<Vec<str>> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "exact duplicates",
+        r#"SELECT content_hash, id
+            FROM photos
+            WHERE status = 'present' AND content_hash IN (SELECT content_hash
+            FROM photos
+            WHERE content_hash IS NOT NULL AND status = 'present'
+            GROUP BY content_hash HAVING count(*) > 1)
+            ORDER BY content_hash, id"#,
+        [],
+    )?
+    let sets: Vec<Vec<str>> = []
+    let current = ""
+    for i in 0..rows.rows.len() {
+        let hash = apheresis.db.get_text(rows, i, 0) ?? ""
+        if hash != current {
+            sets.push([])
+            current = hash
+        }
+        sets[sets.len() - 1].push(apheresis.db.get_text(rows, i, 1) ?? "")
+    }
+    sets
+}
+
+/// Groups ordered by their first photo.
+pub fn list_groups(mut db: bsqlite.Database) -> Vec<GroupInfo> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "list groups",
+        r#"SELECT g.id, g.title, g.cover_photo_id, g.kind, p.id
+            FROM group_members gm
+            JOIN groups g ON g.id = gm.group_id
+            JOIN photos p ON p.id = gm.photo_id
+            ORDER BY p.captured_epoch_ms IS NULL, p.captured_epoch_ms, p.file_name, p.id"#,
+        [],
+    )?
+    let index = Map.new<str, u64>()
+    let out: Vec<GroupInfo> = []
+    for i in 0..rows.rows.len() {
+        let id = apheresis.db.get_text(rows, i, 0) ?? ""
+        if !index.contains(id) {
+            index.insert(id.clone(), out.len())
+            out.push(GroupInfo {
+                id: id.clone(),
+                title: apheresis.db.get_text(rows, i, 1) ?? "",
+                cover_photo_id: apheresis.db.get_text(rows, i, 2),
+                kind: apheresis.db.get_text(rows, i, 3) ?? "auto",
+                members: [],
+            })
+        }
+        out[index.lookup(id) ?? 0].members.push(apheresis.db.get_text(rows, i, 4) ?? "")
+    }
+    out
+}
+
+fn insert_member(
+    mut db: bsqlite.Database
+    group_id: str
+    photo_id: str
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "insert member",
+        "INSERT INTO group_members (group_id, photo_id) VALUES (?1, ?2)",
+        [apheresis.db.text(group_id), apheresis.db.text(photo_id)],
+    )?
+}
+
+fn require_row(mut db: bsqlite.Database, sql: str, field: str, id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    if apheresis.db.query(mut db, "check $field", sql, [apheresis.db.text(id)])?.rows.is_empty() {
+        fail apheresis.Error.Invalid { field: field.clone(), detail: "unknown $id" }
+    }
+}
+
+fn require_photo(mut db: bsqlite.Database, id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    require_row(mut db, "SELECT 1 FROM photos WHERE id = ?1", "photo_id", id)?
+}
+
+/// Takes a photo out of its group and records the correction. A group left with one photo
+/// dissolves; otherwise it gets a new cover if it lost its own.
+fn detach(
+    mut db: bsqlite.Database
+    photo_id: str
+    action: str
+    target: Option<str>
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let old_group = group_of(mut db, photo_id)?
+    delete_member(mut db, photo_id)?
+    record_correction(mut db, photo_id, action, if target.is_some() { target } else { old_group })?
+    if old_group is .Some(group_id) {
+        dissolve_if_too_small(mut db, group_id)?
+        replace_lost_cover(mut db, group_id)?
+    }
+}
+
+fn group_of(mut db: bsqlite.Database, photo_id: str) -> Option<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "read membership",
+        "SELECT group_id FROM group_members WHERE photo_id = ?1",
+        [apheresis.db.text(photo_id)],
+    )?
+    apheresis.db.get_text(rows, 0, 0)
+}
+
+fn delete_member(mut db: bsqlite.Database, photo_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "detach",
+        "DELETE FROM group_members WHERE photo_id = ?1",
+        [apheresis.db.text(photo_id)],
+    )?
+}
+
+/// Later analyses read the corrections, so they keep what the user decided.
+fn record_correction(
+    mut db: bsqlite.Database
+    photo_id: str
+    action: str
+    group_id: Option<str>
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "record correction",
+        r#"INSERT INTO group_corrections (photo_id, action, group_id, created_at)
+            VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ','now'))"#,
+        [apheresis.db.text(photo_id), apheresis.db.text(action), apheresis.db.opt_text(group_id)],
+    )?
+}
+
+fn dissolve_if_too_small(mut db: bsqlite.Database, group_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "dissolve group",
+        "DELETE FROM groups WHERE id = ?1 AND (SELECT count(*) FROM group_members WHERE group_id = ?1) < 2",
+        [apheresis.db.text(group_id)],
+    )?
+}
+
+/// The new cover is the first photo by capture time. A cover that is still a member stays.
+fn replace_lost_cover(mut db: bsqlite.Database, group_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "refresh cover",
+        r#"UPDATE groups SET cover_photo_id = (
+                SELECT gm.photo_id
+                FROM group_members gm
+                JOIN photos p ON p.id = gm.photo_id
+                WHERE gm.group_id = ?1
+                ORDER BY p.captured_epoch_ms IS NULL, p.captured_epoch_ms, p.id
+                LIMIT 1)
+            WHERE id = ?1 AND (
+                cover_photo_id IS NULL
+                OR cover_photo_id NOT IN (SELECT photo_id FROM group_members WHERE group_id = ?1))"#,
+        [apheresis.db.text(group_id)],
+    )?
+}
+
+/// Removes the photo from its group and keeps it out of automatic grouping.
+pub fn separate(mut db: bsqlite.Database, photo_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    require_photo(mut db, photo_id)?
+    apheresis.db.script(mut db, "begin separate", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    detach(mut db, photo_id, "separate", .None)?
+    apheresis.db.script(mut db, "commit separate", "COMMIT")?
+}
+
+/// Puts a photo in an existing group, leaving its current one. `action` is `join` or `move`.
+fn attach(
+    mut db: bsqlite.Database
+    photo_id: str
+    group_id: str
+    action: str
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    require_photo(mut db, photo_id)?
+    require_row(mut db, "SELECT 1 FROM groups WHERE id = ?1", "group_id", group_id)?
+    let same = apheresis.db.query(
+        mut db,
+        "read membership",
+        "SELECT 1 FROM group_members WHERE photo_id = ?1 AND group_id = ?2",
+        [apheresis.db.text(photo_id), apheresis.db.text(group_id)],
+    )?
+    if !same.rows.is_empty() { return }
+    apheresis.db.script(mut db, "begin attach", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    detach(mut db, photo_id, action, .Some(group_id.clone()))?
+    insert_member(mut db, group_id, photo_id)?
+    apheresis.db.script(mut db, "commit attach", "COMMIT")?
+}
+
+pub fn join(mut db: bsqlite.Database, photo_id: str, group_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    attach(mut db, photo_id, group_id, "join")?
+}
+
+pub fn move_to(mut db: bsqlite.Database, photo_id: str, group_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    attach(mut db, photo_id, group_id, "move")?
+}
+
+/// Creates a manual group out of two or more photos and returns its id.
+pub fn create_group(
+    mut db: bsqlite.Database
+    photo_ids: Vec<str>
+) -> str needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
+    if photo_ids.len() < 2 {
+        fail apheresis.Error.Invalid { field: "photo_ids", detail: "a group needs at least two photos" }
+    }
+    for p in photo_ids { require_photo(mut db, p)? }
+    let id = apheresis.system.new_id("group id")?
+    apheresis.db.script(mut db, "begin create group", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    let _ = apheresis.db.run(
+        mut db,
+        "create group",
+        r#"INSERT INTO groups (id, kind, cover_photo_id, created_at)
+            VALUES (?1, 'manual', ?2, strftime('%Y-%m-%dT%H:%M:%fZ','now'))"#,
+        [apheresis.db.text(id), apheresis.db.text(photo_ids[0])],
+    )?
+    for p in photo_ids {
+        detach(mut db, p, "join", .Some(id.clone()))?
+        insert_member(mut db, id, p)?
+    }
+    apheresis.db.script(mut db, "commit create group", "COMMIT")?
+    id
+}

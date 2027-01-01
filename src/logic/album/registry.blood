@@ -1,0 +1,123 @@
+namespace apheresis.registry
+
+/// Where the albums are, plus app preferences. Photos, stars and groups live only in each
+/// album's own `album.sqlite`. Same `registry.json` as the Rust version.
+@derive(std.Json)
+pub struct Registry {
+    pub albums: Vec<Entry> = []
+    pub preferences: Preferences = Preferences {}
+}
+
+@derive(std.Json)
+pub struct Entry {
+    pub id: str
+    /// Display name; may differ from the folder name.
+    pub name: str
+    /// Album folder, the one with `album.sqlite`.
+    pub path: str
+    /// File with its previews, where the user chose; empty until then.
+    pub previews: str = ""
+}
+
+@derive(std.Json)
+pub struct Preferences {
+    /// Initial similarity threshold for new albums (0-100).
+    pub default_similarity_pct: i64 = 75
+    pub dark_theme: bool = true
+}
+
+fn file(dir: str) -> str { std.path.join(dir, "registry.json") }
+
+/// A missing file is an empty registry with default preferences.
+pub fn load(dir: str) -> Registry needs { std.sys.Fs } fails { apheresis.Error } {
+    let path = file(dir)
+    try {
+        if !std.sys.Fs.exists(path)? { return Registry {} }
+        std.json.decode<Registry>(std.sys.Fs.read_text(path)?)?
+    } catch {
+        std.sys.IoError { path, kind } => fail apheresis.Error.Io {
+            path: path.clone(),
+            detail: std.sys.IoKind.message(kind),
+        }
+        _ => fail apheresis.Error.Invalid { field: "registry", detail: "registry.json is not valid" }
+    }
+}
+
+pub fn Registry.save(r: Registry, dir: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let text = std.json.encode_pretty(r)
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write_atomic(file(dir), text)?
+    } catch { e => fail apheresis.Error.io(e) }
+}
+
+pub fn Registry.add(mut r: Registry, entry: Entry) fails { apheresis.Error } {
+    for a in r.albums {
+        if a.id == entry.id || a.path == entry.path { fail apheresis.Error.AlbumExists { root: entry.path.clone() } }
+    }
+    r.albums.push(entry.clone())
+}
+
+/// The album kept in that folder.
+pub fn Registry.at(r: Registry, path: str) -> Option<Entry> {
+    for a in r.albums { if a.path == path { return .Some(a.clone()) } }
+    .None
+}
+
+/// Forgets an album. Never deletes photos, and says whether it was registered.
+pub fn Registry.remove(mut r: Registry, id: str) -> bool {
+    let kept: Vec<Entry> = []
+    for a in r.albums { if a.id != id { kept.push(a.clone()) } }
+    let removed = kept.len() != r.albums.len()
+    r.albums = kept
+    removed
+}
+
+pub fn Registry.rename(mut r: Registry, id: str, name: str) fails { apheresis.Error } {
+    for i in 0..r.albums.len() {
+        if r.albums[i].id == id {
+            r.albums[i].name = name.clone()
+            return
+        }
+    }
+    fail apheresis.Error.Invalid { field: "album", detail: "$id is not in the registry" }
+}
+
+/// Endings of the data folder in earlier versions, the most recent first.
+const FORMER_ENDINGS: [str; 2] = [".apheresis", ".frame"]
+
+/// Data folder of an earlier version, beside the current one. Only one with albums counts.
+pub fn former_data(current: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(parent) = (try std.path.parent(current)).ok() else { return .None }
+    let entries = (try std.sys.Fs.list(parent)).ok() ?? []
+    for ending in FORMER_ENDINGS {
+        for e in entries {
+            if e.kind is .Dir && e.name.ends_with(ending) {
+                let folder = "$parent/${e.name}"
+                if (try load(folder)).ok() is .Some(r) && !r.albums.is_empty() { return .Some(folder) }
+            }
+        }
+    }
+    .None
+}
+
+/// Brings the data kept under the former name of the program, albums included, and returns the
+/// folder to use. If it cannot be moved now, it is used where it is and tried again next time.
+pub fn adopt(old: str, new: str) -> str needs { std.sys.Fs } {
+    if !((try std.sys.Fs.exists(new)).ok() ?? true) && ((try std.sys.Fs.exists(old)).ok() ?? false) {
+        if (try std.sys.Fs.rename(old, new)).is_err() { return old.clone() }
+    }
+    // The registry keeps whole paths. An interrupted change is finished at the next start.
+    if (try load(new)).ok() is .Some(found) {
+        let r = found
+        let moved = false
+        for i in 0..r.albums.len() {
+            if r.albums[i].path.starts_with("$old/") {
+                r.albums[i].path = "$new${r.albums[i].path[old.len()..]}"
+                moved = true
+            }
+        }
+        if moved { let _ = try r.save(new) }
+    }
+    new.clone()
+}

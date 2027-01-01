@@ -1,0 +1,127 @@
+namespace apheresis.app
+
+// What the window asks for and what the user does.
+
+/// Work for the main loop.
+pub enum Out {
+    Session(apheresis.session.Cmd)
+    Large(apheresis.session.LargeRequest)
+    Model(apheresis.session.ModelCmd)
+    CancelModel
+    Advise(Vec<apheresis.session.ThumbRequest>)
+    Crop(apheresis.session.CropOrder)
+    CancelCrops
+    ChooseFolder(apheresis.session.Purpose)
+    SavePreference { name: str, value: str }
+    ForgetHd
+}
+
+pub enum Msg {
+    Resized(ui.WindowInfo)
+    ToggleMenu(Menu)
+    ToggleMulti
+    TogglePicker(Picker)
+    CloseMenu
+    Quit
+    ChooseFolder
+    RegeneratePreviews
+    OpenAlbum(str)
+    CancelLoad
+    OpenSettings
+    CloseSettings
+    SetLanguage(LangChoice)
+    ToggleHd
+    SetHdLimit(u64)
+    ForgetHd
+    SetEngine(bool)
+    SetEffort(u64)
+    PickStars(Vec<str>)
+    SetView(SessionView)
+    SetQuick(Quick)
+    SetFolder(str)
+    SetSimilarity(i64)
+    /// Sent a moment after the last move of the slider.
+    Analyze(u64)
+    PickFilter { field: apheresis.filters.Field, value: str, additive: bool }
+    ClearFilter(apheresis.filters.Field)
+    ClearFilters
+    Scroll { dx: f64, dy: f64 }
+    ScrollSide(f64)
+    DragBar { bar: Bar, at: f64, start: bool }
+    SetPhotoSize(f64)
+    /// Sent a moment after the last move of its slider.
+    KeepPhotoSize(u64)
+    SetAlbumName(str)
+    ChoosePlace
+    CreateAlbum
+    ClosePlace
+    NextGroup
+    Activate(str)
+    Mark(str)
+    Rate { id: str, stars: i64 }
+    ToggleDiscard(str)
+    RateActive(i64)
+    DiscardActive
+    Step(bool)
+    Undo
+    Redo
+    MarkAll
+    ClearMarks
+    GroupMarked
+    SeparateMarked
+    Compare
+    CloseCompare
+    ToggleLink
+    SetCrop(str)
+    ToggleOnlyMarked
+    OpenCutter
+    CloseCutter
+    LoadCut(u64)
+    CutStep(bool)
+    CutRatio(str)
+    PickRatio(str)
+    CutDown { x: f64, y: f64 }
+    CutMove { x: f64, y: f64 }
+    CutUp
+    CutNudge { dx: f64, dy: f64 }
+    CutSize(f64)
+    CutScale(f64)
+    CutReset
+    KeepFraming(u64)
+    ExportCuts
+    CancelCuts
+    OpenRenamer
+    CloseRenamer
+    SetPattern(str)
+    /// Sent a moment after the last change of the pattern.
+    PlanRename(u64)
+    Rename
+    UndoRename
+    ResetViews
+    ZoomTo(f64)
+    ZoomBy(f64)
+    FitWindow
+    ActualPixels
+    PaneDown { pane: u64, x: f64, y: f64 }
+    PaneMove { pane: u64, x: f64, y: f64 }
+    PaneUp
+    PaneWheel { pane: u64, x: f64, y: f64, factor: f64 }
+    PanActive { dx: f64, dy: f64 }
+    OpenEditor
+    CloseEditor
+    SetField { at: u64, value: str }
+    SetMode { at: u64, mode: apheresis.form.Mode }
+    SetDestination(apheresis.export.Destination)
+    ApplyEdits
+    Save { force: bool }
+    SavePending
+    OpenSuggest
+    CloseSuggest
+    SetModelUrl(str)
+    CheckModel(u64)
+    Download
+    CancelDownload
+    RunSuggest
+    Accept(str)
+    AcceptAll
+}

@@ -1,0 +1,107 @@
+namespace apheresis.exif
+
+// The TIFF structure that holds EXIF, found inside each supported format.
+
+/// One TIFF directory entry; `at` is the offset of its value bytes.
+@derive(Copy)
+pub struct Entry {
+    pub ifd: u8
+    pub tag: u64
+    pub kind: u64
+    pub count: u64
+    pub at: u64
+}
+
+pub struct Tiff {
+    pub start: u64
+    pub little: bool
+    pub entries: Vec<Entry>
+}
+
+fn type_size(kind: u64) -> u64 {
+    match kind {
+        1 | 2 | 6 | 7 => 1
+        3 | 8 => 2
+        4 | 9 | 11 => 4
+        5 | 10 | 12 => 8
+        _ => 0
+    }
+}
+
+fn read_ifd(data: [u8], mut tiff: Tiff, offset: u64, ifd: u8) -> u64 {
+    if offset > data.len() { return 0 }
+    let at = tiff.start + offset
+    let count = apheresis.uint_at(data, at, 2, tiff.little) ?? 0
+    for i in 0..count {
+        let e = at + 2 + i * 12
+        let tag = apheresis.uint_at(data, e, 2, tiff.little) ?? 0
+        let kind = apheresis.uint_at(data, e + 2, 2, tiff.little) ?? 0
+        let n = apheresis.uint_at(data, e + 4, 4, tiff.little) ?? 0
+        let size = type_size(kind) * n
+        if size == 0 { continue }
+        let value = if size <= 4 { e + 8 } else { tiff.start + (apheresis.uint_at(data, e + 8, 4, tiff.little) ?? 0) }
+        if size > data.len() || value > data.len() - size { continue }
+        tiff.entries.push(Entry { ifd, tag, kind, count: n, at: value })
+    }
+    apheresis.uint_at(data, at + 2 + count * 12, 4, tiff.little) ?? 0
+}
+
+fn is_tiff(data: [u8], at: u64) -> bool {
+    if data.len() < 8 || at > data.len() - 8 { return false }
+    let head = data[at..at + 4]
+    head.eq(b"II*\x00") || head.eq(b"MM\x00*")
+}
+
+/// Offset of the TIFF block inside a TIFF/EP, JPEG, PNG or WEBP file.
+pub fn find_tiff(data: [u8]) -> Option<u64> {
+    if is_tiff(data, 0) { return .Some(0) }
+    if data.len() < 16 { return .None }
+    if data[0] == 0xFF && data[1] == 0xD8 { return find_in_jpeg(data) }
+    if data[0..4].eq(b"\x89PNG") { return find_in_chunks(data, 8, b"eXIf", false) }
+    if data[0..4].eq(b"RIFF") && data[8..12].eq(b"WEBP") { return find_in_chunks(data, 12, b"EXIF", true) }
+    .None
+}
+
+fn find_in_jpeg(data: [u8]) -> Option<u64> {
+    let at: u64 = 2
+    while at + 4 <= data.len() && data[at] == 0xFF {
+        let marker = data[at + 1]
+        if marker == 0xDA || marker == 0xD9 { return .None }
+        let size = apheresis.uint_at(data, at + 2, 2, false) ?? 0
+        if size < 2 { return .None }
+        if marker == 0xE1 && at + 10 <= data.len() && data[at + 4..at + 10].eq(b"Exif\x00\x00") {
+            return if is_tiff(data, at + 10) { .Some(at + 10) } else { .None }
+        }
+        at += 2 + size
+    }
+    .None
+}
+
+fn find_in_chunks(data: [u8], from: u64, name: [u8], riff: bool) -> Option<u64> {
+    let at = from
+    while at + 8 <= data.len() {
+        let size = apheresis.uint_at(data, if riff { at + 4 } else { at }, 4, riff) ?? 0
+        let tag = if riff { at } else { at + 4 }
+        if data[tag..tag + 4].eq(name) {
+            let body = at + 8
+            if is_tiff(data, body) { return .Some(body) }
+            // Some WEBP writers keep the JPEG `Exif\0\0` prefix.
+            return if is_tiff(data, body + 6) { .Some(body + 6) } else { .None }
+        }
+        at += if riff { 8 + size + size % 2 } else { 12 + size }
+    }
+    .None
+}
+
+/// Parses IFD0, its Exif directory and IFD1. `.None` when the file carries no EXIF.
+pub fn parse(data: [u8]) -> Option<Tiff> {
+    let .Some(start) = find_tiff(data) else { return .None }
+    let little = data[start] == 'I'
+    let tiff = Tiff { start, little, entries: [] }
+    let next = read_ifd(data, mut tiff, apheresis.uint_at(data, start + 4, 4, little) ?? 0, 0)
+    let exif_at = integer(data, tiff, EXIF_IFD, 0)
+    if exif_at is .Some(offset) { let _ = read_ifd(data, mut tiff, offset.to_u64(), 0) }
+    if integer(data, tiff, GPS_IFD, 0) is .Some(offset) { let _ = read_ifd(data, mut tiff, offset.to_u64(), 0) }
+    if next != 0 { let _ = read_ifd(data, mut tiff, next, 1) }
+    .Some(tiff)
+}

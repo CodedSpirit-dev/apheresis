@@ -1,0 +1,31 @@
+namespace apheresis.app
+
+// State of the renaming dialog.
+
+pub struct Renamer {
+    pub open: bool = false
+    pub ids: Vec<str> = []
+    pub pattern: str = ""
+    pub plan: apheresis.rename.Plan = apheresis.rename.Plan {}
+    /// Plans asked for and not answered yet.
+    pub asked: u64 = 0
+    /// The pattern changed after the last plan was asked for.
+    pub stale: bool = false
+    pub busy: bool = false
+    pub done: str = ""
+    pub errors: Vec<str> = []
+}
+
+/// Whether the list on screen is what would happen now.
+pub fn Renamer.ready(r: Renamer) -> bool { !r.stale && r.asked == 0 && !r.busy }
+
+/// Photos to rename: the marked ones, or all the ones shown.
+pub fn State.rename_targets(s: State) -> Vec<str> {
+    let marks = s.marks()
+    if !marks.is_empty() { return marks }
+    let out: Vec<str> = []
+    for x in s.sections { for i in x.photos { out.push(s.cards[i].id.clone()) } }
+    out
+}
+
+pub fn State.can_rename(s: State) -> bool { s.album.is_some() && !s.loading && !s.cards.is_empty() }

@@ -1,0 +1,317 @@
+namespace apheresis.app
+
+// Side panel: album, views, similarity, filters and metadata.
+
+fn quick_text(s: State, q: Quick) -> str {
+    match q {
+        .All => s.t(.SidebarQuickAll)
+        .Unreviewed => s.t(.SidebarQuickUnreviewed)
+        .Reviewed => s.t(.SidebarQuickReviewed)
+        .Grouped => s.t(.SidebarQuickGrouped)
+        .Ungrouped => s.t(.SidebarQuickUngrouped)
+        .Duplicates => s.t(.SidebarQuickDuplicates)
+    }
+}
+
+fn field_text(s: State, f: apheresis.filters.Field) -> str {
+    match f {
+        .Camera => s.t(.FiltersCamera)
+        .Lens => s.t(.FiltersLens)
+        .Rating => s.t(.FiltersRating)
+        .Iso => s.t(.FiltersIso)
+        .Aperture => s.t(.FiltersAperture)
+        .Exposure => s.t(.FiltersExposure)
+        .Date => s.t(.FiltersDate)
+        .Format => s.t(.FiltersFormat)
+    }
+}
+
+/// Filter value in words; camera and lens names are shown as they are.
+fn value_text(s: State, f: apheresis.filters.Field, value: str) -> str {
+    if value == apheresis.filters.NO_DATA { return s.t(.CommonNoData) }
+    if f != .Rating { return value.clone() }
+    if value == "0" { return s.t(.FiltersRatingZero) }
+    let n = (try std.text.parse_u64(value)).ok() ?? 0
+    let stars = ""
+    for _ in 0..std.num.min(n, 5) { stars = "$stars★" }
+    "$value · $stars"
+}
+
+fn nav(mut v: ui.View<Msg>, key: str, icon: str, label: str, count: u64, active: bool, move msg: Option<Msg>) {
+    let st = v.style(ui.Style {
+        radius: 6.0,
+        bg: .Some(if active { ink(LINE) } else { ink(PANEL) }),
+        hover_bg: .Some(if msg is .Some(_) { ink(HOVER) } else { ink(PANEL) }),
+        pad: ui.Insets.xy(12.0, 0.0),
+    })
+    v.row(key, ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 10.0, style: st }) { mut v =>
+        if move msg is .Some(m) { v.on_click(move m) }
+        symbol(mut v, "icon", icon, 14.0, TEXT)
+        say(mut v, "label", label, 13.0, TEXT, ui.FACE_REGULAR)
+        v.space()
+        say(mut v, "count", "$count", 12.0, MUTED, ui.FACE_REGULAR)
+    }
+}
+
+fn small(mut v: ui.View<Msg>, key: str, text: str) { say(mut v, key, text, 12.0, MUTED, ui.FACE_REGULAR) }
+
+fn session_views(mut v: ui.View<Msg>, s: State) {
+    small(mut v, "session", s.t(.SidebarSession))
+    v.col("views", ui.Box { gap: 2.0 }) { mut v =>
+        nav(
+            mut v,
+            "selection",
+            "photo",
+            s.t(.SidebarSelection),
+            s.cards.len() - s.discarded,
+            s.view == .Selection,
+            .Some(.SetView(.Selection)),
+        )
+        nav(
+            mut v,
+            "favorites",
+            "star",
+            s.t(.SidebarFavorites),
+            s.favorites,
+            s.view == .Favorites,
+            .Some(.SetView(.Favorites)),
+        )
+        nav(
+            mut v,
+            "discarded",
+            "trash",
+            s.t(.SidebarDiscarded),
+            s.discarded,
+            s.view == .Discarded,
+            .Some(.SetView(.Discarded)),
+        )
+    }
+    small(mut v, "quick-label", s.t(.SidebarQuickTitle))
+    let names: Vec<str> = [(quick_text(s, q)) for q in QUICKS]
+    let at: u64 = 0
+    for i in 0..QUICKS.len() { if QUICKS[i] == s.quick { at = i } }
+    picker(mut v, "quick", s, .Quick, s.t(.SidebarQuickTitle), names, .Some(at), "", |i| .SetQuick(QUICKS[i]))
+    if s.folders.len() > 1 {
+        small(mut v, "origin-label", s.t(.SidebarQuickOrigin))
+        let folders: Vec<str> = [s.t(.SidebarQuickAllFolders)]
+        let current: u64 = 0
+        for i in 0..s.folders.len() {
+            folders.push(apheresis.folder_name(s.folders[i]))
+            if s.folders[i] == s.folder { current = i + 1 }
+        }
+        picker(
+            mut v,
+            "origin",
+            s,
+            .Folder,
+            s.t(.SidebarQuickOrigin),
+            folders,
+            .Some(current),
+            "",
+            |i| .SetFolder(if i == 0 { "" } else { s.folders[i - 1].clone() }),
+        )
+    }
+    star_filter(mut v, s)
+}
+
+fn similarity(mut v: ui.View<Msg>, s: State) {
+    v.row("similarity-head", ui.Box { align: .Center }) { mut v =>
+        say(mut v, "title", s.t(.SidebarSimilarity), 13.0, TEXT, ui.FACE_MEDIUM)
+        v.space()
+        say(mut v, "value", "${s.similarity} %", 13.0, AMBER, ui.FACE_SEMIBOLD)
+    }
+    let spec = ui.kit.SliderSpec { min: 0.0, max: 100.0, step: 1.0, width: 268.0, disabled: s.album.is_none() }
+    ui.kit.slider(
+        mut v,
+        "similarity",
+        s.t(.SidebarSimilarityHint),
+        s.similarity.to_f32(),
+        spec,
+        .Dark,
+        |x| .SetSimilarity((x + 0.5).to_i64()),
+    )
+    if s.analysis is .Some(c) {
+        small(mut v, "similarity-help", s.t1(.SidebarAnalyzing, "done", "${c.done}").replace("{total}", "${c.total}"))
+    } else {
+        small(mut v, "similarity-help", s.t1(.SidebarGroups, "n", "${s.groups.len()}"))
+    }
+}
+
+fn filter_picker(mut v: ui.View<Msg>, s: State, ix: u64) {
+    let f = apheresis.filters.FIELDS[ix]
+    let label = field_text(s, f)
+    let selected = s.filters.get(f)
+    let open = s.picker == .Some(.Filter(f))
+    let shown = match selected.len() {
+        0 => s.t(.FiltersAll)
+        1 => value_text(s, f, selected[0])
+        n => s.t1(.FiltersSelectedN, "n", "$n")
+    }
+    v.col_at("filter", ix, ui.Box { gap: 6.0 }) { mut v =>
+        small(mut v, "label", label)
+        picker_trigger(mut v, s.t1(.FiltersFilterBy, "field", label), shown, selected.is_empty(), open, .Filter(f))
+        if open {
+            let st = option_list(mut v)
+            v.col("options", ui.Box { style: st }) { mut v =>
+                v.row(
+                    "mode",
+                    ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets { left: 8.0 } },
+                ) { mut v =>
+                    small(mut v, "hint", s.t(.SidebarFiltersHint))
+                    v.space()
+                    press(
+                        mut v,
+                        "multi",
+                        s.t(.FiltersMulti),
+                        if s.multi { .Primary } else { .Ghost },
+                        true,
+                        .ToggleMulti,
+                    )
+                }
+                option_row(mut v, 1000000, s.t(.FiltersAll), selected.is_empty(), .ClearFilter(f))
+                for i in 0..s.options[ix].len() {
+                    let value = s.options[ix][i]
+                    option_row(
+                        mut v,
+                        i,
+                        value_text(s, f, value),
+                        selected.contains(value),
+                        .PickFilter { field: f, value: value.clone(), additive: s.multi },
+                    )
+                    // Ctrl and a click adds to the selection, like the Multi mode.
+                    v.on_input_masked(ui.InputMask.of(.Down)) { move ev =>
+                        if ev.mods.cmd {
+                            .Send(Msg.PickFilter { field: f, value: value.clone(), additive: true })
+                        } else {
+                            .Pass
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn filters(mut v: ui.View<Msg>, s: State) {
+    let n = s.limits()
+    v.row("filters-head", ui.Box { align: .Center }) { mut v =>
+        say(mut v, "title", s.t(.SidebarFilters), 13.0, TEXT, ui.FACE_MEDIUM)
+        v.space()
+        press(
+            mut v,
+            "clear",
+            if n > 0 { s.t1(.SidebarClearN, "n", "$n") } else { s.t(.SidebarClear) },
+            .Ghost,
+            n > 0,
+            .ClearFilters,
+        )
+    }
+    if s.options.len() == apheresis.filters.FIELDS.len() {
+        // The stars have their own filter above.
+        for i in 0..apheresis.filters.FIELDS.len() {
+            if apheresis.filters.FIELDS[i] != .Rating { filter_picker(mut v, s, i) }
+        }
+    }
+}
+
+fn meta_row(mut v: ui.View<Msg>, ix: u64, label: str, value: Option<str>, none: str) {
+    let known = value is .Some(x) && x.trim() != ""
+    v.row_at("meta", ix, ui.Box { gap: 12.0, align: .Start }) { mut v =>
+        say(mut v, "label", label, 12.0, MUTED, ui.FACE_REGULAR)
+        let st = v.style(ui.Style {
+            font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+            color: .Some(ink(if known { TEXT } else { MUTED })),
+            text_align: .Some(.Right),
+        })
+        v.text_box("value", if known { value ?? none } else { none }, .Fill, .Fixed { pt: 16.0 }, st)
+    }
+}
+
+pub fn origin_text(s: State, origin: str) -> Option<str> {
+    match origin {
+        "embedded-jpeg" => .Some(s.t(.MetaPreviewEmbedded))
+        "native" => .Some(s.t(.MetaPreviewNative))
+        "raw-develop" => .Some(s.t(.MetaPreviewDeveloped))
+        _ => .None
+    }
+}
+
+fn dimensions(i: apheresis.card.Info) -> Option<str> {
+    if i.width is .Some(w) && i.height is .Some(h) { .Some("$w × $h") } else { .None }
+}
+
+fn metadata(mut v: ui.View<Msg>, s: State) {
+    say(mut v, "metadata-title", s.t(.SidebarMetadata), 13.0, TEXT, ui.FACE_MEDIUM)
+    let .Some(at) = s.active_at() else {
+        paragraph(mut v, "metadata-none", s.t(.SidebarMetadataPrompt), MUTED)
+        return
+    }
+    let c = s.cards[at]
+    let i = c.info
+    let none = s.t(.CommonNoData)
+    let iso: Option<str> = if i.iso is .Some(n) { .Some("$n") } else { .None }
+    let zone: Option<str> = if i.captured_at is .Some(_) {
+        .Some(s.t(if i.tz_known { .MetaTzKnown } else { .MetaTzUnknown }))
+    } else {
+        .None
+    }
+    say_in(mut v, "metadata-file", c.file, 13.0, TEXT, ui.FACE_MEDIUM, .Fixed { pt: 18.0 })
+    v.col("metadata", ui.Box { gap: 6.0 }) { mut v =>
+        meta_row(mut v, 0, s.t(.MetaCamera), i.camera, none)
+        meta_row(mut v, 1, s.t(.MetaLens), i.lens, none)
+        meta_row(mut v, 2, s.t(.MetaIso), iso, none)
+        meta_row(mut v, 3, s.t(.MetaAperture), i.aperture_label, none)
+        meta_row(mut v, 4, s.t(.MetaExposure), i.exposure_label, none)
+        meta_row(mut v, 5, s.t(.MetaDimensions), dimensions(i), none)
+        meta_row(mut v, 6, s.t(.MetaCaptureDate), i.captured_at, none)
+        meta_row(mut v, 7, s.t(.MetaTimezone), zone, none)
+        meta_row(
+            mut v,
+            8,
+            s.t(.MetaRating),
+            .Some(if c.rating > 0 { "${c.rating} / 5" } else { s.t(.PhotoNotRated) }),
+            none,
+        )
+        meta_row(mut v, 9, s.t(.MetaPreview), origin_text(s, i.preview_origin), none)
+    }
+}
+
+fn sidebar(mut v: ui.View<Msg>, s: State) {
+    let st = v.style(ui.Style { bg: .Some(ink(PANEL)), pad: ui.Insets { left: 11.0, top: 12.0, right: 6.0, bottom: 24.0 } })
+    let whole = v.style(ui.Style { bg: .Some(ink(PANEL)), clip_children: true })
+    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: (0.0 - s.side_scroll).to_f32(), sticky: .None, count: 1 }
+    v.row("side", ui.Box { w: .Fixed { pt: SIDE_W.to_f32() - 1.0 }, h: .Fill, style: whole }) { mut v =>
+        v.list("side-list", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
+            v.col("side-content", ui.Box { gap: 10.0, style: st }) { mut v =>
+                let names: Vec<str> = [(a.name.clone()) for a in s.albums]
+                let at: Option<u64> = .None
+                if s.album is .Some(open) {
+                    for i in 0..s.albums.len() { if s.albums[i].id == open.id { at = .Some(i) } }
+                }
+                picker(
+                    mut v,
+                    "album",
+                    s,
+                    .Album,
+                    s.t(.SidebarActiveAlbum),
+                    names,
+                    at,
+                    s.t(.SidebarActiveAlbum),
+                    |i| .OpenAlbum(s.albums[i].id.clone()),
+                )
+                nav(mut v, "albums", "folder", s.t(.SidebarAlbums), s.albums.len(), false, .None)
+                session_views(mut v, s)
+                line(mut v, "l1")
+                similarity(mut v, s)
+                line(mut v, "l2")
+                filters(mut v, s)
+                line(mut v, "l3")
+                metadata(mut v, s)
+            }
+        }
+        scroll_bar(mut v, "side-bar", s, .Side, s.t(.ScrollSide))
+        v.on_input_masked(ui.InputMask.of(.Wheel)) { move ev =>
+            if ev.kind is .Wheel { dx: _, dy, .. } { .Send(Msg.ScrollSide(dy.to_f64())) } else { .Pass }
+        }
+    }
+}

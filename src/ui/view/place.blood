@@ -1,0 +1,22 @@
+namespace apheresis.app
+
+// Where the previews of an album are kept.
+
+fn place(mut v: ui.View<Msg>, s: State) {
+    let p = s.place
+    modal(mut v, "place", s.t(.PlaceTitle), 560.0, s.win.h - 120.0, .ClosePlace) { mut v =>
+        paragraph(mut v, "about", s.t(.PlaceAbout), MUTED)
+        say_in(mut v, "folder", p.folder, 12.0, TEXT, ui.FACE_REGULAR, .Hug)
+        say(mut v, "name-label", s.t(.PlaceName), 12.0, TEXT, ui.FACE_MEDIUM)
+        input(mut v, "name", s.t(.PlaceName), p.name, p.name.trim().is_empty(), |move text| .SetAlbumName(move text))
+        say(mut v, "place-label", s.t(.PlaceFolder), 12.0, TEXT, ui.FACE_MEDIUM)
+        v.row("where", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+            say_in(mut v, "path", p.place, 12.0, MUTED, ui.FACE_REGULAR, .Hug)
+            press(mut v, "choose", s.t(.PlaceChoose), .Secondary, true, .ChoosePlace)
+        }
+        v.row("buttons", ui.Box { gap: 8.0, justify: .End }) { mut v =>
+            press(mut v, "cancel", s.t(.PlaceCancel), .Ghost, true, .ClosePlace)
+            press(mut v, "create", s.t(.PlaceCreate), .Primary, p.ready(), .CreateAlbum)
+        }
+    }
+}

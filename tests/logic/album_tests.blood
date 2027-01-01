@@ -1,0 +1,103 @@
+namespace apheresis.album
+
+test "create leaves layout, schema and the initial threshold" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-create")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.path.join(tmp.path(), "session")
+        let a = create(root, "Milo · tarde en el parque")?
+        defer Album.close(move a)
+        assert std.sys.Fs.exists(db_file(root))?
+        assert a.id.len() == 36
+        assert std.sys.Fs.exists(cache_dir(root))?
+        assert std.sys.Fs.exists(meta_dir(root))?
+        assert (apheresis.db.setting(mut a.db, "similarity_pct")? ?? "") == "75"
+        assert apheresis.db.user_version(mut a.db)? == apheresis.db.SCHEMA_VERSION
+    }
+}
+
+test "settings persist across reopen without queueing metadata" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-settings")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.path.join(tmp.path(), "session")
+        let first = create(root, "settings")?
+        let stored = try apheresis.db.set_setting(mut first.db, "crop_ratio", "9:16")
+        let id = first.id.clone()
+        first.close()
+        assert stored.is_ok()
+        let again = open(root)?
+        defer Album.close(move again)
+        assert again.id == id
+        assert again.name == "settings"
+        assert (apheresis.db.setting(mut again.db, "crop_ratio")? ?? "") == "9:16"
+        let rows = apheresis.db.query(mut again.db, "pending", "SELECT count(*) FROM pending_writes", [])?
+        assert (apheresis.db.get_int(rows, 0, 0) ?? 99) == 0
+    }
+}
+
+test "a second open is rejected while the album is in use" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-lock")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.path.join(tmp.path(), "s")
+        let a = create(root, "A")?
+        defer Album.close(move a)
+        let refused = try { open(root)?.close(); false } catch { apheresis.Error.AlbumInUse { .. } => true, _ => false }
+        assert refused
+    }
+}
+
+test "a broken album fails on its own" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-broken")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let bad = std.path.join(tmp.path(), "bad")
+        std.sys.Fs.make_dir_all(bad)?
+        std.sys.write_text(db_file(bad), "not sqlite")?
+        let refused = try { open(bad)?.close(); false } catch { apheresis.Error.NotAnAlbum { .. } => true, _ => false }
+        assert refused
+    }
+}
+
+test "a backup restores the saved state and ignores a stale log" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-backup")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.path.join(tmp.path(), "s")
+        let copy = std.path.join(tmp.path(), "snapshot.sqlite")
+        let a = create(root, "Session")?
+        let steps = try {
+            apheresis.db.set_setting(mut a.db, "similarity_pct", "80")?
+            let _ = apheresis.importer.register_root(mut a.db, "/photos/one")?
+            a.backup_to(copy)?
+            apheresis.db.set_setting(mut a.db, "similarity_pct", "15")?
+        }
+        let twice = try a.backup_to(copy)
+        a.close()
+        assert steps.is_ok()
+        assert twice.is_err()
+        std.sys.write_text("${db_file(root)}-wal", "stale")?
+        restore(copy, root)?
+        assert (primary_root(root)? ?? "") == "/photos/one"
+        let again = open(root)?
+        defer Album.close(move again)
+        assert (apheresis.db.setting(mut again.db, "similarity_pct")? ?? "") == "80"
+        assert again.name == "Session"
+    }
+}
+
+test "a file that is not a backup leaves the album alone" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-restore-bad")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.path.join(tmp.path(), "s")
+        create(root, "Session")?.close()
+        let bad = std.path.join(tmp.path(), "bad.sqlite")
+        std.sys.write_text(bad, "not a backup")?
+        assert (try restore(bad, root)).is_err()
+        let again = open(root)?
+        defer Album.close(move again)
+        assert again.name == "Session"
+    }
+}

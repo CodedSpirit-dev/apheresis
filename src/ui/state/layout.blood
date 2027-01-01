@@ -1,0 +1,188 @@
+namespace apheresis.app
+
+// Sections, rows and geometry of the grid, in points.
+
+@derive(Copy, Eq)
+pub enum SectionKind { Similar, Ungrouped, AllShots }
+
+pub struct Section {
+    pub kind: SectionKind
+    /// Photos of the section in the current view, before the filters.
+    pub total: u64
+    /// Positions in `cards`.
+    pub photos: Vec<u64>
+}
+
+/// One line of the grid.
+@derive(Copy)
+pub enum Row { Header(u64), Photos { section: u64, from: u64, to: u64 } }
+
+pub const TOP_H: f64 = 56.0
+pub const SIDE_W: f64 = 300.0
+pub const HEAD_H: f64 = 156.0
+pub const PAD: f64 = 32.0
+pub const GAP: f64 = 16.0
+pub const CARD_TEXT_H: f64 = 66.0
+pub const SECTION_H: f64 = 56.0
+/// Strip under the grid, and the part of it for the size of the photos.
+pub const STRIP_H: f64 = 32.0
+pub const SIZE_W: f64 = 236.0
+/// Photos around the screen that can have their picture on the graphics card.
+const MAX_NEAR: f64 = 190.0
+
+/// Width of the grid between its bar and the edge of the window.
+pub fn State.grid_w(s: State) -> f64 {
+    let w = s.win.w.to_f64() - SIDE_W - apheresis.scroll.BAR
+    if w < 1.0 { 1.0 } else { w }
+}
+
+/// Columns and width of the photos. On a huge screen the smallest sizes grow until the pictures fit
+/// on the graphics card.
+fn State.fit(s: State) -> (u64, f64) {
+    let wanted = s.photo_w
+    loop {
+        let (n, w) = apheresis.scroll.columns(s.grid_w() - PAD * 2.0, GAP, wanted)
+        let rows = s.grid_h() / (w / 1.5 + CARD_TEXT_H + GAP) + 4.0
+        if n <= 2 || n.to_f64() * rows <= MAX_NEAR { return (n, w) }
+        wanted += 10.0
+    }
+}
+
+pub fn State.columns(s: State) -> u64 { s.fit().0 }
+pub fn State.card_w(s: State) -> f64 { s.fit().1 }
+pub fn State.image_h(s: State) -> f64 { (s.card_w() / 1.5).floor() }
+
+pub fn State.grid_h(s: State) -> f64 {
+    let h = s.win.h.to_f64() - TOP_H - HEAD_H - STRIP_H
+    if h < 1.0 { 1.0 } else { h }
+}
+
+fn State.row_h(s: State, r: Row) -> f64 {
+    match r { .Header(_) => SECTION_H, .Photos { .. } => s.image_h() + CARD_TEXT_H + GAP }
+}
+
+/// Rows on screen, as a half-open range.
+pub fn State.shown_rows(s: State) -> (u64, u64) {
+    let first: u64 = 0
+    while first + 1 < s.rows.len() && s.tops[first + 1] <= s.scroll { first += 1 }
+    let end = first
+    while end < s.rows.len() && s.tops[end] < s.scroll + s.grid_h() { end += 1 }
+    (first, end)
+}
+
+/// Photos whose thumbnail is worth having: the ones on screen and one row around them.
+pub fn State.near_photos(s: State) -> Vec<u64> {
+    let (first, end) = s.shown_rows()
+    let from = if first > 0 { first - 1 } else { 0 }
+    let to = std.num.min(end + 1, s.rows.len())
+    let out: Vec<u64> = []
+    for i in from..to {
+        if s.rows[i] is .Photos { section, from: a, to: b } {
+            for k in a..b { out.push(s.sections[section].photos[k]) }
+        }
+    }
+    if s.cutting() is .Some(id) && s.at(id) is .Some(i) && !out.contains(i) { out.push(i) }
+    out
+}
+
+fn State.scroll_to(mut s: State, y: f64) { s.scroll_bar_to(.Down, y) }
+
+/// Places the rows again: after a change of the photos shown or of the window.
+fn State.lay_out(mut s: State) {
+    let columns = s.columns()
+    let rows: Vec<Row> = []
+    for i in 0..s.sections.len() {
+        rows.push(.Header(i))
+        let n = s.sections[i].photos.len()
+        let at: u64 = 0
+        while at < n {
+            let to = std.num.min(at + columns, n)
+            rows.push(.Photos { section: i, from: at, to })
+            at = to
+        }
+    }
+    let tops: Vec<f64> = [0.0]
+    let y: f64 = 0.0
+    for r in rows {
+        y += s.row_h(r)
+        tops.push(y)
+    }
+    s.rows = rows
+    s.tops = tops
+    s.scroll_to(s.scroll)
+    s.scroll_bar_to(.Across, s.scroll_x)
+}
+
+/// Works out sections, counts and filter values after a change of photos, groups or view.
+pub fn State.refresh(mut s: State) {
+    s.stale = false
+    s.count_selections()
+    s.list_folders()
+    let in_view: Vec<u64> = [i for i in 0..s.cards.len() if s.in_view(s.cards[i])]
+    s.list_filter_values(in_view)
+    s.make_sections(in_view)
+    s.lay_out()
+}
+
+fn State.count_selections(mut s: State) {
+    s.favorites = 0
+    s.discarded = 0
+    for card in s.cards {
+        if card.selection == apheresis.catalog.SELECTED { s.favorites += 1 }
+        if card.selection == apheresis.catalog.DISCARDED { s.discarded += 1 }
+    }
+}
+
+fn State.list_folders(mut s: State) {
+    let seen = Set.new<str>()
+    let folders: Vec<str> = []
+    for card in s.cards {
+        let folder = apheresis.parent(card.path)
+        if folder != "" && seen.insert(folder.clone()) { folders.push(folder) }
+    }
+    folders.sort_by { a, b => a.cmp(b) }
+    s.folders = folders
+}
+
+/// Values to choose in every filter, and how many photos have each number of stars.
+fn State.list_filter_values(mut s: State, in_view: Vec<u64>) {
+    let cards: Vec<apheresis.card.Card> = [(s.cards[i].clone()) for i in in_view]
+    let options: Vec<Vec<str>> = []
+    for field in apheresis.filters.FIELDS { options.push(apheresis.filters.options(cards, s.filters, field)) }
+    s.options = options
+
+    let other_filters = s.filters.clone()
+    other_filters.set(.Rating, [])
+    s.by_stars = [0, 0, 0, 0, 0, 0]
+    for card in cards {
+        let valid = card.rating >= 0 && card.rating <= 5
+        if valid && apheresis.filters.matches(card, other_filters) { s.by_stars[card.rating.to_u64()] += 1 }
+    }
+}
+
+/// One section per group with photos to show, and a last one with the photos of no group.
+fn State.make_sections(mut s: State, in_view: Vec<u64>) {
+    let viewed = Set.new<u64>()
+    let passing = Set.new<u64>()
+    for i in in_view {
+        let _ = viewed.insert(i)
+        if apheresis.filters.matches(s.cards[i], s.filters) { let _ = passing.insert(i) }
+    }
+    s.visible = passing.len()
+
+    let sections: Vec<Section> = []
+    for group in s.groups {
+        let members: Vec<u64> = []
+        for id in group.members { if s.at(id) is .Some(i) && viewed.contains(i) { members.push(i) } }
+        add_section(mut sections, .Similar, members, passing)
+    }
+    let loose: Vec<u64> = [i for i in in_view if !s.in_group.contains(s.cards[i].id)]
+    add_section(mut sections, if s.grouped { .Ungrouped } else { .AllShots }, loose, passing)
+    s.sections = sections
+}
+
+/// A section whose photos are all filtered out is not shown.
+fn add_section(mut sections: Vec<Section>, kind: SectionKind, members: Vec<u64>, passing: Set<u64>) {
+    let photos: Vec<u64> = [i for i in members if passing.contains(i)]
+    if !photos.is_empty() { sections.push(Section { kind, total: members.len(), photos }) }
+}

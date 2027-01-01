@@ -1,0 +1,57 @@
+namespace apheresis.compare
+
+test "the view stays inside the photo and pans with the pointer" {
+    let pane = Size { w: 400.0, h: 300.0 }
+    let photo = Size { w: 6000.0, h: 4000.0 }
+    let v = clamp_view(View { zoom: 2.0, cx: 0.99, cy: 0.01 }, photo, pane)
+    assert v.cx < 0.99 && v.cy > 0.01
+    assert clamp_view(View { zoom: 1.0, cx: 0.9, cy: 0.1 }, photo, pane) == View {}
+    assert pan(View { zoom: 3.0 }, 50.0, 0.0, photo, pane).cx < 0.5
+    let far = pan(View { zoom: 3.0 }, 1000000.0, 1000000.0, photo, pane)
+    assert clamp_view(far, photo, pane) == far
+}
+
+test "zooming keeps the point under the pointer" {
+    let pane = Size { w: 400.0, h: 300.0 }
+    let photo = Size { w: 6000.0, h: 4000.0 }
+    let v = View { zoom: 2.0, cx: 0.4, cy: 0.45 }
+    let next = zoom_at(v, 4.0, 100.0, 80.0, photo, pane)
+    let was = v.cx - 100.0 / rendered(photo, pane, v).w
+    assert (next.cx - 100.0 / rendered(photo, pane, next).w - was).abs() < 0.000001
+}
+
+test "100 % is one image pixel per screen pixel, also on scaled displays" {
+    let pane = Size { w: 400.0, h: 300.0 }
+    let photo = Size { w: 8256.0, h: 5504.0 }
+    let z = actual_pixels(photo, pane, 2.0)
+    assert (pixel_ratio(photo, pane, View { zoom: z }, 2.0) - 1.0).abs() < 0.000001
+    assert max_zoom(photo, pane) > z
+    assert max_zoom(Size { w: 300.0, h: 200.0 }, pane) == ZOOM_MAX
+}
+
+test "a crop frame is covered with photo" {
+    let pane = Size { w: 400.0, h: 300.0 }
+    let photo = Size { w: 4000.0, h: 6000.0 }
+    let ratio = parse_ratio("16:9")
+    assert ((ratio ?? 0.0) - 16.0 / 9.0).abs() < 0.000001
+    assert parse_ratio("none").is_none() && parse_ratio("0:4").is_none()
+    let f = crop_frame(pane, ratio ?? 1.0)
+    assert f.h <= pane.h && (f.w / f.h - 16.0 / 9.0).abs() < 0.000001
+    let v = displayed(View {}, photo, pane, ratio)
+    let r = rendered(photo, pane, v)
+    assert v.zoom > 1.0 && r.w >= f.w - 0.5 && r.h >= f.h - 0.5
+    assert displayed(View {}, photo, pane, .None) == View {}
+}
+
+test "linked panes move together and unlinking does not jump" {
+    let s = start(["a", "b", "c"])
+    let v = View { zoom: 3.0, cx: 0.4, cy: 0.6 }
+    s.set_view(1, v)
+    for p in s.panes { assert p.view == v }
+    s.set_linked(false)
+    for p in s.panes { assert p.view == v }
+    s.set_view(2, View { zoom: 5.0 })
+    assert s.active == 2 && s.panes[0].view == v
+    s.set_linked(true)
+    for p in s.panes { assert p.view == View { zoom: 5.0 } }
+}

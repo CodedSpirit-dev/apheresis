@@ -1,0 +1,96 @@
+namespace apheresis.grouping
+
+// Dated photos are compared inside a time window; undated ones against every photo. A photo joins a
+// group only when it is similar to all its members, so a chain A~B~C never joins A and C.
+
+/// Hash bits that may differ at most, whatever the threshold.
+const NEIGHBOUR_CAP: u64 = 24
+
+pub struct Node {
+    pub epoch_ms: Option<i64>
+    pub descriptor: Descriptor
+}
+
+@derive(Copy)
+struct Edge {
+    a: u64
+    b: u64
+    pct: i64
+}
+
+fn pair_key(a: u64, b: u64) -> u64 { if a < b { (a << 32) | b } else { (b << 32) | a } }
+
+fn compare(nodes: [Node], a: u64, b: u64, pct: i64, bits: u64, mut edges: Vec<Edge>) {
+    if (nodes[a].descriptor.hash ^ nodes[b].descriptor.hash).popcount() > bits { return }
+    let s = similarity(nodes[a].descriptor, nodes[b].descriptor)
+    if s >= pct { edges.push(Edge { a: std.num.min(a, b), b: std.num.max(a, b), pct: s }) }
+}
+
+/// Clusters of two or more node indices, each sorted, where every pair reaches `pct`.
+pub fn cluster(nodes: [Node], pct: i64, window_ms: i64) -> Vec<Vec<u64>> {
+    let edges = similar_pairs(nodes, pct, window_ms)
+    let linked = Set.new<u64>()
+    for e in edges { let _ = linked.insert(pair_key(e.a, e.b)) }
+
+    // Every photo starts alone; the most similar pairs join their clusters first.
+    let owner: Vec<u64> = []
+    let members: Vec<Vec<u64>> = []
+    for i in 0..nodes.len() {
+        owner.push(i)
+        members.push([i])
+    }
+    for e in edges {
+        let into = owner[e.a]
+        let from = owner[e.b]
+        if into == from || !all_linked(members[into], members[from], linked) { continue }
+        let moved = members[from].clone()
+        members[from].clear()
+        for m in moved {
+            owner[m] = into
+            members[into].push(m)
+        }
+    }
+
+    let clusters: Vec<Vec<u64>> = []
+    for m in members {
+        if m.len() < 2 { continue }
+        let sorted = m.clone()
+        sorted.sort()
+        clusters.push(sorted)
+    }
+    clusters
+}
+
+/// Pairs of photos that reach `pct`, the most similar first.
+fn similar_pairs(nodes: [Node], pct: i64, window_ms: i64) -> Vec<Edge> {
+    // Below 50 % slack, that share of the 64 hash bits is a necessary condition for a match.
+    let bits = if pct <= 50 { NEIGHBOUR_CAP } else { std.num.min((64 * (100 - pct) / 100).to_u64(), NEIGHBOUR_CAP) }
+    let dated: Vec<(i64, u64)> = []
+    let undated: Vec<u64> = []
+    for i in 0..nodes.len() {
+        if nodes[i].epoch_ms is .Some(t) { dated.push((t, i)) } else { undated.push(i) }
+    }
+    dated.sort_by { x, y => if x.0 == y.0 { x.1.cmp(y.1) } else { x.0.cmp(y.0) } }
+
+    let edges: Vec<Edge> = []
+    for i in 0..dated.len() {
+        let j = i + 1
+        while j < dated.len() && dated[j].0 - dated[i].0 <= window_ms {
+            compare(nodes, dated[i].1, dated[j].1, pct, bits, mut edges)
+            j += 1
+        }
+    }
+    for i in 0..undated.len() {
+        for d in dated { compare(nodes, undated[i], d.1, pct, bits, mut edges) }
+        for j in i + 1..undated.len() { compare(nodes, undated[i], undated[j], pct, bits, mut edges) }
+    }
+    edges.sort_by { x, y => if x.pct != y.pct { y.pct.cmp(x.pct) } else { pair_key(x.a, x.b).cmp(pair_key(y.a, y.b)) } }
+    edges
+}
+
+fn all_linked(left: Vec<u64>, right: Vec<u64>, linked: Set<u64>) -> bool {
+    for x in left {
+        for y in right { if !linked.contains(pair_key(x, y)) { return false } }
+    }
+    true
+}

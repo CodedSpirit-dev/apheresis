@@ -1,0 +1,162 @@
+namespace apheresis.session
+
+// Workers that decode pictures.
+
+/// Thumbnails built at the same time when nobody waits for them.
+const QUIET: u64 = 3
+
+fn send(out: std.sync.Channel<Event>, r: ThumbRequest, fine: bool, p: Option<apheresis.card.Pixels>) {
+    if p is .Some(pixels) { emit(out, Event.Thumb { id: r.id.clone(), fine, pixels: pixels.clone() }) }
+}
+
+/// A picture already kept, and whether it is the thumbnail.
+fn kept(
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    r: ThumbRequest
+) -> (Option<apheresis.card.Pixels>, bool) needs { std.sys.Fs } {
+    let .Some(p) = apheresis.card.picture(store, r.key) else { return (.None, false) }
+    ((try apheresis.card.pixels(p.0, r.path)).ok(), p.1)
+}
+
+fn made(
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    r: ThumbRequest
+) -> Option<apheresis.card.Pixels> needs { std.sys.Fs } {
+    let .Some(img) = (try apheresis.card.fine(store, r.key, r.path, r.format)).ok() else { return .None }
+    .Some(apheresis.card.Pixels { w: img.w, h: img.h, rgba: img.pixels })
+}
+
+/// The photos on screen, the ones among them without a thumbnail, and those of the whole album. Each
+/// list goes with how many of its photos are done.
+struct ThumbQueue {
+    show: Vec<ThumbRequest> = []
+    shown: u64 = 0
+    missing: Vec<ThumbRequest> = []
+    built: u64 = 0
+    fill: Vec<ThumbRequest> = []
+    filled: u64 = 0
+}
+
+fn ThumbQueue.has_work(q: ThumbQueue) -> bool {
+    q.shown < q.show.len() || q.built < q.missing.len() || q.filled < q.fill.len()
+}
+
+fn ThumbQueue.obey(mut q: ThumbQueue, cmd: ThumbCmd) {
+    match cmd {
+        .Show(photos) => {
+            q.show = photos.clone()
+            q.shown = 0
+            q.missing = []
+            q.built = 0
+        }
+        .Fill(photos) => {
+            q.fill = photos.clone()
+            q.filled = 0
+        }
+    }
+}
+
+/// Sends the pictures already kept, however small, and notes the thumbnails that are missing.
+fn ThumbQueue.show_next(
+    mut q: ThumbQueue
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.tasks.Tasks } {
+    let to = std.num.min(q.shown + BATCH, q.show.len())
+    let batch: Vec<ThumbRequest> = [(q.show[i].clone()) for i in q.shown..to]
+    let found = std.tasks.par_map(batch, |r| kept(store, r))
+    for i in 0..batch.len() {
+        let (picture, is_thumb) = found[i]
+        send(out, batch[i], is_thumb, picture)
+        if !is_thumb { q.missing.push(batch[i].clone()) }
+    }
+    q.shown = to
+}
+
+fn ThumbQueue.build_next(
+    mut q: ThumbQueue
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.tasks.Tasks } {
+    let to = std.num.min(q.built + std.tasks.Tasks.width(), q.missing.len())
+    let batch: Vec<ThumbRequest> = [(q.missing[i].clone()) for i in q.built..to]
+    // A thumbnail that cannot be built leaves its card as it is.
+    let done = std.tasks.par_map(batch, |r| made(store, r))
+    for i in 0..batch.len() { send(out, batch[i], true, done[i]) }
+    q.built = to
+}
+
+fn ThumbQueue.fill_next(
+    mut q: ThumbQueue
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.tasks.Tasks } {
+    let to = std.num.min(q.filled + QUIET, q.fill.len())
+    let batch: Vec<ThumbRequest> = [(q.fill[i].clone()) for i in q.filled..to]
+    std.tasks.par_for(batch, |r| { if !apheresis.card.has_thumb(store, r.key) { let _ = made(store, r) } })
+    q.filled = to
+    if q.filled == q.fill.len() { emit(out, Event.Filled) }
+}
+
+/// Sends the pictures of the last list asked for: first what is kept, however small, and then the
+/// thumbnails that are missing. In its spare time it builds the thumbnails of the whole album.
+pub fn thumbs(
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    cmds: std.sync.Channel<ThumbCmd>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.tasks.Tasks } {
+    let queue = ThumbQueue {}
+    loop {
+        match next_command(cmds, queue.has_work()) {
+            .Stop => return
+            .Command(cmd) => queue.obey(cmd)
+            .Work => {
+                if queue.shown < queue.show.len() {
+                    queue.show_next(store, out)
+                } else if queue.built < queue.missing.len() {
+                    queue.build_next(store, out)
+                } else {
+                    queue.fill_next(store, out)
+                }
+            }
+        }
+    }
+}
+
+/// Loads the inspection images of the comparison.
+pub fn viewer(cmds: std.sync.Channel<LargeRequest>, out: std.sync.Channel<Event>) needs { std.sys.Fs } {
+    loop {
+        let got = try cmds.recv()
+        let .Ok(r) = move got else { return }
+        try {
+            let (file, origin) = apheresis.card.large(r.cache, r.path)?
+            let pixels = apheresis.card.load(file)?
+            let smaller = apheresis.card.halves(pixels)
+            emit(out, Event.Large { id: r.id.clone(), origin, pixels, smaller })
+        } catch { e => emit(out, Event.LargeFailed { id: r.id.clone(), message: e.message() }) }
+    }
+}
+
+/// Writes cut copies, one photo in memory at a time. A photo that fails does not stop the rest.
+pub fn cropper(
+    orders: std.sync.Channel<CropOrder>
+    cancel: std.sync.Atomic<bool>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs } {
+    loop {
+        let got = try orders.recv()
+        let .Ok(order) = move got else { return }
+        let files: u64 = 0
+        let failed: Vec<str> = []
+        let total = order.jobs.len()
+        for i in 0..total {
+            if cancel.load(.Acquire) { break }
+            emit(out, Event.CropsProgress { done: i, total })
+            match try apheresis.crops.write(order.jobs[i], order.folder) {
+                .Ok(list) => files += list.len()
+                .Err(e) => failed.push(e.message())
+            }
+        }
+        emit(out, Event.CropsDone { files, failed, folder: order.folder.clone(), cancelled: cancel.load(.Acquire) })
+    }
+}

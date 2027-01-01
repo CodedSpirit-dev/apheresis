@@ -1,0 +1,37 @@
+namespace apheresis.card
+
+/// Decoded image, ready for a texture.
+pub struct Pixels {
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+}
+
+/// The same image at half the size, each pixel the mean of four.
+fn half(p: Pixels) -> Pixels {
+    let (w, h) = (p.w.to_u64() / 2, p.h.to_u64() / 2)
+    let line = p.w.to_u64() * 4
+    let rgba: Vec<u8> = Vec.with_capacity(w * h * 4)
+    for y in 0..h {
+        let top = y * 2 * line
+        for x in 0..w {
+            let at = top + x * 8
+            for c in 0..4 {
+                let i = at + c
+                let sum = p.rgba[i].to_u32() + p.rgba[i + 4].to_u32() + p.rgba[i + line].to_u32() + p.rgba[i + line + 4].to_u32()
+                rgba.push(((sum + 2) / 4).to_u8())
+            }
+        }
+    }
+    Pixels { w: w.to_u32(), h: h.to_u32(), rgba }
+}
+
+/// Smaller versions of a picture, each half the one before. A card samples a picture shown at a
+/// fraction of its size without averaging, which looks rough; one of these is used instead.
+pub fn halves(p: Pixels) -> Vec<Pixels> {
+    let out: Vec<Pixels> = []
+    if p.w < 1024 || p.h < 2 { return out }
+    out.push(half(p))
+    while out[out.len() - 1].w >= 1024 && out[out.len() - 1].h >= 2 { out.push(half(out[out.len() - 1])) }
+    out
+}

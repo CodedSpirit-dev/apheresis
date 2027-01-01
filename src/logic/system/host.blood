@@ -1,0 +1,96 @@
+namespace apheresis.system
+
+// The machine and its user: environment, folders, preferences, new ids and the folder chooser.
+
+extern service Native {
+    fn choose_folder(mut out: [u8]) -> i32 = "apheresis_choose_folder"
+    fn screen_edge() -> i32 = "apheresis_screen_edge"
+    fn system_language() -> i32 = "apheresis_system_language"
+    fn draw_on_processor() = "apheresis_draw_on_processor"
+}
+
+/// What a monitor measures when the system does not say.
+const USUAL_SCREEN: u64 = 3840
+
+/// Long side of the biggest monitor, in pixels.
+pub fn screen_edge() -> u64 needs { Native } {
+    let n = Native.screen_edge()
+    if n > 0 { n.to_u64() } else { USUAL_SCREEN }
+}
+
+/// Draws the window with the processor. It only works before the window opens, and on Windows.
+pub fn draw_on_processor() needs { Native } { Native.draw_on_processor() }
+
+/// Language of the system: `es` or `en`.
+pub fn language() -> str needs { Native, std.sys.Env, std.sys.Process } {
+    match Native.system_language() {
+        1 => return "es"
+        2 => return "en"
+        _ => {}
+    }
+    let code = env("LC_ALL") ?? env("LC_MESSAGES") ?? env("LANG") ?? ""
+    if std.os.target() == .MacOs {
+        // A program opened from the Finder gets no language in its environment.
+        let c = std.sys.command("defaults")
+        c.args = ["read", "-g", "AppleLocale"]
+        if (try std.sys.Process.run_status(c)).ok() is .Some(done) { code = done.stdout.trim() }
+    }
+    if code.starts_with("es") { "es" } else { "en" }
+}
+
+/// `.None` when the variable is missing or blank.
+pub fn env(name: str) -> Option<str> needs { std.sys.Env } {
+    let .Some(v) = std.sys.Env.var(name) else { return .None }
+    if v.trim().is_empty() { .None } else { .Some(v.trim()) }
+}
+
+/// Name of the folder of the application data.
+pub const DATA_ID: str = "apheresis"
+
+/// Folder of the application data with that name, with `/` as separator, where each system keeps it.
+pub fn data_folder(id: str) -> str needs { std.sys.Env } {
+    if env("APPDATA") is .Some(roaming) { return "${roaming.replace("\\", "/")}/$id" }
+    let home = env("HOME") ?? ""
+    if std.os.target() == .MacOs { return "$home/Library/Application Support/$id" }
+    "${env("XDG_DATA_HOME") ?? "$home/.local/share"}/$id"
+}
+
+pub fn new_id(field: str) -> str needs { std.sys.Random } fails { apheresis.Error } {
+    let id = try { std.Uuid.v4()? } catch { e => fail apheresis.Error.Invalid { field: field.clone(), detail: "$e" } }
+    id.text()
+}
+
+/// A preference of the user saved before; empty when there is none.
+pub fn preference(data: str, name: str) -> str needs { std.sys.Fs } {
+    ((try std.sys.Fs.read_text(std.path.join(data, name))).ok() ?? "").trim()
+}
+
+/// A preference that cannot be written only lasts for this run.
+pub fn save_preference(data: str, name: str, value: str) needs { std.sys.Fs } {
+    if (try make_dir(data)).is_ok() { let _ = try write(std.path.join(data, name), value) }
+}
+
+/// The folder the user picks with the dialog of Windows, or `.None` when they cancel.
+pub fn choose_folder_native() -> Option<str> needs { Native } {
+    let buf: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = Native.choose_folder(mut buf[..])
+    if n <= 0 { return .None }
+    (try str.from_utf8(buf[0..n.to_u64()].to_vec())).ok()
+}
+
+/// The same through a program: the scripts of macOS, or zenity or kdialog on Linux.
+pub fn choose_folder() -> Option<str> needs { std.sys.Process } fails { apheresis.Error } {
+    let finder = std.sys.command("osascript")
+    finder.args = ["-e", "POSIX path of (choose folder)"]
+    let zenity = std.sys.command("zenity")
+    zenity.args = ["--file-selection", "--directory"]
+    let kdialog = std.sys.command("kdialog")
+    kdialog.args = ["--getexistingdirectory"]
+    let programs: Vec<std.sys.Command> = if std.os.target() == .MacOs { [finder] } else { [zenity, kdialog] }
+    for c in programs {
+        let .Some(done) = (try std.sys.Process.run_status(c)).ok() else { continue }
+        let folder = done.stdout.trim()
+        return if folder.is_empty() { .None } else { .Some(folder) }
+    }
+    fail apheresis.Error.invalid("folder", "install zenity or kdialog to choose folders")
+}

@@ -1,0 +1,118 @@
+namespace apheresis.xmp
+
+const FOREIGN: str = r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xmp/1.0/"
+        xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <xmp:Rating>2</xmp:Rating>
+      <dc:subject><rdf:Bag><rdf:li>perro</rdf:li></rdf:Bag></dc:subject>
+      <lr:other>keep</lr:other>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>"#
+
+fn rated(n: str) -> Values {
+    let v = Values.new()
+    v.set("rating", [n.clone()])
+    v
+}
+
+test "ratings with any prefix" {
+    assert (parse_rating(FOREIGN) ?? 0) == 2
+    assert (parse_rating("<Rating>5</Rating>") ?? 0) == 5
+    assert (parse_rating("<xmp:Rating>-1</xmp:Rating>") ?? 0) == -1
+    assert parse_rating("<dc:subject>Rating</dc:subject>").is_none()
+}
+
+test "all fields round trip and foreign content survives" {
+    let v = rated("-1")
+    v.set("title", ["A & B"])
+    v.set("description", ["long <text> ñ"])
+    v.set("keywords", ["gato", "perro"])
+    v.set("creator", ["Ana"])
+    v.set("rights", ["(c) Ana"])
+    v.set("date_created", ["2024-05-01T12:00:00"])
+    for start in ["", FOREIGN] {
+        let out = apply(start, v, [])?
+        verify(out, v, [], "memory")?
+        assert out.contains("xmlns:photoshop")
+        assert start.is_empty() || out.contains("<lr:other>keep</lr:other>")
+        // Writing the same values changes nothing.
+        assert apply(out, v, [])? == out
+        let cleared = apply(out, Values.new(), ["title", "keywords"])?
+        let got = parse(cleared)
+        assert !got.has("title") && !got.has("keywords") && (got.first("creator") ?? "") == "Ana"
+    }
+}
+
+test "attribute form, self-closing elements and text that is not XMP" {
+    let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xmp/1.0/"
+	xmp:Rating="2" crs:Exposure="+0.5"/></rdf:RDF></x:xmpmeta>"#
+    assert (parse_rating(packet) ?? 0) == 2
+    let v = rated("5")
+    v.set("title", ["T"])
+    let out = apply(packet, v, [])?
+    verify(out, v, [], "memory")?
+    assert out.contains("crs:Exposure=\"+0.5\"") && !out.contains("xmp:Rating=")
+    let empty_title = FOREIGN.replace("<lr:other>keep</lr:other>", "<dc:title/>")
+    assert (parse(apply(empty_title, v, [])?).first("title") ?? "") == "T"
+    assert (try apply("not xmp at all", v, [])).is_err()
+    // A rating Apheresis does not understand still counts as a different value.
+    assert rated("3").conflicts(parse("<xmp:Rating>4.5</xmp:Rating>")).len() == 1
+}
+
+test "photos with the same name use different sidecars" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-xmp")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let arw = std.path.join(tmp.path(), "IMG_1.ARW")
+        let jpg = std.path.join(tmp.path(), "IMG_1.JPG")
+        let lone = std.path.join(tmp.path(), "solo.PNG")
+        for p in [arw.clone(), jpg.clone(), lone.clone()] { std.sys.write_text(p, "bytes")? }
+        std.sys.write_text(std.path.join(tmp.path(), "IMG_1.xmp"), "<xmp:Rating>4</xmp:Rating>")?
+        std.sys.write_text(std.path.join(tmp.path(), "solo.xmp"), "<xmp:Rating>-1</xmp:Rating>")?
+        assert (read_rating(arw, []) ?? -9) == 4
+        assert read_rating(jpg, []).is_none()
+        assert (read_rating(lone, []) ?? -9) == 0
+        assert sidecar_target(arw).ends_with("IMG_1.xmp") && sidecar_target(jpg).ends_with("IMG_1.JPG.xmp")
+        std.sys.write_text(sidecar_path(jpg), "<xmp:Rating>1</xmp:Rating>")?
+        assert (read_rating(jpg, []) ?? -9) == 1 && (read_rating(arw, []) ?? -9) == 4
+    }
+}
+
+fn sample() -> image.Image {
+    let pixels: Vec<u8> = []
+    for i in 0..13 * 9 {
+        for v in [i * 2, 255 - i, 90, 255 - i] { pixels.push(v.to_u8()) }
+    }
+    image.Image { w: 13, h: 9, pixels: move pixels }
+}
+
+test "embedding keeps the pixels and replaces the packet in place" {
+    let small = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>"
+    let img = sample()
+    for original in [image.jpeg_encode(img, 90)?, image.png_encode(img)?, image.webp_encode(img)?] {
+        assert embedded_packet(original)? == ""
+        let first = embed(original, FOREIGN)?
+        assert embedded_packet(first)? == FOREIGN
+        assert other_content(first)? == other_content(original)?
+        let before = image.decode(original, image.Caps.default())?
+        let after = image.decode(first, image.Caps.default())?
+        assert after.w == 13 && after.pixels == before.pixels
+        let second = embed(first, small)?
+        assert embedded_packet(second)? == small
+        assert other_content(second)? == other_content(original)?
+        let (_, list) = blocks(second)?
+        let packets: u64 = 0
+        for b in list {
+            if b.is_xmp { packets += 1 }
+        }
+        assert packets == 1
+        if container(second) is .Some(k) && k == .Webp {
+            assert (apheresis.uint_at(second, 4, 4, true) ?? 0) == second.len() - 8
+        }
+    }
+    assert (try embed(std.bytes.of_str("not an image at all"), small)).is_err()
+}

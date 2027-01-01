@@ -1,0 +1,16 @@
+namespace apheresis.session
+
+/// Asks for folders where the system has no dialog of its own, so the window never waits for it.
+pub fn chooser(asks: std.sync.Channel<Purpose>, out: std.sync.Channel<Event>) needs { std.sys.Process } {
+    loop {
+        let got = try asks.recv()
+        let .Ok(purpose) = move got else { return }
+        match try apheresis.system.choose_folder() {
+            .Ok(path) => emit(out, Event.Folder { purpose, path })
+            .Err(e) => {
+                report(out, .Open, e)
+                emit(out, Event.Folder { purpose, path: .None })
+            }
+        }
+    }
+}

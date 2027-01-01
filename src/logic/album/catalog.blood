@@ -1,0 +1,238 @@
+namespace apheresis.catalog
+
+pub struct Change {
+    before: PhotoState
+    after: PhotoState
+}
+
+/// A user action over one or many photos, undone and redone as a whole.
+pub struct Action {
+    changes: Vec<Change> = []
+}
+
+pub struct History {
+    undo: Vec<Action> = []
+    redo: Vec<Action> = []
+}
+
+pub fn get_state(mut db: bsqlite.Database, photo_id: str) -> PhotoState needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "read photo state",
+        "SELECT rating, reviewed, selection FROM photo_edits WHERE photo_id = ?1",
+        [apheresis.db.text(photo_id)],
+    )?
+    let .Some(rating) = apheresis.db.get_int(rows, 0, 0) else {
+        fail apheresis.Error.Invalid { field: "photo", detail: "$photo_id is not in this album" }
+    }
+    PhotoState {
+        photo_id: photo_id.clone(),
+        rating,
+        reviewed: (apheresis.db.get_int(rows, 0, 1) ?? 0) != 0,
+        selection: apheresis.db.get_text(rows, 0, 2) ?? PENDING,
+    }
+}
+
+/// Writes the state of a photo and queues its sidecar when needed. It runs inside the transaction of
+/// the caller, so a failure in any step undoes them all.
+fn write_state(mut db: bsqlite.Database, target: PhotoState) needs { std.sys.Fs } fails { apheresis.Error } {
+    let previous = get_state(mut db, target.photo_id)?
+    update_photo_edits(mut db, target)?
+    if sidecar_is_outdated(previous, target) { queue_sidecar_write(mut db, target.photo_id)? }
+    verify_written_state(mut db, target)?
+}
+
+/// Of what a state holds, only the stars and the rejection reach the sidecar.
+fn sidecar_is_outdated(previous: PhotoState, target: PhotoState) -> bool {
+    let rating_changed = previous.rating != target.rating
+    let rejection_changed = previous.is_rejected() != target.is_rejected()
+    rating_changed || rejection_changed
+}
+
+fn update_photo_edits(mut db: bsqlite.Database, target: PhotoState) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "write photo state",
+        r#"UPDATE photo_edits SET
+                rating = ?1,
+                reviewed = ?2,
+                selection = ?3,
+                rating_rejected = ?4,
+                edit_revision = edit_revision + 1,
+                updated_at = datetime('now')
+            WHERE photo_id = ?5"#,
+        [
+            apheresis.db.int(target.rating),
+            apheresis.db.flag(target.reviewed),
+            apheresis.db.text(target.selection),
+            apheresis.db.flag(target.is_rejected()),
+            apheresis.db.text(target.photo_id),
+        ],
+    )?
+}
+
+/// A conflict stays until the user resolves it, and a write in progress is settled when it ends.
+fn queue_sidecar_write(mut db: bsqlite.Database, photo_id: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "queue pending write",
+        r#"INSERT INTO pending_writes (photo_id, destination, state, revision, updated_at)
+            VALUES (
+                ?1,
+                'sidecar',
+                'pending',
+                (SELECT edit_revision FROM photo_edits WHERE photo_id = ?1),
+                datetime('now'))
+            ON CONFLICT(photo_id, destination) DO UPDATE SET
+                state = CASE WHEN state IN ('conflict','writing') THEN state ELSE 'pending' END,
+                revision = excluded.revision,
+                last_error = CASE WHEN state = 'conflict' THEN last_error ELSE NULL END,
+                updated_at = excluded.updated_at"#,
+        [apheresis.db.text(photo_id)],
+    )?
+}
+
+fn verify_written_state(mut db: bsqlite.Database, target: PhotoState) needs { std.sys.Fs } fails { apheresis.Error } {
+    if get_state(mut db, target.photo_id)? != target {
+        fail apheresis.Error.Invalid { field: "photo", detail: "read-back does not match the written state" }
+    }
+}
+
+/// Applies a patch to many photos, all or nothing, and returns the undoable action.
+pub fn apply_patch(
+    mut db: bsqlite.Database
+    photo_ids: Vec<str>
+    patch: Patch
+) -> Action needs { std.sys.Fs } fails { apheresis.Error } {
+    validate(patch)?
+    apheresis.db.script(mut db, "begin state transaction", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    let action = Action {}
+    for id in photo_ids {
+        let before = get_state(mut db, id)?
+        let after = before.clone()
+        if patch.rating is .Some(r) { after.rating = r }
+        if patch.reviewed is .Some(v) { after.reviewed = v }
+        if patch.selection is .Some(s) { after.selection = s.clone() }
+        if after == before { continue }
+        write_state(mut db, after)?
+        action.changes.push(Change { before, after })
+    }
+    apheresis.db.script(mut db, "commit state transaction", "COMMIT")?
+    action
+}
+
+/// Registers a committed action and drops the redo branch; empty actions are ignored.
+pub fn History.record(mut h: History, move action: Action) {
+    if action.changes.is_empty() { return }
+    h.undo.push(move action)
+    h.redo.clear()
+}
+
+pub fn History.can_undo(h: History) -> bool { !h.undo.is_empty() }
+pub fn History.can_redo(h: History) -> bool { !h.redo.is_empty() }
+
+fn replay(mut db: bsqlite.Database, action: Action, backwards: bool) needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.script(mut db, "begin undo transaction", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    for change in action.changes {
+        if backwards { write_state(mut db, change.before)? } else { write_state(mut db, change.after)? }
+    }
+    apheresis.db.script(mut db, "commit undo transaction", "COMMIT")?
+}
+
+/// Restores the state before the last action. Returns false when there is nothing to undo; on
+/// failure the action stays available.
+pub fn History.undo(mut h: History, mut db: bsqlite.Database) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
+    let n = h.undo.len()
+    if n == 0 { return false }
+    replay(mut db, h.undo[n - 1], true)?
+    if (try h.undo.pop()).ok() is .Some(action) { h.redo.push(action.clone()) }
+    true
+}
+
+pub fn History.redo(mut h: History, mut db: bsqlite.Database) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
+    let n = h.redo.len()
+    if n == 0 { return false }
+    replay(mut db, h.redo[n - 1], false)?
+    if (try h.redo.pop()).ok() is .Some(action) { h.undo.push(action.clone()) }
+    true
+}
+
+/// Photos whose metadata has not reached its destination yet.
+pub fn pending_photo_ids(mut db: bsqlite.Database) -> Vec<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "pending ids",
+        "SELECT DISTINCT photo_id FROM pending_writes WHERE state IN ('pending','error','conflict','writing')",
+        [],
+    )?
+    let ids: Vec<str> = []
+    for i in 0..rows.rows.len() { ids.push(apheresis.db.get_text(rows, i, 0) ?? "") }
+    ids
+}
+
+/// States of every photo in the album.
+pub fn all_states(mut db: bsqlite.Database) -> Vec<PhotoState> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "all states",
+        "SELECT photo_id, rating, reviewed, selection FROM photo_edits",
+        [],
+    )?
+    let out: Vec<PhotoState> = []
+    for i in 0..rows.rows.len() {
+        out.push(PhotoState {
+            photo_id: apheresis.db.get_text(rows, i, 0) ?? "",
+            rating: apheresis.db.get_int(rows, i, 1) ?? 0,
+            reviewed: (apheresis.db.get_int(rows, i, 2) ?? 0) != 0,
+            selection: apheresis.db.get_text(rows, i, 3) ?? PENDING,
+        })
+    }
+    out
+}
+
+/// Initial stars found in the file's XMP. Only for photos nobody edited: manual stars are never
+/// overwritten, and nothing is queued because the file already holds the value.
+pub fn seed_rating(
+    mut db: bsqlite.Database
+    photo_id: str
+    stars: i64
+) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
+    let value = if stars > 5 { 5 } else if stars < 0 { 0 } else { stars }
+    apheresis.db.run(
+        mut db,
+        "seed rating",
+        "UPDATE photo_edits SET rating = ?1 WHERE photo_id = ?2 AND edit_revision = 1 AND rating = 0",
+        [apheresis.db.int(value), apheresis.db.text(photo_id)],
+    )? == 1
+}
+
+pub fn photo_id_by_rel(
+    mut db: bsqlite.Database
+    root_id: i64
+    rel: str
+) -> Option<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "photo id by path",
+        "SELECT id FROM photos WHERE root_id = ?1 AND rel_path = ?2",
+        [apheresis.db.int(root_id), apheresis.db.text(rel)],
+    )?
+    apheresis.db.get_text(rows, 0, 0)
+}
+
+/// Path of a photo's original, resolved from its root.
+pub fn photo_path(
+    mut db: bsqlite.Database
+    photo_id: str
+) -> Option<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "photo path",
+        "SELECT r.path, p.rel_path FROM photos p JOIN roots r ON r.id = p.root_id WHERE p.id = ?1",
+        [apheresis.db.text(photo_id)],
+    )?
+    let .Some(root) = apheresis.db.get_text(rows, 0, 0) else { return .None }
+    .Some(std.path.join(root, apheresis.db.get_text(rows, 0, 1) ?? ""))
+}

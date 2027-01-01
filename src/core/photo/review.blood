@@ -1,0 +1,38 @@
+namespace apheresis.catalog
+
+// Values of `selection`. Discarding never deletes or moves a file.
+pub const PENDING: str = "pending"
+pub const SELECTED: str = "selected"
+pub const DISCARDED: str = "discarded"
+
+/// What the user decided about one photo, as opposed to what was read from its file.
+@derive(Eq)
+pub struct PhotoState {
+    pub photo_id: str
+    /// 0-5; 0 = unrated.
+    pub rating: i64
+    pub reviewed: bool
+    /// `PENDING`, `SELECTED` or `DISCARDED`.
+    pub selection: str
+}
+
+/// XMP has no discarded photos, only rejected ones, so a discard is written as a rejection.
+pub fn PhotoState.is_rejected(state: PhotoState) -> bool { state.selection == DISCARDED }
+
+/// Fields to change; `.None` keeps the current value.
+pub struct Patch {
+    pub rating: Option<i64> = .None
+    pub reviewed: Option<bool> = .None
+    pub selection: Option<str> = .None
+}
+
+fn validate(patch: Patch) fails { apheresis.Error } {
+    if patch.rating is .Some(r) && (r < 0 || r > 5) {
+        fail apheresis.Error.Invalid { field: "rating", detail: "0 to 5 expected, got $r" }
+    }
+    if patch.selection is .Some(s) {
+        if s != PENDING && s != SELECTED && s != DISCARDED {
+            fail apheresis.Error.Invalid { field: "selection", detail: "unknown selection '$s'" }
+        }
+    }
+}

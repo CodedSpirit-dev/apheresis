@@ -1,0 +1,344 @@
+namespace apheresis.preview
+
+// Previews and thumbnails. RAW files (ARW, NEF) are shown through the JPEG the camera embeds in
+// them; the sensor data itself is not developed. Colour profiles are not converted.
+
+/// Long edge of a grid thumbnail, in pixels.
+pub const THUMB_MAX_EDGE: u32 = 640
+/// Long edge wanted from the embedded JPEG a thumbnail is made of: twice the thumbnail.
+pub const PREVIEW_MIN_EDGE: u32 = 1280
+
+/// Long edge that is enough to make a thumbnail out of a JPEG decoded reduced.
+const DECODE_MIN_EDGE: u32 = 960
+
+const THUMB_QUALITY: u32 = 82
+const LARGE_QUALITY: u32 = 92
+
+/// Thumbnail with its provenance.
+pub struct Preview {
+    /// JPEG with the orientation already applied.
+    pub thumb_jpeg: Vec<u8>
+    pub thumb_width: u32
+    pub thumb_height: u32
+    /// Real dimensions of the file (sensor image for a RAW).
+    pub full_width: u32
+    pub full_height: u32
+    /// `embedded-jpeg` or `native`.
+    pub origin: str
+    pub source_width: u32
+    pub source_height: u32
+    /// The thumbnail itself.
+    pub image: image.Image
+}
+
+/// Biggest available image of a photo, for inspection at 100 %.
+pub struct LargePreview {
+    pub jpeg: Vec<u8>
+    pub width: u32
+    pub height: u32
+    pub origin: str
+}
+
+/// One JPEG found inside a TIFF/EP file.
+@derive(Copy)
+pub struct Candidate {
+    pub at: u64
+    pub len: u64
+    pub width: u32
+    pub height: u32
+}
+
+pub struct Embedded {
+    pub candidates: Vec<Candidate> = []
+    /// Largest dimensions declared by any directory.
+    pub width: u32 = 0
+    pub height: u32 = 0
+    /// Start and length of what may be a JPEG, also beyond the bytes that were read.
+    pub parts: Vec<(u64, u64)> = []
+    /// Something was beyond those bytes, so `parts` may not be all of them.
+    pub cut: bool = false
+}
+
+fn caps() -> image.Caps { image.Caps { max_pixels: image.MAX_RASTER_PIXELS } }
+
+fn long_edge(w: u32, h: u32) -> u32 { if w > h { w } else { h } }
+
+fn starts_as_jpeg(data: [u8], at: u64) -> bool {
+    at + 2 <= data.len() && data[at] == 0xFF && data[at + 1] == 0xD8
+}
+
+/// JPEG dimensions from its frame header, without decoding the image.
+pub fn jpeg_dims(data: [u8]) -> Option<(u32, u32)> {
+    if !starts_as_jpeg(data, 0) { return .None }
+    let i: u64 = 2
+    while i + 9 < data.len() {
+        let marker = data[i + 1]
+        if data[i] != 0xFF || marker == 0xFF {
+            i += 1
+            continue
+        }
+        if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8) {
+            i += 2
+            continue
+        }
+        if marker == 0xD9 || marker == 0xDA { return .None }
+        if marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
+            let h = apheresis.uint_at(data, i + 5, 2, false) ?? 0
+            let w = apheresis.uint_at(data, i + 7, 2, false) ?? 0
+            return .Some((w.to_u32(), h.to_u32()))
+        }
+        i += 2 + (apheresis.uint_at(data, i + 2, 2, false) ?? 0)
+    }
+    .None
+}
+
+/// Directories read at most: a damaged file could point to itself.
+const MAX_DIRECTORIES: u64 = 12
+/// Type of the two-byte numbers in a TIFF entry.
+const TIFF_SHORT: u64 = 3
+
+/// Walks the directories of a TIFF/EP file (main chain and sub-directories, 12 at most) and
+/// lists the JPEG images they point to.
+pub fn find_embedded(data: [u8]) -> Option<Embedded> {
+    if data.len() < 8 { return .None }
+    let little = data[0..4].eq(b"II*\x00")
+    if !little && !data[0..4].eq(b"MM\x00*") { return .None }
+    let found = Embedded {}
+    let queue: Vec<u64> = [apheresis.uint_at(data, 4, 4, little) ?? 0]
+    let next: u64 = 0
+    while next < queue.len() && next < MAX_DIRECTORIES {
+        if queue[next] != 0 { read_directory(data, queue[next], little, mut found, mut queue) }
+        next += 1
+    }
+    .Some(found)
+}
+
+/// Reads one TIFF directory: the pictures it announces go to `found` and the directories to `queue`.
+fn read_directory(data: [u8], base: u64, little: bool, mut found: Embedded, mut queue: Vec<u64>) {
+    let count = apheresis.uint_at(data, base, 2, little) ?? 0
+    if base + 2 + count * 12 + 4 > data.len() { found.cut = true }
+    let (width, height, compression): (u64, u64, u64) = (0, 0, 0)
+    let (strip, strip_len): (u64, u64) = (0, 0)
+    let (jpeg, jpeg_len): (u64, u64) = (0, 0)
+    for i in 0..count {
+        let entry = base + 2 + i * 12
+        let .Some(tag) = apheresis.uint_at(data, entry, 2, little) else { break }
+        let kind = apheresis.uint_at(data, entry + 2, 2, little) ?? 0
+        let amount = apheresis.uint_at(data, entry + 4, 4, little) ?? 0
+        let word = apheresis.uint_at(data, entry + 8, 4, little) ?? 0
+        // A single value travels inside the entry; several live at an offset.
+        let first = if amount != 1 {
+            apheresis.uint_at(data, word, 4, little) ?? 0
+        } else if kind == TIFF_SHORT {
+            apheresis.uint_at(data, entry + 8, 2, little) ?? 0
+        } else {
+            word
+        }
+        match tag {
+            0x0100 => width = first
+            0x0101 => height = first
+            0x0103 => compression = first
+            0x0111 => strip = first
+            0x0117 => strip_len = first
+            0x0201 => jpeg = word
+            0x0202 => jpeg_len = word
+            0x014A => queue_directories(data, amount, word, little, mut found, mut queue)
+            _ => {}
+        }
+    }
+    if width * height > found.width.to_u64() * found.height.to_u64() {
+        found.width = width.to_u32()
+        found.height = height.to_u32()
+    }
+    add_candidate(data, mut found, jpeg, jpeg_len)
+    // Both numbers mean JPEG.
+    if compression == 6 || compression == 7 { add_candidate(data, mut found, strip, strip_len) }
+    queue.push(apheresis.uint_at(data, base + 2 + count * 12, 4, little) ?? 0)
+}
+
+/// `word` is the place of the only directory inside this one, or of the list of their places.
+fn queue_directories(data: [u8], amount: u64, word: u64, little: bool, mut found: Embedded, mut queue: Vec<u64>) {
+    if amount == 1 {
+        queue.push(word)
+        return
+    }
+    let listed = std.num.min(amount, 4)
+    if word + listed * 4 > data.len() { found.cut = true }
+    for i in 0..listed { queue.push(apheresis.uint_at(data, word + i * 4, 4, little) ?? 0) }
+}
+
+fn add_candidate(data: [u8], mut found: Embedded, at: u64, len: u64) {
+    if len >= 4 { found.parts.push((at, len)) }
+    if len < 4 || at + len > data.len() { return }
+    if jpeg_dims(data[at..at + len]) is .Some(d) {
+        found.candidates.push(Candidate { at, len, width: d.0, height: d.1 })
+    }
+}
+
+/// The largest candidate, or the smallest one that still reaches [[PREVIEW_MIN_EDGE]].
+pub fn choose(found: Embedded, largest: bool) -> Option<Candidate> {
+    let best: Option<Candidate> = .None
+    for c in found.candidates {
+        let edge = long_edge(c.width, c.height)
+        let current = if best is .Some(b) { long_edge(b.width, b.height) } else { 0 }
+        let smaller_enough = edge >= PREVIEW_MIN_EDGE && edge < current
+        if current == 0 || (edge > current && (largest || current < PREVIEW_MIN_EDGE)) || (!largest && smaller_enough) {
+            best = .Some(c)
+        }
+    }
+    best
+}
+
+/// Applies the EXIF orientation (1-8) to the pixels.
+pub fn orient(source: image.Image, orientation: i64) -> image.Image {
+    let w = source.w.to_u64()
+    let h = source.h.to_u64()
+    let turned = orientation >= 5 && orientation <= 8
+    let out_w = if turned { h } else { w }
+    let out_h = if turned { w } else { h }
+    let pixels: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let src = source.pixels.view_of()
+    let dst = pixels.view_of_mut()
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let from = match orientation {
+                2 => y * w + (w - 1 - x)
+                3 => (h - 1 - y) * w + (w - 1 - x)
+                4 => (h - 1 - y) * w + x
+                5 => x * w + y
+                6 => (h - 1 - x) * w + y
+                7 => (h - 1 - x) * w + (w - 1 - y)
+                8 => x * w + (w - 1 - y)
+                _ => y * w + x
+            }
+            std.bytes.store_u32_le_slice(mut dst, (y * out_w + x) * 4, std.bytes.load_u32_le(src, from * 4))
+        }
+    }
+    image.Image { w: out_w.to_u32(), h: out_h.to_u32(), pixels: move pixels }
+}
+
+fn scaled(value: u32, long: u32, edge: u32) -> u32 {
+    let n = (value.to_u64() * edge.to_u64() * 2 + long.to_u64()) / (long.to_u64() * 2)
+    if n == 0 { 1 } else { n.to_u32() }
+}
+
+/// The same image with its long edge at `edge`; a smaller one stays as it is.
+fn shrink(source: image.Image, edge: u32) -> image.Image fails { image.Error } {
+    let long = long_edge(source.w, source.h)
+    if long <= edge { return source.clone() }
+    image.resize(source, scaled(source.w, long, edge), scaled(source.h, long, edge))?
+}
+
+/// Shrinks first and turns afterwards, so only the small image is rotated.
+fn thumbnail(source: image.Image, orientation: i64) -> image.Image fails { image.Error } {
+    orient(shrink(source, THUMB_MAX_EDGE)?, orientation)
+}
+
+/// Start of a RAW that is read first. In every camera verified it holds the EXIF data and a JPEG
+/// big enough for the thumbnail, so the rest of the file is never read.
+pub const HEAD_BYTES: u64 = 2_097_152
+
+/// Whether the start of a RAW is enough for its thumbnail.
+pub fn head_is_enough(head: [u8]) -> bool {
+    let .Some(found) = find_embedded(head) else { return false }
+    let .Some(c) = choose(found, false) else { return false }
+    long_edge(c.width, c.height) >= PREVIEW_MIN_EDGE
+}
+
+fn embedded_in(path: str, data: [u8], largest: bool) -> (Candidate, u32, u32) fails { apheresis.Error } {
+    let .Some(found) = find_embedded(data) else {
+        fail apheresis.Error.invalid("preview", "$path is not a readable TIFF/EP file")
+    }
+    let .Some(c) = choose(found, largest) else {
+        fail apheresis.Error.invalid("preview", "$path has no usable embedded JPEG")
+    }
+    (c, found.width, found.height)
+}
+
+/// Decodes a big JPEG at a half, a quarter or an eighth, never under `edge`.
+fn decode_reaching(data: [u8], edge: u32) -> image.Image fails { image.Error } {
+    if jpeg_dims(data) is .Some(d) {
+        let long = long_edge(d.0, d.1)
+        for scale in [1u32, 2u32, 4u32] {
+            if long / 8 * scale >= edge { return image.jpeg_decode_with(data, caps(), image.JpegOptions { scale })? }
+        }
+    }
+    image.decode(data, caps())?
+}
+
+/// Decodes for a thumbnail, never under [[DECODE_MIN_EDGE]]. Also returns the full size.
+fn decode_small(data: [u8]) -> (image.Image, u32, u32) fails { image.Error } {
+    let img = decode_reaching(data, DECODE_MIN_EDGE)?
+    let (w, h) = jpeg_dims(data) ?? (img.w, img.h)
+    (img, w, h)
+}
+
+/// Builds the thumbnail of a supported file from its contents, or from the start of a RAW.
+/// `path` only names the file in the errors.
+pub fn build(path: str, format: str, data: [u8]) -> Preview fails { apheresis.Error } {
+    let orientation = apheresis.exif.read_meta(data).orientation ?? 1
+    if apheresis.is_raw(format) {
+        let (c, w, h) = embedded_in(path, data, false)?
+        return render(path, data[c.at..c.at + c.len], orientation, "embedded-jpeg", w, h)?
+    }
+    render(path, data, orientation, "native", 0, 0)?
+}
+
+fn render(
+    path: str
+    data: [u8]
+    orientation: i64
+    origin: str
+    full_width: u32
+    full_height: u32
+) -> Preview fails { apheresis.Error } {
+    try {
+        let (img, source_width, source_height) = decode_small(data)?
+        let thumb = thumbnail(img, orientation)?
+        Preview {
+            thumb_jpeg: image.jpeg_encode(thumb, THUMB_QUALITY)?
+            thumb_width: thumb.w
+            thumb_height: thumb.h
+            full_width: if full_width > 0 { full_width } else { source_width }
+            full_height: if full_height > 0 { full_height } else { source_height }
+            origin: origin.clone()
+            source_width
+            source_height
+            image: thumb
+        }
+    } catch { e => fail apheresis.Error.invalid("preview", "unreadable image in $path: $e") }
+}
+
+/// Where the biggest image of a file is: the largest embedded JPEG of a RAW, or the photo itself.
+/// Needs the whole file.
+pub fn biggest(path: str, format: str, data: [u8]) -> (u64, u64, str) fails { apheresis.Error } {
+    if !apheresis.is_raw(format) { return (0, data.len(), "native") }
+    let (c, _, _) = embedded_in(path, data, true)?
+    (c.at, c.at + c.len, "embedded-jpeg")
+}
+
+/// Decodes the biggest image of a file, upright.
+pub fn decode_full(path: str, format: str, data: [u8]) -> image.Image fails { apheresis.Error } {
+    let (from, to, _) = biggest(path, format, data)?
+    try {
+        orient(image.decode(data[from..to], caps())?, apheresis.exif.read_meta(data).orientation ?? 1)
+    } catch { e =>
+        fail apheresis.Error.invalid("preview", "unreadable image in $path: $e")
+    }
+}
+
+/// Builds the inspection image.
+pub fn build_large(path: str, format: str, data: [u8]) -> LargePreview fails { apheresis.Error } {
+    let (from, to, origin) = biggest(path, format, data)?
+    // An upright JPEG is handed over untouched.
+    if (apheresis.exif.read_meta(data).orientation ?? 1) == 1 && jpeg_dims(data[from..to]) is .Some(d) {
+        return LargePreview { jpeg: data[from..to].to_vec(), width: d.0, height: d.1, origin }
+    }
+    let img = decode_full(path, format, data)?
+    let jpeg = try {
+        image.jpeg_encode(img, LARGE_QUALITY)?
+    } catch { e =>
+        fail apheresis.Error.invalid("preview", "unreadable image in $path: $e")
+    }
+    LargePreview { jpeg, width: img.w, height: img.h, origin }
+}

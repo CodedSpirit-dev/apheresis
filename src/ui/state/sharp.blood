@@ -1,0 +1,85 @@
+namespace apheresis.app
+
+// How many pixels each photo needs on screen. HD pictures are asked for at that size, never more,
+// and the original only when a comparison zooms in beyond the HD copy.
+
+/// Up to this size the thumbnail is as sharp as the screen.
+const THUMB_ENOUGH: f64 = 704.0
+/// Sizes go up in steps, so a small change of the slider does not ask for every picture again.
+const EDGE_STEP: f64 = 256.0
+
+fn long_side(z: apheresis.compare.Size) -> f64 { if z.w > z.h { z.w } else { z.h } }
+
+/// Long side of a photo in the grid, in screen pixels, counting what its card cuts off.
+fn State.card_edge(s: State, id: str) -> f64 {
+    let photo = s.image_size(id)
+    let box = apheresis.compare.Size { w: s.card_w(), h: s.image_h() }
+    if photo.w <= 0.0 || photo.h <= 0.0 { return 0.0 }
+    if s.card_ratio(id) is .Some(r) {
+        let at = apheresis.compare.largest(box, r)
+        let frame = apheresis.compare.Size { w: at.w, h: at.h }
+        let (zoom, _, _) = apheresis.framing.placed(s.framing(id, s.crop), photo, r, frame)
+        return long_side(apheresis.compare.rendered(photo, frame, apheresis.compare.View {})) * zoom * s.win.scale.to_f64()
+    }
+    let more = if box.w / photo.w > box.h / photo.h { box.w / photo.w } else { box.h / photo.h }
+    long_side(photo) * more * s.win.scale.to_f64()
+}
+
+/// Long side of a photo on the crop screen or in the comparison, in screen pixels.
+fn State.inspected_edge(s: State, id: str) -> f64 {
+    let scale = s.win.scale.to_f64()
+    if s.cutting() is .Some(_) {
+        let r = s.cut_photo(id)
+        return long_side(apheresis.compare.Size { w: r.w, h: r.h }) * scale
+    }
+    for i in 0..s.compare.panes.len() {
+        if s.compare.panes[i].id == id {
+            return long_side(apheresis.compare.rendered(s.image_size(id), s.pane(), s.shown_view(i))) * scale
+        }
+    }
+    0.0
+}
+
+/// Long side the HD copy of a photo has.
+fn State.hd_reach(s: State, id: str) -> f64 {
+    if !s.prefs.hd { return 0.0 }
+    s.prefs.size().reach((long_side(s.image_size(id)) + 0.5).to_u64()).to_f64()
+}
+
+/// Photos that need more than their thumbnail, and the pixels of their long side.
+pub fn State.sharp_photos(s: State) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if !s.prefs.hd { return out }
+    let close = s.cutting().is_some() || s.comparing
+    let list: Vec<u64> = []
+    if s.cutting() is .Some(id) {
+        if s.at(id) is .Some(i) { list.push(i) }
+    } else if s.comparing {
+        for p in s.compare.panes { if s.at(p.id) is .Some(i) { list.push(i) } }
+    } else { list = s.near_photos() }
+    for i in list {
+        let id = s.cards[i].id
+        if s.cards[i].thumb == "" || s.large.contains(id) { continue }
+        let edge = if close { s.inspected_edge(id) } else { s.card_edge(id) }
+        if edge <= THUMB_ENOUGH { continue }
+        let reach = s.hd_reach(id)
+        let step = (edge / EDGE_STEP).ceil() * EDGE_STEP
+        out.push((i, (if step < reach { step } else { reach }).to_u64()))
+    }
+    out
+}
+
+/// Asks for the original of the inspected photos whose HD copy falls short, once.
+fn State.look_closer(mut s: State) {
+    let ids: Vec<str> = []
+    if s.cutting() is .Some(id) {
+        ids.push(id)
+    } else if s.comparing {
+        for p in s.compare.panes { ids.push(p.id.clone()) }
+    }
+    for id in ids {
+        if s.asked_large.contains(id) || s.inspected_edge(id) <= s.hd_reach(id) { continue }
+        let _ = s.asked_large.insert(id.clone())
+        s.ask_large(id)
+    }
+}

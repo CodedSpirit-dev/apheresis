@@ -1,0 +1,25 @@
+namespace apheresis.support
+
+// Shared by the tests of several folders.
+
+/// A catalog in memory without folders.
+pub fn empty() -> bsqlite.Database needs { std.sys.Fs } fails { apheresis.Error, bsqlite.Error } {
+    let db = bsqlite.Database.open_memory_rw()?
+    errdefer bsqlite.Database.close(move db)
+    let _ = apheresis.db.migrate(mut db)?
+    db
+}
+
+/// A catalog in memory whose first root is `folder`.
+pub fn catalog(folder: str) -> bsqlite.Database needs { std.sys.Fs } fails { apheresis.Error, bsqlite.Error } {
+    let db = empty()?
+    errdefer bsqlite.Database.close(move db)
+    let _ = apheresis.db.run(mut db, "root", "INSERT INTO roots (id, path) VALUES (1, ?1)", [apheresis.db.text(folder)])?
+    db
+}
+
+/// Registers a photo of that root without reading any file.
+pub fn add_photo(mut db: bsqlite.Database, id: str, rel: str, format: str, epoch: Option<i64>) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(mut db, "photo", "INSERT INTO photos (id, root_id, rel_path, file_name, format, file_size, file_mtime_ns, captured_epoch_ms) VALUES (?1, 1, ?2, ?2, ?3, 1, 1, ?4)", [apheresis.db.text(id), apheresis.db.text(rel), apheresis.db.text(format), apheresis.db.opt_int(epoch)])?
+    let _ = apheresis.db.run(mut db, "edits", "INSERT INTO photo_edits (photo_id) VALUES (?1)", [apheresis.db.text(id)])?
+}

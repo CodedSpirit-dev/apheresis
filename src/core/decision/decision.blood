@@ -1,0 +1,139 @@
+namespace apheresis.decision
+
+// Advisory stars from measured signals. A provider sees text evidence only, never pixels, and
+// every failure ends in an explicit abstention, so manual review is never blocked.
+
+/// Connection settings from the environment. Never stored.
+pub struct Config {
+    /// Without the `/v1/...` suffix, such as `http://127.0.0.1:8080`.
+    pub base_url: str
+    pub model: str
+    api_key: Option<str>
+    /// The endpoint is not on this machine.
+    pub remote: bool
+}
+
+pub struct Answer {
+    pub best: u64
+    /// Probability of `best` among the offered options; not a quality score.
+    pub confidence: f64
+}
+
+pub struct Refusal { pub reason: str }
+
+pub struct Suggestion {
+    pub photo_id: str
+    /// 1-5, or `.None` when the provider abstained.
+    pub stars: Option<i64>
+    pub reason: str
+}
+
+const STARS_QUESTION: str = "How many stars (1 worst, 5 best) does a photographer give this photo, judging only from the measured signals?"
+
+/// Options offered per question, and the `top_logprobs` asked for.
+const MAX_OPTIONS: u64 = 20
+
+/// Below this total probability on the offered letters the reply is not trusted.
+const MIN_LETTER_MASS: f64 = 0.5
+
+fn is_local(url: str) -> bool {
+    for host in ["://127.0.0.1", "://localhost", "://[::1]"] {
+        let .Ok(at) = try std.text.find(url, host) else { continue }
+        let end = at + host.len()
+        if end == url.len() || url.byte(end) == ':' || url.byte(end) == '/' { return true }
+    }
+    false
+}
+
+pub fn config(url: str, model: str, api_key: Option<str>) -> Config {
+    let base = if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
+    Config { base_url: base, model: model.clone(), api_key: api_key.clone(), remote: !is_local(url) }
+}
+
+/// Exactly what leaves the app when the user asks for suggestions.
+pub fn data_sent(c: Config) -> str {
+    let place = if c.remote { "remote service" } else { "local endpoint" }
+    let fields: Vec<str> = []
+    for f in apheresis.signals.FIELDS { fields.push(f.clone()) }
+    let sent = "the question text, the option labels and these evidence fields when known: ${std.text.join(fields, ", ")}"
+    let not_sent = "image pixels, previews, file names or paths, album names, metadata text, or your ratings"
+    "Sent to ${c.base_url} ($place), model ${c.model}: $sent. Not sent: $not_sent."
+}
+
+fn letter(i: u64) -> str { "ABCDEFGHIJKLMNOPQRST"[i..i + 1].clone() }
+
+/// Jev-style prompt: `[State]`, `[Question]`, `[Options]`, answered with one letter.
+pub fn build_prompt(facts: Vec<apheresis.signals.Fact>, question: str, options: Vec<str>) -> str {
+    let out = "You are a decision function. Read the state, then answer the question by choosing exactly one option.\n\n[State]\n"
+    if facts.is_empty() { out = "$out(no measurements)\n" }
+    for f in facts { out = "$out${f.name}: ${f.value}\n" }
+    let lines: Vec<str> = []
+    for i in 0..options.len() { lines.push("${letter(i)}. ${options[i]}") }
+    "$out\n[Question]\n$question\n\n[Options]\n${std.text.join(lines, "\n")}\n\nAnswer:"
+}
+
+/// A few tokens, because reasoning models may emit `</think>` or whitespace first.
+pub fn request_body(c: Config, prompt: str) -> str {
+    let messages = "[{\"role\":\"user\",\"content\":${std.json.encode(prompt)}}]"
+    let fields: Vec<str> = [
+        "\"model\":${std.json.encode(c.model)}",
+        "\"messages\":$messages",
+        "\"max_tokens\":8",
+        "\"temperature\":0",
+        "\"chat_template_kwargs\":{\"enable_thinking\":false}",
+        "\"logprobs\":true",
+        "\"top_logprobs\":$MAX_OPTIONS",
+    ]
+    "{${std.text.join(fields, ",")}}"
+}
+
+fn is_preamble(token: str) -> bool {
+    let t = token.trim()
+    t.is_empty() || t == "<think>" || t == "</think>"
+}
+
+/// Turns a chat-completions reply into an answer over the first `options` letters. Tokens for the
+/// same letter add up, everything else is dropped, and the rest is renormalized.
+pub fn parse_reply(text: str, options: u64) -> Answer fails { Refusal } {
+    let malformed = Refusal { reason: "provider error: unusable response" }
+    let parsed = try std.json.Doc.parse(text)
+    let .Ok(doc) = parsed else { fail malformed }
+    let root = doc.root()
+    let .Some(choices) = root.get("choices") else { fail malformed }
+    let .Some(choice) = choices.at(0) else { fail malformed }
+    let .Some(logprobs) = choice.get("logprobs") else { fail malformed }
+    let .Some(content) = logprobs.get("content") else { fail malformed }
+    if !content.is_array() || content.len() == 0 { fail malformed }
+    // The answer is the first token that is not reasoning markup or whitespace.
+    let chosen: u64 = 0
+    for i in 0..content.len() {
+        let .Some(node) = content.at(i) else { continue }
+        let .Some(token) = node.get("token") else { continue }
+        if !is_preamble(token.as_str() ?? "") {
+            chosen = i
+            break
+        }
+    }
+    let .Some(answer) = content.at(chosen) else { fail malformed }
+    let .Some(tops) = answer.get("top_logprobs") else { fail malformed }
+    let weights: Vec<f64> = []
+    for _ in 0..options { weights.push(0.0) }
+    let mass: f64 = 0.0
+    for i in 0..tops.len() {
+        let .Some(top) = tops.at(i) else { continue }
+        let .Some(token) = top.get("token") else { continue }
+        let .Some(logprob) = top.get("logprob") else { continue }
+        let t = apheresis.upper((token.as_str() ?? "").trim())
+        if t.len() != 1 || t.byte(0) < 'A' || t.byte(0) > 'Z' { continue }
+        let slot = (t.byte(0) - 'A').to_u64()
+        let .Some(lp) = logprob.as_f64() else { continue }
+        if slot >= options { continue }
+        let p = std.f64.exp(lp)
+        weights[slot] += p
+        mass += p
+    }
+    if !(mass >= MIN_LETTER_MASS) { fail Refusal { reason: "no usable answer from the provider" } }
+    let best: u64 = 0
+    for i in 0..options { if weights[i] >= weights[best] { best = i } }
+    Answer { best, confidence: weights[best] / mass }
+}

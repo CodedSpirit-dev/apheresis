@@ -1,0 +1,127 @@
+namespace apheresis.models
+
+// Download of local model files with visible size, progress, cancellation and resume. Bytes go to
+// `<dest>.part`, renamed to `dest` only when complete and, when a hash is given, verified.
+
+const READ_BYTES: u64 = 262_144
+const HASH_BYTES: u64 = 1_048_576
+
+fn content_length(r: http.OpenedResponse) -> Option<u64> {
+    let .Some(v) = r.header("Content-Length") else { return .None }
+    (try std.text.parse_u64(v.trim())).ok()
+}
+
+pub fn part_path(dest: str) -> str { "$dest.part" }
+
+/// Size announced by the server without downloading the file, if any.
+pub fn remote_size(url: str) -> Option<u64> needs { http.Client } fails { apheresis.Error } {
+    let req = http.ClientRequest.head(url).with_timeout(http.ClientTimeout { total_ms: 15_000 })
+    let r = try {
+        http.Client.open(req)?
+    } catch { e =>
+        fail apheresis.Error.invalid("model", "cannot reach the server: ${apheresis.decision.failure(e)}")
+    }
+    let size = if r.is_ok() { content_length(r) } else { .None }
+    r.close_quiet()
+    size
+}
+
+fn open_from(url: str, have: u64) -> http.OpenedResponse needs { http.Client } fails { apheresis.Error } {
+    // No limit for the whole download, only for the silences.
+    let timeout = http.ClientTimeout { connect_ms: 15_000, headers_ms: 60_000, total_ms: 0, idle_ms: 60_000 }
+    let req = http.ClientRequest.get(url).with_timeout(timeout)
+    if have > 0 {
+        req = try {
+            req.with_header("Range", "bytes=$have-")?
+        } catch { _ =>
+            fail apheresis.Error.invalid("model", "the resume request is not valid")
+        }
+    }
+    try {
+        http.Client.open(req)?
+    } catch { e =>
+        fail apheresis.Error.invalid("model", "download failed: ${apheresis.decision.failure(e)}")
+    }
+}
+
+fn part_size(part: str) -> u64 needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat(part)).ok() is .Some(s) { s.len } else { 0 }
+}
+
+/// BLAKE3 of a file, read in pieces so its size does not matter.
+fn file_hash(path: str) -> str needs { std.sys.Fs } fails { apheresis.Error } {
+    try {
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let left = std.sys.Fs.stat(path)?.len
+        let at: u64 = 0
+        let h = std.hash.Blake3.new()
+        while left > 0 {
+            let n = if left < HASH_BYTES { left } else { HASH_BYTES }
+            h.update(std.sys.Fs.read_exact_at(fd, at, n)?)
+            at += n
+            left -= n
+        }
+        apheresis.hex(h.finish())
+    } catch { e => fail apheresis.Error.io(e) }
+}
+
+/// Downloads `url` to `dest`, resuming an earlier `.part`. `step` hears the progress after every
+/// piece and returns `false` to cancel.
+pub fn download(url: str, dest: str, expected_blake3: Option<str>, step: |Progress| -> bool) -> Outcome
+    needs { http.Client, std.sys.Fs } fails { apheresis.Error } {
+    let part = part_path(dest)
+    let have = part_size(part)
+    let r = open_from(url, have)?
+    // The server refuses the range when nothing is left to send or the file changed: start over.
+    if r.status == 416 && have > 0 {
+        r.close_quiet()
+        have = 0
+        r = open_from(url, 0)?
+    }
+    let status = r.status
+    let resumed = status == 206 && (r.header("Content-Range") ?? "").starts_with("bytes $have-")
+    let announced = content_length(r)
+    let (_, _, body) = r.into_parts()
+    defer http.Client.close_body_quiet(move body)
+    if status == 206 && !resumed {
+        fail apheresis.Error.invalid("model", "the server sent a different part of the file")
+    }
+    if status != 200 && !resumed { fail apheresis.Error.invalid("model", "the server answered HTTP $status") }
+    // Without a resume the server is sending the whole file again.
+    let done = if resumed { have } else { 0 }
+    let total: Option<u64> = if announced is .Some(n) { .Some(n + done) } else { .None }
+    {
+        let fd = try {
+            std.sys.Fs.open(part, if resumed { .Append } else { .Truncate })?
+        } catch { e =>
+            fail apheresis.Error.io(e)
+        }
+        defer std.sys.Fs.close_quiet(move fd)
+        if !step(Progress { done, total }) { return .Cancelled { done } }
+        loop {
+            let chunk = try {
+                http.Client.read_body(mut body, READ_BYTES)?
+            } catch { e =>
+                fail apheresis.Error.invalid("model", "download interrupted: ${apheresis.decision.failure(e)}")
+            }
+            if !chunk.data.is_empty() {
+                try { std.sys.Fs.write_all(fd, chunk.data)? } catch { e => fail apheresis.Error.io(e) }
+                done += chunk.data.len()
+                if !step(Progress { done, total }) && !chunk.done { return .Cancelled { done } }
+            }
+            if chunk.done { break }
+        }
+    }
+    if total is .Some(t) && t != done {
+        fail apheresis.Error.invalid("model", "incomplete download: $done of $t bytes")
+    }
+    if expected_blake3 is .Some(want) {
+        if apheresis.upper(file_hash(part)?) != apheresis.upper(want) {
+            try { std.sys.Fs.remove(part)? } catch { e => fail apheresis.Error.io(e) }
+            fail apheresis.Error.invalid("model", "hash mismatch: the downloaded file was discarded")
+        }
+    }
+    try { std.sys.Fs.rename(part, dest)? } catch { e => fail apheresis.Error.io(e) }
+    .Completed
+}

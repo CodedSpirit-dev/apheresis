@@ -1,0 +1,116 @@
+namespace apheresis.app
+
+// Zoom, movement and size of the compared photos.
+
+/// Heights around the panes: title, toolbar and help line with their gaps.
+pub const COMPARE_HEAD: f64 = 132.0
+pub const COMPARE_PAD: f64 = 24.0
+pub const COMPARE_GAP: f64 = 12.0
+pub const CAPTION_H: f64 = 28.0
+
+/// Size of the picture area of every pane.
+pub fn State.pane(s: State) -> apheresis.compare.Size {
+    let rows: f64 = if s.compare.panes.len() > 2 { 2.0 } else { 1.0 }
+    let w = (s.win.w.to_f64() - SIDE_W - COMPARE_PAD * 2.0 - COMPARE_GAP) / 2.0
+    let h = (s.win.h.to_f64() - TOP_H - COMPARE_PAD * 2.0 - COMPARE_HEAD - COMPARE_GAP * (rows - 1.0)) / rows - CAPTION_H
+    apheresis.compare.Size { w: if w < 40.0 { 40.0 } else { w.floor() }, h: if h < 40.0 { 40.0 } else { h.floor() } }
+}
+
+/// Picture of a photo in the comparison, `drawn` screen pixels wide: the smallest one that is
+/// still sharp at that size.
+pub fn State.picture(s: State, id: str, drawn: f64) -> Option<ui.ImageId> {
+    if (try s.large.get(id)).ok() is .Some(sizes) {
+        let at = sizes.len() - 1
+        while at > 0 && sizes[at].w < drawn { at -= 1 }
+        return .Some(sizes[at].image)
+    }
+    if (try s.thumbs.get(id)).ok() is .Some(t) { .Some(t.image) } else { .None }
+}
+
+/// Full size of a photo, which is what 100 % refers to.
+pub fn State.image_size(s: State, id: str) -> apheresis.compare.Size {
+    if (try s.large.get(id)).ok() is .Some(sizes) { return apheresis.compare.Size { w: sizes[0].w, h: sizes[0].h } }
+    if s.at(id) is .Some(i) {
+        let info = s.cards[i].info
+        if info.width is .Some(w) && info.height is .Some(h) {
+            // The thumbnail is already upright; a sideways original has its sides the other way.
+            let sideways = if (try s.thumbs.get(id)).ok() is .Some(t) {
+                (t.w > t.h) != (w > h) && t.w != t.h
+            } else {
+                false
+            }
+            return if sideways {
+                apheresis.compare.Size { w: h.to_f64(), h: w.to_f64() }
+            } else {
+                apheresis.compare.Size { w: w.to_f64(), h: h.to_f64() }
+            }
+        }
+    }
+    if (try s.thumbs.get(id)).ok() is .Some(t) { return apheresis.compare.Size { w: t.w, h: t.h } }
+    apheresis.compare.Size { w: 3.0, h: 2.0 }
+}
+
+/// View a pane really shows; a crop frame can force more zoom than asked for.
+pub fn State.shown_view(s: State, pane: u64) -> apheresis.compare.View {
+    let p = s.compare.panes[pane]
+    apheresis.compare.displayed(p.view, s.image_size(p.id), s.pane(), apheresis.compare.parse_ratio(s.crop))
+}
+
+fn State.zoom_about(mut s: State, pane: u64, zoom: f64, x: f64, y: f64) {
+    let size = s.pane()
+    let next = apheresis.compare.zoom_at(s.shown_view(pane), zoom, x, y, s.image_size(s.compare.panes[pane].id), size)
+    s.compare.set_view(pane, next)
+}
+
+/// Zooms the active pane about its centre.
+fn State.zoom(mut s: State, zoom: f64) {
+    if !s.comparing { return }
+    let size = s.pane()
+    s.zoom_about(s.compare.active, zoom, size.w / 2.0, size.h / 2.0)
+}
+
+fn State.pan(mut s: State, pane: u64, dx: f64, dy: f64) {
+    let next = apheresis.compare.pan(s.shown_view(pane), dx, dy, s.image_size(s.compare.panes[pane].id), s.pane())
+    s.compare.set_view(pane, next)
+}
+
+fn State.start_compare(mut s: State) {
+    let ids = s.marks()
+    if ids.len() < 2 || ids.len() > 4 { return }
+    s.compare = apheresis.compare.start(ids)
+    s.comparing = true
+    s.cutter.open = false
+    s.drag = .None
+    s.asked_large = Set.new<str>()
+}
+
+fn State.close_compare(mut s: State) {
+    s.comparing = false
+    s.drag = .None
+}
+
+fn State.set_crop(mut s: State, ratio: str) {
+    s.crop = ratio.clone()
+    s.save_setting("crop_ratio", ratio)
+}
+
+fn State.reset_views(mut s: State) {
+    for i in 0..s.compare.panes.len() { s.compare.panes[i].view = apheresis.compare.View {} }
+    s.set_crop("none")
+}
+
+fn State.zoom_to_actual_pixels(mut s: State) {
+    if !s.comparing { return }
+    let photo = s.image_size(s.compare.panes[s.compare.active].id)
+    s.zoom(apheresis.compare.actual_pixels(photo, s.pane(), s.win.scale.to_f64()))
+}
+
+fn State.hold_pane(mut s: State, pane: u64, x: f64, y: f64) {
+    s.compare.active = pane
+    s.drag = .Some((x, y))
+}
+
+fn State.drag_pane(mut s: State, pane: u64, x: f64, y: f64) {
+    if s.drag is .Some(last) { s.pan(pane, x - last.0, y - last.1) }
+    s.drag = .Some((x, y))
+}

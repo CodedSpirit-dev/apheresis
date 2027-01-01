@@ -1,0 +1,141 @@
+namespace apheresis.ingest
+
+/// The file of previews of these tests, open.
+fn open_store(store: std.sync.Mutex<apheresis.card.PreviewFile>, tmp: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.card.open(store, std.path.join(tmp, "vistas/a.apheresis"), "x")?
+}
+
+fn picture(path: str, w: u32, shade: u8) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let pixels: Vec<u8> = Vec.filled(w.to_u64() * 40 * 4, shade)
+    std.sys.Fs.write(path, image.png_encode(image.Image { w, h: 40, pixels })?)?
+}
+
+test "with the previews ready the originals are not read, neither to open nor to group" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-previews")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.path.join(tmp.path(), "fotos")
+        std.sys.Fs.make_dir_all(dir)?
+        picture(std.path.join(dir, "a.png"), 60, 90)?
+        picture(std.path.join(dir, "b.png"), 60, 91)?
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        open_store(store, tmp.path())?
+        let db = apheresis.support.empty()?
+        defer bsqlite.Database.close(move db)
+        let root = apheresis.importer.register_root(mut db, dir)?
+        let files = apheresis.importer.scan(dir, true)?
+        let first = load(mut db, root, store, files)?
+        assert first[0].thumb != "" && first[1].thumb != "" && first[0].error.is_none()
+        // The originals disappear: whatever still works did not need them.
+        for f in files { std.sys.Fs.remove(f.path)? }
+        let again = load(mut db, root, store, files)?
+        assert again.len() == 2 && again[0].error.is_none() && again[0].thumb == first[0].thumb && (again[0].info.width ?? 0) == 60
+        let report = apheresis.grouping.analyze(mut db, store)?
+        assert report.failed.is_empty() && report.reused == 2 && report.described == 0 && report.groups == 1
+        // Asking for new previews does need them, and says so without losing the photo.
+        apheresis.card.clear(std.path.join(tmp.path(), "cache"), store)
+        let fresh = load(mut db, root, store, files)?
+        assert fresh.len() == 2 && fresh[0].id == first[0].id && fresh[0].error.is_some()
+    }
+}
+
+test "previews can be deleted and built again; the photos are not touched" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-regenerate")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.path.join(tmp.path(), "fotos")
+        std.sys.Fs.make_dir_all(dir)?
+        picture(std.path.join(dir, "a.png"), 60, 90)?
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        open_store(store, tmp.path())?
+        let db = apheresis.support.empty()?
+        defer bsqlite.Database.close(move db)
+        let root = apheresis.importer.register_root(mut db, dir)?
+        let files = apheresis.importer.scan(dir, true)?
+        let first = load(mut db, root, store, files)?
+        let original = std.sys.Fs.read(files[0].path)?
+        let key = first[0].thumb
+        assert apheresis.card.picture(store, key).is_some()
+        apheresis.card.clear(std.path.join(tmp.path(), "cache"), store)
+        assert apheresis.card.picture(store, key).is_none() && std.sys.Fs.read(files[0].path)? == original
+        assert load(mut db, root, store, files)?[0].thumb == key && apheresis.card.picture(store, key).is_some()
+    }
+}
+
+test "a file of previews keeps its album, avoids strangers and forgets what is gone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-file")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let place = tmp.path()
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let path = apheresis.card.file_for(place, "Boda: día 1", "/fotos/boda")
+        apheresis.card.open(store, path, "/fotos/boda")?
+        apheresis.card.keep(store, [apheresis.card.Made { key: "a", info: apheresis.card.Info { width: .Some(9) }, small: .Some([1u8]), thumb: .None }, apheresis.card.Made { key: "b", info: apheresis.card.Info {}, small: .Some([2u8]), thumb: .None }])?
+        assert !apheresis.card.has_thumb(store, "a")
+        apheresis.card.improve(store, [("a", [7u8, 8u8])])?
+        apheresis.card.prune(store, ["a"])?
+        apheresis.card.PreviewFile.close(store)
+        // The same album finds its file again; another one with that name gets its own.
+        assert apheresis.card.file_for(place, "Boda: día 1", "/fotos/boda") == path
+        assert apheresis.card.file_for(place, "Boda: día 1", "/fotos/otra") != path
+        apheresis.card.open(store, path, "/fotos/boda")?
+        if apheresis.card.picture(store, "a") is .Some(p) { assert p.0 == [7u8, 8u8] && p.1 } else { assert false }
+        assert apheresis.card.picture(store, "b").is_none()
+        let found = apheresis.card.infos(store, ["a", "b"])?
+        assert found[0].is_some() && found[1].is_none()
+    }
+}
+
+/// The small picture of a camera file has to group like its big one, or loading fast would group worse.
+test "the small picture of a real photo is described like its thumbnail" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let seen: u64 = 0
+        for folder in ["fixtures/nef", "fixtures/arw"] {
+            let files = (try apheresis.importer.scan(folder, true)).ok() ?? []
+            for i in 0..std.num.min(files.len(), 4) {
+                let f = files[i]
+                let quick = apheresis.source.quick(f.path, f.format)?
+                let (_, small) = apheresis.card.first(f, quick)?
+                let good = apheresis.card.thumbnail(f.path, f.format)?
+                let same = apheresis.grouping.similarity(apheresis.grouping.describe_image(small)?, apheresis.grouping.describe_image(good.image)?)
+                std.sys.Stdio.eprintln("${f.file_name}: ${small.w}x${small.h} against ${good.image.w}x${good.image.h}, $same")
+                assert same >= 90
+                seen += 1
+            }
+        }
+        if seen == 0 { std.sys.Stdio.eprintln("[skipped] no camera files in fixtures") }
+    }
+}
+
+/// The camera files live in `fixtures/` and are not versioned, so absence skips it.
+test "a RAW is hashed only when it may have a copy" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let fixture = "fixtures/nef/nikon-z8/sesion-003/PHT_0002.NEF"
+        if !std.sys.Fs.exists(fixture)? {
+            std.sys.Stdio.eprintln("[skipped] fixture absent: $fixture")
+            return
+        }
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-copies")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.path.join(tmp.path(), "fotos")
+        std.sys.Fs.make_dir_all(dir)?
+        let data = std.sys.Fs.read(fixture)?
+        std.sys.Fs.write(std.path.join(dir, "a.NEF"), data)?
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        open_store(store, tmp.path())?
+        let db = apheresis.support.empty()?
+        defer bsqlite.Database.close(move db)
+        let root = apheresis.importer.register_root(mut db, dir)?
+        let sql = "SELECT count(*) FROM photos WHERE content_hash IS NOT NULL"
+        assert load(mut db, root, store, apheresis.importer.scan(dir, true)?)?[0].error.is_none()
+        let _ = apheresis.grouping.analyze(mut db, store)?
+        assert (apheresis.db.get_int(apheresis.db.query(mut db, "hashes", sql, [])?, 0, 0) ?? -1) == 0
+        std.sys.Fs.write(std.path.join(dir, "b.NEF"), data)?
+        let _ = load(mut db, root, store, apheresis.importer.scan(dir, true)?)?
+        assert apheresis.grouping.analyze(mut db, store)?.exact_duplicate_sets == 1
+    }
+}

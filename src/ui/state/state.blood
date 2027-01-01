@@ -1,0 +1,210 @@
+namespace apheresis.app
+
+// Everything the window shows. Nothing in this folder touches files, channels or the screen: work
+// for the background goes to `outbox`, which the main loop delivers.
+
+@derive(Copy, Eq)
+pub enum SessionView { Selection, Favorites, Discarded }
+
+@derive(Copy, Eq)
+pub enum Quick { All, Unreviewed, Reviewed, Grouped, Ungrouped, Duplicates }
+
+pub const QUICKS: [Quick; 6] = [.All, .Unreviewed, .Reviewed, .Grouped, .Ungrouped, .Duplicates]
+
+@derive(Copy, Eq)
+pub enum Menu { File, Edit, View, Crop }
+
+/// Lists that open in place; one at a time.
+@derive(Copy, Eq)
+pub enum Picker { Album, Quick, Folder, Filter(apheresis.filters.Field), Mode(u64), Destination }
+
+pub struct Album {
+    pub id: str
+    pub name: str
+    pub folder: str
+    /// Folder of its temporary files.
+    pub cache: str
+}
+
+@derive(Copy)
+pub struct Count { pub done: u64, pub total: u64 }
+
+@derive(Copy)
+pub struct Picture { pub image: ui.ImageId, pub w: f64, pub h: f64 }
+
+/// Decision provider, already in words.
+pub struct Provider { pub remote: bool, pub model: str, pub data_sent: str }
+
+pub struct Suggest {
+    pub open: bool = false
+    pub ids: Vec<str> = []
+    pub url: str = ""
+    pub size: Option<u64> = .None
+    pub progress: Option<apheresis.models.Progress> = .None
+    pub downloading: bool = false
+    pub saved: str = ""
+    pub error: str = ""
+    pub busy: bool = false
+    pub list: Vec<apheresis.decision.Suggestion> = []
+    pub accepted: Vec<str> = []
+}
+
+pub struct State {
+    pub lang: apheresis.texts.Lang = .Es
+    pub win: ui.WindowInfo = ui.WindowInfo { w: 1440.0, h: 900.0 }
+    pub outbox: Vec<Out> = []
+
+    pub albums: Vec<apheresis.session.AlbumEntry> = []
+    pub album: Option<Album> = .None
+    pub cards: Vec<apheresis.card.Card> = []
+    /// Position of every photo id in `cards`.
+    pub index: Map<str, u64> = Map.new<str, u64>()
+    pub active: Option<str> = .None
+    pub marked: Set<str> = Set.new<str>()
+
+    pub loading: bool = false
+    pub progress: Option<Count> = .None
+    pub current_file: str = ""
+    pub load_error: str = ""
+    pub save_error: str = ""
+    pub can_undo: bool = false
+    pub can_redo: bool = false
+
+    pub view: SessionView = .Selection
+    pub quick: Quick = .All
+    /// Source folder to keep; empty for all.
+    pub folder: str = ""
+    pub filters: apheresis.filters.State = apheresis.filters.State {}
+    pub crop: str = "none"
+    /// The ratio is shown only on the marked photos.
+    pub only_marked: bool = false
+    /// Framings the user chose, by photo and ratio.
+    pub framings: Map<str, apheresis.framing.Framing> = Map.new<str, apheresis.framing.Framing>()
+
+    pub similarity: i64 = 75
+    pub ticket: u64 = 0
+    /// Last change of a crop frame, saved a moment after it.
+    pub frame_ticket: u64 = 0
+    pub analysis: Option<Count> = .None
+    /// Whether an analysis of this album has finished.
+    pub grouped: bool = false
+    pub groups: Vec<apheresis.grouping.GroupInfo> = []
+    pub in_group: Set<str> = Set.new<str>()
+    pub duplicates: Set<str> = Set.new<str>()
+
+    pub menu: Option<Menu> = .None
+    pub picker: Option<Picker> = .None
+    pub multi: bool = false
+
+    pub scroll: f64 = 0.0
+    pub scroll_x: f64 = 0.0
+    pub side_scroll: f64 = 0.0
+    /// Height of everything in the side panel, measured by the main loop.
+    pub side_h: f64 = 0.0
+    /// Where the pointer holds the thumb of the bar it drags.
+    pub held: f64 = 0.0
+    /// Width the user wants for the photos.
+    pub photo_w: f64 = apheresis.scroll.DEFAULT_CARD
+    pub size_ticket: u64 = 0
+    /// The background changed the photos or the groups; `settle` places them.
+    pub stale: bool = false
+    pub comparing: bool = false
+    pub compare: apheresis.compare.State = apheresis.compare.State {}
+    /// Last pointer position of a drag in the comparison.
+    pub drag: Option<(f64, f64)> = .None
+    pub editor: Editor = Editor {}
+    pub cutter: Cutter = Cutter {}
+    pub renamer: Renamer = Renamer {}
+    pub place: Place = Place {}
+    pub prefs: Prefs = Prefs {}
+    pub suggest: Suggest = Suggest {}
+    pub provider: Option<Provider> = .None
+
+    /// Uploaded pictures, kept by the main loop.
+    pub thumbs: Map<str, Picture> = Map.new<str, Picture>()
+    /// Originals already asked for the open comparison or crop screen.
+    pub asked_large: Set<str> = Set.new<str>()
+    /// Every size of the inspection pictures, full size first.
+    pub large: Map<str, Vec<Picture>> = Map.new<str, Vec<Picture>>()
+
+    // Worked out by `refresh`; drawing only reads them.
+    pub sections: Vec<Section> = []
+    pub rows: Vec<Row> = []
+    /// Top of every row, and the height of all of them at the end.
+    pub tops: Vec<f64> = [0.0]
+    pub visible: u64 = 0
+    pub options: Vec<Vec<str>> = []
+    pub folders: Vec<str> = []
+    pub favorites: u64 = 0
+    pub discarded: u64 = 0
+    /// Photos of the view with 0 to 5 stars that pass the other filters.
+    pub by_stars: Vec<u64> = [0, 0, 0, 0, 0, 0]
+}
+
+/// Everything that limits the photos shown.
+pub fn State.limits(s: State) -> u64 {
+    s.filters.active() + (if s.quick == .All { 0 } else { 1 }) + (if s.folder == "" { 0 } else { 1 })
+}
+
+pub fn State.t(s: State, k: apheresis.texts.Key) -> str { apheresis.texts.text(s.lang, k) }
+pub fn State.t1(s: State, k: apheresis.texts.Key, name: str, value: str) -> str {
+    apheresis.texts.fill(s.lang, k, name, value)
+}
+
+/// Position of a photo in `cards`.
+pub fn State.at(s: State, id: str) -> Option<u64> { (try s.index.get(id)).ok() }
+
+pub fn State.name(s: State, id: str) -> str {
+    if s.at(id) is .Some(i) { s.cards[i].file.clone() } else { id.clone() }
+}
+
+pub fn State.active_at(s: State) -> Option<u64> {
+    let .Some(id) = s.active else { return .None }
+    s.at(id)
+}
+
+/// Marked photos in the order of the session.
+pub fn State.marks(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in s.cards { if s.marked.contains(c.id) { out.push(c.id.clone()) } }
+    out
+}
+
+/// Photos an action applies to: the marked ones when `id` is one of them, else only `id`.
+pub fn State.targets(s: State, id: str) -> Vec<str> {
+    if s.marked.contains(id) { s.marks() } else { [id.clone()] }
+}
+
+/// Photos a dialog applies to: the marked ones, else the active one.
+pub fn State.dialog_targets(s: State) -> Vec<str> {
+    let marks = s.marks()
+    if !marks.is_empty() { return marks }
+    if s.active is .Some(id) { [id.clone()] } else { [] }
+}
+
+/// Whether a photo belongs to the current view; discarded ones have a view of their own.
+pub fn State.in_view(s: State, c: apheresis.card.Card) -> bool {
+    let discarded = c.selection == apheresis.catalog.DISCARDED
+    if discarded != (s.view == .Discarded) { return false }
+    if s.view == .Favorites && c.selection != apheresis.catalog.SELECTED { return false }
+    if s.folder != "" && apheresis.parent(c.path) != s.folder { return false }
+    match s.quick {
+        .All => true
+        .Unreviewed => !c.reviewed
+        .Reviewed => c.reviewed
+        .Grouped => s.in_group.contains(c.id)
+        .Ungrouped => !s.in_group.contains(c.id)
+        .Duplicates => s.duplicates.contains(c.id)
+    }
+}
+
+/// File name at the end of a model address.
+pub fn model_file(url: str) -> str {
+    let path = url.split("?")[0].clone()
+    let parts = path.split("/")
+    if parts.len() < 4 { return "" }
+    parts[parts.len() - 1].clone()
+}
+
+/// The previews of a finished load can be built again.
+pub fn State.can_regenerate(s: State) -> bool { s.album.is_some() && !s.loading }

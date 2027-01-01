@@ -1,0 +1,52 @@
+namespace apheresis.app
+
+// Metadata editor.
+
+fn State.open_editor(mut s: State) {
+    let ids = s.dialog_targets()
+    if ids.is_empty() { return }
+    s.editor = Editor { open: true, ids: ids.clone(), destination: s.editor.destination }
+    if ids.len() == 1 { s.ask(.Details(ids)) }
+}
+
+/// Edits the catalog; `then_save` also writes the files afterwards.
+fn State.apply_edits(mut s: State, then_save: Option<bool>) {
+    if s.editor.busy { return }
+    if !s.editor.date_ok() {
+        s.editor.error = s.t(.EditorDateInvalid)
+        return
+    }
+    let ops = s.editor.ops()
+    s.editor.error = ""
+    if apheresis.form.changes(ops) {
+        s.editor.busy = true
+        s.editor.then_save = then_save
+        s.ask(.Edit { ids: s.editor.ids.clone(), patch: apheresis.form.patch(ops) })
+    } else if then_save is .Some(force) {
+        s.editor.busy = true
+        s.ask(.Save { ids: s.editor.ids.clone(), destination: s.editor.destination, force })
+    }
+}
+
+fn State.close_editor(mut s: State) {
+    s.editor.open = false
+    s.picker = .None
+}
+
+fn State.set_mode(mut s: State, at: u64, mode: apheresis.form.Mode) {
+    s.editor.modes[at] = mode
+    s.picker = .None
+}
+
+fn State.set_destination(mut s: State, destination: apheresis.export.Destination) {
+    s.editor.destination = destination
+    s.picker = .None
+}
+
+/// Writes the files of every photo that still has changes to save.
+fn State.save_pending(mut s: State) {
+    if s.editor.busy { return }
+    s.editor.busy = true
+    s.editor.error = ""
+    s.ask(.Save { ids: [], destination: s.editor.destination, force: false })
+}

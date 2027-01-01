@@ -1,0 +1,69 @@
+namespace apheresis.naming
+
+fn shot(stem: str, move taken: Option<str>) -> Shot { Shot { folder: "/f", stem: stem.clone(), taken, album: "Boda", camera: .Some("ILCE-7M4"), stars: 4 } }
+
+fn stems(list: Vec<Named>) -> Vec<str> { [(n.stem.clone()) for n in list] }
+
+/// Does the turns on a set of names and returns who ended where; fails if a name was not free.
+fn replay(before: Vec<str>, after: Vec<str>) -> bool {
+    let now: Vec<str> = before.clone()
+    for t in turns(before, after) {
+        let to = if t.aside { "aside${t.at}" } else { after[t.at].clone() }
+        for i in 0..now.len() { if i != t.at && now[i] == to { return false } }
+        now[t.at] = to
+    }
+    now == after
+}
+
+test "a pattern fills in the pieces of every shot, in both languages" {
+    let shots: Vec<Shot> = [shot("DSC1", .Some("2026-05-03T18:04:09")), shot("DSC2", .Some("2026-12-31"))]
+    let none = Set.new<str>()
+    assert stems(names(parse("foto de la boda - {año} {mes largo} {día} - {número}")?, shots, none, false)) == ["foto de la boda - 2026 mayo 03 - 001", "foto de la boda - 2026 diciembre 31 - 002"]
+    assert stems(names(parse("{day}-{Month}-{YEAR} {month name} {number:2}")?, shots, none, true)) == ["03-05-2026 May 01", "31-12-2026 December 02"]
+    assert stems(names(parse("{album}_{nombre}_{camara}_{estrellas}")?, shots, none, false)) == ["Boda_DSC1_ILCE-7M4_4", "Boda_DSC2_ILCE-7M4_4"]
+    for english in [false, true] { for e in examples(english) { let _ = parse(e)? } }
+}
+
+test "a wrong pattern says what is wrong" {
+    assert (try parse("  ")).err() == .Some(Wrong.Empty)
+    assert (try parse("a {año")).err() == .Some(Wrong.Brace)
+    assert (try parse("a año}")).err() == .Some(Wrong.Brace)
+    assert (try parse("{luna}")).err() == .Some(Wrong.Unknown("luna"))
+    assert (try parse("{año:4}")).err() == .Some(Wrong.Unknown("año:4"))
+    assert (try parse("{número:0}")).err() == .Some(Wrong.Unknown("número:0"))
+}
+
+test "a shot without its data keeps its name and takes no number" {
+    let shots: Vec<Shot> = [shot("a", .None), shot("b", .Some("2026-05-03")), shot("c", .Some("2026-05-03T10:00:00"))]
+    let out = names(parse("{hora}h {número}")?, shots, Set.new<str>(), false)
+    assert out[0].skip == .Some(Skip.NoDate) && out[0].stem == "a"
+    assert out[1].skip == .Some(Skip.NoTime)
+    assert out[2].stem == "10h 001"
+}
+
+test "repeated and busy names get a number, whatever their case" {
+    let busy = Set.new<str>()
+    let _ = busy.insert(key("/f", "BODA"))
+    let shots: Vec<Shot> = [shot("x", .None), shot("y", .None), shot("z", .None)]
+    assert stems(names(parse("boda")?, shots, busy, false)) == ["boda (2)", "boda (3)", "boda (4)"]
+    // The name a skipped shot keeps is busy too.
+    let mixed: Vec<Shot> = [shot("2026", .None), shot("y", .Some("2026-01-01"))]
+    assert names(parse("{año}")?, mixed, Set.new<str>(), false)[1].stem == "2026 (2)"
+}
+
+test "names are valid on every system" {
+    assert safe(" a/b:c?. ") == "a-b-c-" && safe("..x") == "x" && safe("con") == "_con" && safe("año") == "año"
+    assert names(parse("{número}{número:9}${"x".replace("x", "abcdefghij".replace("a", "0123456789012345678901234567890123456789"))}")?, [shot("a", .None)], Set.new<str>(), false)[0].skip.is_none()
+    let long = "a"
+    while long.len() < 201 { long = "$long$long" }
+    assert names(parse(long)?, [shot("a", .None)], Set.new<str>(), false)[0].skip == .Some(Skip.TooLong)
+    assert names(parse("...")?, [shot("a", .None)], Set.new<str>(), false)[0].skip == .Some(Skip.Nothing)
+    assert iso_date("2024:05:01 12:34:56") == "2024-05-01T12:34:56"
+}
+
+test "turns free every name before it is used, also in circles" {
+    assert replay(["a", "b", "c"], ["b", "c", "d"]) && replay(["b", "c", "d"], ["a", "b", "c"])
+    assert replay(["a", "b"], ["b", "a"]) && replay(["a", "b", "c", "d", "e"], ["b", "c", "a", "e", "d"])
+    assert replay(["a", "b", "c"], ["a", "x", "b"])
+    assert turns(["a"], ["b"]).len() == 1 && turns(["a", "b"], ["b", "a"]).len() == 3
+}

@@ -1,0 +1,162 @@
+namespace apheresis.session
+
+// The worker of the HD copies. It is apart from the thumbnails because each copy takes about a
+// second, and the thumbnails cannot wait for it.
+
+/// Whole photos in memory at the same time.
+const SHARP_TOGETHER: u64 = 3
+/// The same when nobody waits for them, for each effort of the processor.
+const HD_QUIET: [u64; 3] = [1, 2, 5]
+/// Copies made before are only counted, this many at a time.
+const COUNTED_TOGETHER: u64 = 64
+
+/// What came of one copy.
+enum Copied { Kept(u64), BadPhoto, NoRoom(str) }
+
+/// The HD copy of a photo, kept or built now. A copy that cannot be written still shows.
+fn hd_jpeg(
+    folder: str
+    size: apheresis.preview.HdSize
+    r: ThumbRequest
+) -> Vec<u8> needs { std.sys.Fs } fails { apheresis.Error } {
+    if apheresis.card.hd_size(folder, size, r.key).is_some() {
+        return apheresis.system.read(apheresis.card.hd_file(folder, size, r.key))?
+    }
+    let jpeg = apheresis.card.hd_copy(r.path, r.format, size)?
+    let _ = try apheresis.card.keep_hd(folder, size, r.key, jpeg)
+    jpeg
+}
+
+fn sharp(
+    folder: str
+    size: apheresis.preview.HdSize
+    r: SharpRequest
+) -> Option<apheresis.card.Pixels> needs { std.sys.Fs } {
+    let .Some(jpeg) = (try hd_jpeg(folder, size, r.photo)).ok() else { return .None }
+    let .Some(img) = (try apheresis.preview.for_screen(r.photo.path, jpeg, r.edge.to_u32())).ok() else { return .None }
+    .Some(apheresis.card.Pixels { w: img.w, h: img.h, rgba: img.pixels })
+}
+
+fn copy(folder: str, size: apheresis.preview.HdSize, r: ThumbRequest) -> Copied needs { std.sys.Fs } {
+    if apheresis.card.hd_size(folder, size, r.key) is .Some(n) { return .Kept(n) }
+    let .Some(jpeg) = (try apheresis.card.hd_copy(r.path, r.format, size)).ok() else { return .BadPhoto }
+    match try apheresis.card.keep_hd(folder, size, r.key, jpeg) {
+        .Ok(_) => .Kept(jpeg.len())
+        .Err(e) => .NoRoom(e.message())
+    }
+}
+
+/// What the worker has to do: the pictures on screen first, and then the copies of the whole album.
+struct HdQueue {
+    size: apheresis.preview.HdSize = apheresis.preview.HdSize { percent: 0, screen: 0 }
+    effort: u64 = 1
+    folder: str = ""
+    show: Vec<SharpRequest> = []
+    shown: u64 = 0
+    fill: Vec<ThumbRequest> = []
+    filled: u64 = 0
+    /// Disk the copies counted so far take.
+    bytes: u64 = 0
+}
+
+fn HdQueue.has_work(q: HdQueue) -> bool { q.shown < q.show.len() || q.filled < q.fill.len() }
+
+/// Without a folder or with HD off there are no copies.
+fn HdQueue.is_on(q: HdQueue) -> bool { q.folder != "" && q.size.percent > 0 }
+
+fn HdQueue.show_these(mut q: HdQueue, photos: Vec<SharpRequest>) {
+    q.show = if q.is_on() { photos.clone() } else { [] }
+    q.shown = 0
+}
+
+fn HdQueue.fill_these(mut q: HdQueue, photos: Vec<ThumbRequest>) {
+    q.fill = if q.is_on() { photos.clone() } else { [] }
+    q.filled = 0
+    q.bytes = 0
+}
+
+fn HdQueue.obey(mut q: HdQueue, cmd: HdCmd) needs { std.sys.Fs } {
+    match cmd {
+        .Setup { size, effort } => {
+            q.size = size
+            q.effort = std.num.min(effort, HD_QUIET.len() - 1)
+            q.show_these([])
+            q.fill_these([])
+        }
+        .Show(photos) => q.show_these(photos)
+        .Fill(photos) => q.fill_these(photos)
+        .Forget => apheresis.card.forget_hd(q.folder, .None)
+    }
+}
+
+/// Sends the next pictures of the screen.
+fn HdQueue.show_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks } {
+    let to = std.num.min(q.shown + SHARP_TOGETHER, q.show.len())
+    let batch: Vec<SharpRequest> = [(q.show[i].clone()) for i in q.shown..to]
+    let (folder, size) = (q.folder.clone(), q.size)
+    let done = std.tasks.par_map(batch, |r| sharp(folder, size, r))
+    for i in 0..batch.len() {
+        if done[i] is .Some(pixels) {
+            let id = batch[i].photo.id.clone()
+            emit(out, Event.Sharp { id, edge: batch[i].edge, pixels: pixels.clone() })
+        }
+    }
+    q.shown = to
+}
+
+/// Passes over the copies that already exist, or builds the next ones.
+fn HdQueue.fill_next(mut q: HdQueue, out: std.sync.Channel<Event>) needs { std.sys.Fs, std.tasks.Tasks } {
+    let limit = std.num.min(q.filled + COUNTED_TOGETHER, q.fill.len())
+    while q.filled < limit && apheresis.card.hd_size(q.folder, q.size, q.fill[q.filled].key) is .Some(n) {
+        q.bytes += n
+        q.filled += 1
+    }
+    if q.filled < limit {
+        let problem = q.build_next()
+        if problem != "" {
+            q.fill_these([])
+            emit(out, Event.HdFailed(problem))
+            return
+        }
+    }
+    emit(out, Event.HdProgress { done: q.filled, total: q.fill.len(), bytes: q.bytes })
+    // The copies of another size go once these are complete.
+    if q.filled == q.fill.len() { apheresis.card.forget_hd(q.folder, .Some(q.size)) }
+}
+
+/// Builds a few copies. Returns why they cannot be written, or nothing.
+fn HdQueue.build_next(mut q: HdQueue) -> str needs { std.sys.Fs, std.tasks.Tasks } {
+    let to = std.num.min(q.filled + HD_QUIET[q.effort], q.fill.len())
+    let batch: Vec<ThumbRequest> = [(q.fill[i].clone()) for i in q.filled..to]
+    let (folder, size) = (q.folder.clone(), q.size)
+    let copies = std.tasks.par_map(batch, |r| copy(folder, size, r))
+    q.filled = to
+    let problem = ""
+    for c in copies {
+        match c {
+            .Kept(n) => q.bytes += n
+            .BadPhoto => {}
+            .NoRoom(message) => problem = message.clone()
+        }
+    }
+    problem
+}
+
+pub fn sharpener(
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    cmds: std.sync.Channel<HdCmd>
+    out: std.sync.Channel<Event>
+) needs { std.sys.Fs, std.tasks.Tasks } {
+    let queue = HdQueue {}
+    loop {
+        match next_command(cmds, queue.has_work()) {
+            .Stop => return
+            .Command(cmd) => {
+                // The album may have changed since the last one.
+                queue.folder = apheresis.card.hd_folder(store)
+                queue.obey(cmd)
+            }
+            .Work => { if queue.shown < queue.show.len() { queue.show_next(out) } else { queue.fill_next(out) } }
+        }
+    }
+}

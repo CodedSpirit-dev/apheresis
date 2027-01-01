@@ -1,0 +1,33 @@
+namespace apheresis.exif
+
+test "formats exposures the way photographers read them" {
+    assert (format_exposure(0.001) ?? "") == "1/1000 s"
+    assert (format_exposure(1.0 / 125.0) ?? "") == "1/125 s"
+    assert (format_exposure(0.5) ?? "") == "1/2 s"
+    assert (format_exposure(2.0) ?? "") == "2 s"
+    assert (format_exposure(1.6) ?? "") == "1.6 s"
+    assert format_exposure(0.0).is_none()
+    assert (format_aperture(2.0) ?? "") == "f/2"
+    assert (format_aperture(2.8) ?? "") == "f/2.8"
+    assert format_aperture(0.0).is_none()
+}
+
+test "capture date with subseconds and timezone" {
+    let .Some(c) = parse_datetime("2024:05:01 12:34:56", "78", "+02:00") else { fail std.NotFound {} }
+    assert c.original == "2024:05:01 12:34:56"
+    assert (c.subsec ?? "") == "78"
+    assert (c.tz_offset_min ?? 0) == 120
+    assert c.tz_known
+    assert c.epoch_ms == (19844 * 86400 + 10 * 3600 + 34 * 60 + 56) * 1000
+}
+
+test "missing timezone stays unknown" {
+    let .Some(c) = parse_datetime("2024:05:01 12:34:56", "", "") else { fail std.NotFound {} }
+    assert !c.tz_known
+    assert c.tz_offset_min.is_none()
+}
+
+test "a file without EXIF never invents a capture date" {
+    let m = read_meta(b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x00IEND")
+    assert m.capture.is_none()
+}

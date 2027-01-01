@@ -1,0 +1,140 @@
+namespace apheresis.app
+
+// The crop screen.
+
+/// A ratio: its tick says whether it is exported, its name shows its frame.
+fn ratio_choice(mut v: ui.View<Msg>, s: State, ratio: str) {
+    let shown = s.cutter.ratio == ratio
+    let on = s.cutter.picked.contains(ratio)
+    let st = v.style(ui.Style {
+        radius: 6.0,
+        border_w: 1.0,
+        border: .Some(ink(if shown { AMBER } else { LINE })),
+        bg: .Some(ink(PANEL)),
+        hover_bg: .Some(ink(HOVER)),
+    })
+    v.row(ratio, ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, style: st }) { mut v =>
+        v.row("pick", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.on_click(.PickRatio(ratio.clone()))
+            v.describe_label(s.t1(.CutPick, "ratio", ratio))
+            symbol(mut v, "tick", if on { "checkmark.square" } else { "square" }, 14.0, if on { AMBER } else { MUTED })
+        }
+        v.row("show", ui.Box { w: .Fixed { pt: 40.0 }, h: .Fill, align: .Center }) { mut v =>
+            v.on_click(.CutRatio(ratio.clone()))
+            say(mut v, "label", ratio, 12.0, if shown { TEXT } else { MUTED }, ui.FACE_MEDIUM)
+        }
+    }
+}
+
+fn cut_photo(mut v: ui.View<Msg>, s: State, id: str) {
+    let pane = s.cut_pane()
+    let at = s.cut_photo(id)
+    let dragging = s.cutter.drag.is_some()
+    let back = v.style(ui.Style { radius: 8.0, bg: .Some(ink(0x0D0D0F)), clip_children: true })
+    v.stack(
+        "photo",
+        ui.Box { w: .Fixed { pt: pane.w.to_f32() }, h: .Fixed { pt: pane.h.to_f32() }, style: back },
+    ) { mut v =>
+        if s.picture(id, at.w * s.win.scale.to_f64()) is .Some(picture) {
+            v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.image("image", ui.Size { w: at.w.to_f32(), h: at.h.to_f32() }, picture)
+            }
+        }
+        crop_marks(mut v, pane, s.cut_frame(id), s.cutter.ratio)
+    }
+    v.describe_image(s.name(id))
+    v.on_input { move ev =>
+        let (x, y) = (ev.x.to_f64(), ev.y.to_f64())
+        match ev.kind {
+            .Down { button, .. } => if button == .Left { .Send(Msg.CutDown { x, y }) } else { .Pass }
+            .Move => if dragging { .Send(Msg.CutMove { x, y }) } else { .Pass }
+            .Up { .. } => .Send(Msg.CutUp)
+            .Cancel => .Send(Msg.CutUp)
+            .Wheel { dy, .. } => .Send(Msg.CutScale((dy.to_f64() * (if ev.mods.cmd { 0.01 } else { 0.002 })).exp()))
+            _ => .Pass
+        }
+    }
+}
+
+fn cut_export(mut v: ui.View<Msg>, s: State) {
+    let c = s.cutter
+    v.row("export", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 10.0 }) { mut v =>
+        let text = if c.progress is .Some(p) {
+            s.t1(.CutProgress, "done", "${p.done + 1}").replace("{total}", "${p.total}")
+        } else if c.done != "" {
+            c.done.clone()
+        } else {
+            s.t(.CutSafe)
+        }
+        if c.errors.is_empty() {
+            say_in(
+                mut v,
+                "state",
+                text,
+                12.0,
+                if c.done != "" && !c.busy { GREEN } else { MUTED },
+                ui.FACE_REGULAR,
+                .Fixed { pt: 16.0 },
+            )
+        } else {
+            say_in(
+                mut v,
+                "errors",
+                "${if c.done == "" { "" } else { "${c.done} · " }}${std.text.join(c.errors, " · ")}",
+                12.0,
+                RED,
+                ui.FACE_REGULAR,
+                .Fixed { pt: 16.0 },
+            )
+        }
+        if c.busy { press(mut v, "cancel", s.t(.CutCancel), .Ghost, true, .CancelCuts) }
+        press(
+            mut v,
+            "write",
+            s.t1(.CutExport, "n", "${c.ids.len() * c.picked.len()}"),
+            .Primary,
+            !c.busy && !c.picked.is_empty(),
+            .ExportCuts,
+        )
+    }
+}
+
+fn cutter(mut v: ui.View<Msg>, s: State, id: str) {
+    let c = s.cutter
+    v.col("cutter", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.all(COMPARE_PAD.to_f32()) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0 }) { mut v =>
+            say(mut v, "title", s.t(.CutTitle), 20.0, TEXT, ui.FACE_SEMIBOLD)
+            small(mut v, "file", s.name(id))
+            v.space()
+            if c.ids.len() > 1 {
+                small(mut v, "position", s.t1(.CutPosition, "n", "${c.at + 1}").replace("{total}", "${c.ids.len()}"))
+                tool(mut v, "previous", "chevron.left", s.t(.CutPrevious), false, c.at > 0, .CutStep(false))
+                tool(mut v, "next", "chevron.right", s.t(.CutNext), false, c.at + 1 < c.ids.len(), .CutStep(true))
+            }
+            tool(mut v, "close", "xmark", s.t(.CutClose), false, true, .CloseCutter)
+        }
+        v.row("ratios", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 6.0 }) { mut v =>
+            for r in apheresis.compare.CROPS { if r != "none" { ratio_choice(mut v, s, r) } }
+        }
+        v.row("size", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 10.0 }) { mut v =>
+            ui.kit.slider(
+                mut v,
+                "size",
+                s.t(.CutSize),
+                s.framing(id, c.ratio).size.to_f32(),
+                ui.kit.SliderSpec { min: apheresis.framing.MIN_SIZE.to_f32(), max: 1.0, step: 0.01, width: 180.0 },
+                .Dark,
+                |x| .CutSize(x.to_f64()),
+            )
+            tool(mut v, "reset", "arrow.counterclockwise", s.t(.CutReset), false, true, .CutReset)
+            say_in(mut v, "help", s.t(.CutHelp), 12.0, MUTED, ui.FACE_REGULAR, .Fixed { pt: 16.0 })
+        }
+        cut_photo(mut v, s, id)
+        cut_export(mut v, s)
+    }
+    v.key(.Left, ui.Mods {}, .CutNudge { dx: -1.0, dy: 0.0 })
+    v.key(.Right, ui.Mods {}, .CutNudge { dx: 1.0, dy: 0.0 })
+    v.key(.Up, ui.Mods {}, .CutNudge { dx: 0.0, dy: -1.0 })
+    v.key(.Down, ui.Mods {}, .CutNudge { dx: 0.0, dy: 1.0 })
+    v.key(.Escape, ui.Mods {}, .CloseCutter)
+}

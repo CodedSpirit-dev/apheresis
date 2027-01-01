@@ -1,0 +1,526 @@
+namespace apheresis.texts
+
+// Every text of the interface in Spanish and English. A missing translation does not compile.
+// Camera names, lens names and file names are data and are never translated.
+
+@derive(Copy, Eq)
+pub enum Lang { Es, En }
+
+pub fn Lang.code(l: Lang) -> str { match l { .Es => "es", .En => "en" } }
+
+pub fn parse_lang(code: str) -> Lang { if code == "en" { .En } else { .Es } }
+
+@derive(Copy)
+pub enum Key {
+    CommonNoData
+    MenuFile
+    MenuEdit
+    MenuView
+    MenuImportFolder
+    MenuRegeneratePreviews
+    MenuOpenAlbum
+    MenuBackupAlbum
+    MenuRestoreAlbum
+    MenuQuit
+    MenuUndo
+    MenuRedo
+    MenuSelectAll
+    MenuSuggestStars
+    MenuEditMetadata
+    MenuSeparateSelected
+    MenuGroupSelected
+    MenuClearSelection
+    MenuCropPreview
+    MenuFitWindow
+    MenuActualPixels
+    LanguageTitle
+    CropNone
+    CropSquare
+    CropVertical
+    CropHorizontal
+    MainTitle
+    MainVisible
+    MainLoadError
+    MainLoadingCancel
+    MainLoadingExploring
+    MainLoadingProgress
+    MainEmptyTitle
+    MainEmptyClear
+    MainCompare
+    MainNextGroup
+    CompareTitle
+    CompareClose
+    CompareToolbar
+    CompareSync
+    CompareSyncEnable
+    CompareSyncDisable
+    CompareCrop
+    CompareReset
+    CompareZoom
+    CompareZoomIn
+    CompareZoomOut
+    CompareZoomFit
+    CompareZoomPixels
+    CompareHelpLinked
+    CompareHelpActive
+    CompareNeedTwo
+    EditorTitle
+    EditorDescriptionOne
+    EditorDescriptionMulti
+    EditorReadFromFile
+    EditorFieldsTitle
+    EditorFieldsDescription
+    EditorFieldsKeywords
+    EditorFieldsAuthor
+    EditorFieldsCopyright
+    EditorFieldsCapturedAtOverride
+    EditorKeywordsHint
+    EditorDateHint
+    EditorDateInvalid
+    EditorMode
+    EditorModesKeep
+    EditorModesReplace
+    EditorModesAppend
+    EditorModesClear
+    EditorDestination
+    EditorDestAlbumMeta
+    EditorDestSidecar
+    EditorDestEmbedded
+    EditorDestHelpAlbumMeta
+    EditorDestHelpSidecar
+    EditorDestHelpEmbedded
+    EditorApply
+    EditorSave
+    EditorSaveSelected
+    EditorSavePending
+    EditorOverwrite
+    EditorStatePending
+    EditorStateWriting
+    EditorStateSaved
+    EditorStateError
+    EditorStateConflict
+    SuggestTitle
+    SuggestDescription
+    SuggestNotConfigured
+    SuggestLocal
+    SuggestRemote
+    SuggestRun
+    SuggestRunning
+    SuggestAbstained
+    SuggestAccept
+    SuggestAccepted
+    SuggestModelTitle
+    SuggestModelUrl
+    SuggestDownload
+    SuggestCancel
+    SuggestModelSize
+    SuggestModelSaved
+    SuggestAcceptAll
+    SidebarActiveAlbum
+    SidebarAlbums
+    SidebarSession
+    SidebarSelection
+    SidebarFavorites
+    SidebarDiscarded
+    SidebarSimilarity
+    SidebarSimilarityHint
+    SidebarGroups
+    SidebarFilters
+    SidebarFiltersHint
+    SidebarClear
+    SidebarClearN
+    SidebarMetadata
+    SidebarQuickTitle
+    SidebarQuickAll
+    SidebarQuickUnreviewed
+    SidebarQuickReviewed
+    SidebarQuickGrouped
+    SidebarQuickUngrouped
+    SidebarQuickDuplicates
+    SidebarQuickOrigin
+    SidebarQuickAllFolders
+    SidebarAnalyzing
+    SidebarMetadataPrompt
+    FiltersCamera
+    FiltersLens
+    FiltersRating
+    FiltersIso
+    FiltersAperture
+    FiltersExposure
+    FiltersDate
+    FiltersFormat
+    FiltersAll
+    FiltersMulti
+    FiltersMultiHint
+    FiltersSelectedN
+    FiltersFilterBy
+    FiltersRatingZero
+    MetaCamera
+    MetaLens
+    MetaIso
+    MetaAperture
+    MetaExposure
+    MetaDimensions
+    MetaCaptureDate
+    MetaTimezone
+    MetaTzKnown
+    MetaTzUnknown
+    MetaRating
+    MetaPreview
+    MetaPreviewEmbedded
+    MetaPreviewNative
+    MetaPreviewDeveloped
+    PhotoMarkForCompare
+    PhotoPendingWrites
+    PhotoError
+    PhotoNotRated
+    PhotoRatingOf
+    PhotoRate
+    PhotoDiscard
+    PhotoRestore
+    ErrorsAnalysis
+    ErrorsSaveState
+    GroupsSimilarShots
+    GroupsUngrouped
+    GroupsAllShots
+    GroupsVisibleOfTotal
+    MenuCropPhotos
+    MenuRename
+    CropOnlyMarked
+    MainRatio
+    CutTitle
+    CutPosition
+    CutPrevious
+    CutNext
+    CutClose
+    CutSize
+    CutReset
+    CutPick
+    CutExport
+    CutCancel
+    CutHelp
+    CutSafe
+    CutProgress
+    CutDone
+    CutCancelled
+    RenameTitle
+    RenameAbout
+    RenamePattern
+    RenameExamples
+    RenamePieces
+    RenameEmpty
+    RenameBrace
+    RenameUnknown
+    RenameNoDate
+    RenameNoTime
+    RenameNoCamera
+    RenameTooLong
+    RenameNothing
+    RenameMore
+    RenameApply
+    RenameUndo
+    RenameDone
+    ScrollDown
+    ScrollAcross
+    ScrollSide
+    MainPhotoSize
+    PlaceTitle
+    PlaceAbout
+    PlaceName
+    PlaceFolder
+    PlaceChoose
+    PlaceCreate
+    PlaceCancel
+    ErrorsFolder
+    MainVisibleOf
+    StarsTitle
+    StarsAll
+    StarsRated
+    StarsNone
+    StarsAny
+    SettingsTitle
+    SettingsSystem
+    SettingsDisplay
+    SettingsHd
+    SettingsHdAbout
+    SettingsHdLimit
+    SettingsHdLimitAbout
+    SettingsHdOff
+    SettingsHdWaiting
+    SettingsHdProgress
+    SettingsHdReady
+    SettingsHdError
+    SettingsHdForget
+    SettingsSpeed
+    SettingsEngine
+    SettingsByCard
+    SettingsByProcessor
+    SettingsRestart
+    SettingsEffort
+    SettingsEffortLow
+    SettingsEffortNormal
+    SettingsEffortHigh
+    SettingsEffortAbout
+}
+
+fn both(k: Key) -> (str, str) {
+    match k {
+        .CommonNoData => ("Sin datos", "No data")
+        .MenuFile => ("Archivo", "File")
+        .MenuEdit => ("Edición", "Edit")
+        .MenuView => ("Ver", "View")
+        .MenuImportFolder => ("Importar carpeta…", "Import folder…")
+        .MenuRegeneratePreviews => ("Regenerar vistas previas", "Regenerate previews")
+        .MenuOpenAlbum => ("Abrir álbum…", "Open album…")
+        .MenuBackupAlbum => ("Respaldar álbum", "Back up album")
+        .MenuRestoreAlbum => ("Restaurar álbum", "Restore album")
+        .MenuQuit => ("Salir", "Quit")
+        .MenuUndo => ("Deshacer", "Undo")
+        .MenuRedo => ("Rehacer", "Redo")
+        .MenuSelectAll => ("Seleccionar todo", "Select all")
+        .MenuSuggestStars => ("Sugerir estrellas…", "Suggest stars…")
+        .MenuEditMetadata => ("Editar metadatos…", "Edit metadata…")
+        .MenuSeparateSelected => ("Separar fotos marcadas de su grupo", "Separate marked photos from their group")
+        .MenuGroupSelected => ("Agrupar fotos marcadas", "Group selected photos")
+        .MenuClearSelection => ("Limpiar selección", "Clear selection")
+        .MenuCropPreview => ("Visualizar recorte", "Crop preview")
+        .MenuFitWindow => ("Ajustar a ventana", "Fit to window")
+        .MenuActualPixels => ("100 % real de píxeles", "Actual pixels")
+        .LanguageTitle => ("Idioma", "Language")
+        .CropNone => ("Sin recorte", "No crop")
+        .CropSquare => ("Cuadrado", "Square")
+        .CropVertical => ("Vertical", "Vertical")
+        .CropHorizontal => ("Horizontal", "Horizontal")
+        .MainTitle => ("Revisar sesión", "Review session")
+        .MainVisible => ("{n} fotos visibles", "{n} photos visible")
+        .MainLoadError => ("No se pudo cargar la carpeta: {error}", "Could not load the folder: {error}")
+        .MainLoadingCancel => ("Cancelar", "Cancel")
+        .MainLoadingExploring => ("Explorando carpeta…", "Scanning folder…")
+        .MainLoadingProgress => ("{done} de {total} fotos · {pct} %", "{done} of {total} photos · {pct} %")
+        .MainEmptyTitle => ("Ninguna foto coincide con los filtros activos.", "No photo matches the active filters.")
+        .MainEmptyClear => ("Limpiar filtros", "Clear filters")
+        .MainCompare => ("Comparar ({n})", "Compare ({n})")
+        .MainNextGroup => ("Siguiente grupo", "Next group")
+        .CompareTitle => ("Comparar", "Compare")
+        .CompareClose => ("Cerrar comparador", "Close comparer")
+        .CompareToolbar => ("Controles de comparación", "Comparison controls")
+        .CompareSync => ("Sincronizar vistas", "Sync views")
+        .CompareSyncEnable => ("Activar sincronización", "Turn on view sync")
+        .CompareSyncDisable => ("Desactivar sincronización", "Turn off view sync")
+        .CompareCrop => ("Visualizar recorte", "Crop preview")
+        .CompareReset => ("Restablecer vista", "Reset view")
+        .CompareZoom => ("Ampliación", "Zoom")
+        .CompareZoomIn => ("Acercar", "Zoom in")
+        .CompareZoomOut => ("Alejar", "Zoom out")
+        .CompareZoomFit => ("{pct} % · ajustado a la ventana", "{pct} % · fit to window")
+        .CompareZoomPixels => ("{pct} % de píxeles reales", "{pct} % of real pixels")
+        .CompareHelpLinked => ("Arrastra cualquier foto: todas se mueven juntas", "Drag any photo: they all move together")
+        .CompareHelpActive => ("Solo se mueve la foto activa: {file}", "Only the active photo moves: {file}")
+        .CompareNeedTwo => ("Marca de 2 a 4 fotos para compararlas.", "Mark 2 to 4 photos to compare them.")
+        .EditorTitle => ("Editar metadatos", "Edit metadata")
+        .EditorDescriptionOne => ("Las ediciones de {file} se guardan aparte de lo que contiene el archivo.", "Edits to {file} are kept apart from what the file contains.")
+        .EditorDescriptionMulti => ("Editando {n} fotos. Los campos en \"Conservar\" nunca se tocan.", "Editing {n} photos. Fields set to \"Keep\" are never touched.")
+        .EditorReadFromFile => ("Leído del original", "Read from the original")
+        .EditorFieldsTitle => ("Título", "Title")
+        .EditorFieldsDescription => ("Descripción", "Description")
+        .EditorFieldsKeywords => ("Palabras clave", "Keywords")
+        .EditorFieldsAuthor => ("Autor", "Author")
+        .EditorFieldsCopyright => ("Copyright", "Copyright")
+        .EditorFieldsCapturedAtOverride => ("Corrección de fecha de captura", "Capture date correction")
+        .EditorKeywordsHint => ("separadas por comas", "comma separated")
+        .EditorDateHint => ("La corrección se guarda como cambio explícito; la fecha de captura original nunca se sobrescribe.", "The correction is saved as an explicit change; the original capture date is never overwritten.")
+        .EditorDateInvalid => ("Usa AAAA-MM-DD o AAAA-MM-DDTHH:MM:SS.", "Use YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS.")
+        .EditorMode => ("modo", "mode")
+        .EditorModesKeep => ("Conservar", "Keep")
+        .EditorModesReplace => ("Sustituir", "Replace")
+        .EditorModesAppend => ("Añadir", "Add")
+        .EditorModesClear => ("Vaciar", "Clear")
+        .EditorDestination => ("Guardar en", "Save to")
+        .EditorDestAlbumMeta => ("Metadatos del álbum (privado)", "Album metadata (private)")
+        .EditorDestSidecar => ("Sidecar XMP junto a la foto", "XMP sidecar next to the photo")
+        .EditorDestEmbedded => ("Incrustado en el archivo (JPEG, PNG, WEBP)", "Embedded in the file (JPEG, PNG, WEBP)")
+        .EditorDestHelpAlbumMeta => ("Se guarda dentro de la carpeta del álbum. Los originales y sus carpetas no se tocan.", "Kept inside the album folder. Originals and their folders are not touched.")
+        .EditorDestHelpSidecar => ("Escribe <foto>.<ext>.xmp junto al original. Los RAW nunca se modifican.", "Writes <photo>.<ext>.xmp next to the original. RAW files are never modified.")
+        .EditorDestHelpEmbedded => ("Escribe el bloque XMP de JPEG, PNG y WEBP sin recodificar píxeles. Los RAW se informan como no soportados (usa el sidecar).", "Writes the XMP block of JPEG, PNG and WEBP files without re-encoding pixels. RAW files are reported as unsupported (use the sidecar).")
+        .EditorApply => ("Aplicar al catálogo", "Apply to catalog")
+        .EditorSave => ("Guardar metadatos", "Save metadata")
+        .EditorSaveSelected => ("Guardar seleccionadas", "Save selected")
+        .EditorSavePending => ("Guardar pendientes del álbum", "Save album pending")
+        .EditorOverwrite => ("Sobrescribir archivos modificados", "Overwrite changed files")
+        .EditorStatePending => ("Pendiente", "Pending")
+        .EditorStateWriting => ("Escribiendo", "Writing")
+        .EditorStateSaved => ("Metadatos escritos", "Metadata written")
+        .EditorStateError => ("Error", "Error")
+        .EditorStateConflict => ("Conflicto: el archivo cambió fuera de Apheresis", "Conflict: file changed outside Apheresis")
+        .SuggestTitle => ("Sugerencias de estrellas", "Star suggestions")
+        .SuggestDescription => ("Sugerencias orientativas a partir de señales medidas. Tu valoración no cambia hasta que aceptes.", "Advisory suggestions from measured signals. Your own ratings are never changed until you accept.")
+        .SuggestNotConfigured => ("No hay proveedor de decisiones configurado. La revisión, el agrupamiento y los metadatos funcionan sin él. Define APHERESIS_DECISION_BASE_URL y APHERESIS_DECISION_MODEL para activar las sugerencias.", "No decision provider is configured. Review, grouping and metadata work without one. Set APHERESIS_DECISION_BASE_URL and APHERESIS_DECISION_MODEL to enable suggestions.")
+        .SuggestLocal => ("Endpoint local", "Local endpoint")
+        .SuggestRemote => ("Servicio remoto", "Remote service")
+        .SuggestRun => ("Sugerir para {n} fotos", "Suggest for {n} photos")
+        .SuggestRunning => ("Consultando…", "Asking…")
+        .SuggestAbstained => ("Sin sugerencia", "No suggestion")
+        .SuggestAccept => ("Aceptar {n} ★", "Accept {n} ★")
+        .SuggestAccepted => ("Aceptada", "Accepted")
+        .SuggestModelTitle => ("Modelo local", "Local model")
+        .SuggestModelUrl => ("URL del archivo del modelo (p. ej. un GGUF)", "Model file URL (e.g. a GGUF)")
+        .SuggestDownload => ("Descargar", "Download")
+        .SuggestCancel => ("Cancelar", "Cancel")
+        .SuggestModelSize => ("Tamaño de descarga: {size}", "Download size: {size}")
+        .SuggestModelSaved => ("Guardado en {path}. Sírvelo con un servidor local compatible con OpenAI y define APHERESIS_DECISION_BASE_URL.", "Saved to {path}. Serve it with an OpenAI-compatible local server and set APHERESIS_DECISION_BASE_URL.")
+        .SuggestAcceptAll => ("Aceptar todas", "Accept all")
+        .SidebarActiveAlbum => ("Álbum activo", "Active album")
+        .SidebarAlbums => ("Álbumes", "Albums")
+        .SidebarSession => ("Sesión", "Session")
+        .SidebarSelection => ("Selección", "Selection")
+        .SidebarFavorites => ("Favoritas", "Favorites")
+        .SidebarDiscarded => ("Descartadas", "Discarded")
+        .SidebarSimilarity => ("Similitud", "Similarity")
+        .SidebarSimilarityHint => ("Similitud mínima para agrupar", "Minimum similarity to group")
+        .SidebarGroups => ("{n} grupos", "{n} groups")
+        .SidebarFilters => ("Filtros", "Filters")
+        .SidebarFiltersHint => ("Ctrl / ⌘ + clic para varios", "Ctrl / ⌘ + click for multiple")
+        .SidebarClear => ("Limpiar", "Clear")
+        .SidebarClearN => ("Limpiar ({n})", "Clear ({n})")
+        .SidebarMetadata => ("Metadatos", "Metadata")
+        .SidebarQuickTitle => ("Vista rápida", "Quick view")
+        .SidebarQuickAll => ("Todas las fotos", "All photos")
+        .SidebarQuickUnreviewed => ("Sin revisar", "Not reviewed")
+        .SidebarQuickReviewed => ("Revisadas", "Reviewed")
+        .SidebarQuickGrouped => ("En un grupo", "In a group")
+        .SidebarQuickUngrouped => ("Sin grupo", "Without group")
+        .SidebarQuickDuplicates => ("Duplicados exactos", "Exact duplicates")
+        .SidebarQuickOrigin => ("Carpeta de origen", "Source folder")
+        .SidebarQuickAllFolders => ("Todas las carpetas", "All folders")
+        .SidebarAnalyzing => ("Analizando {done} de {total}…", "Analyzing {done} of {total}…")
+        .SidebarMetadataPrompt => ("Selecciona una foto para ver sus metadatos.", "Select a photo to see its metadata.")
+        .FiltersCamera => ("Cámara", "Camera")
+        .FiltersLens => ("Lente", "Lens")
+        .FiltersRating => ("Calificación actual", "Current rating")
+        .FiltersIso => ("ISO", "ISO")
+        .FiltersAperture => ("Apertura", "Aperture")
+        .FiltersExposure => ("Velocidad de disparo", "Shutter speed")
+        .FiltersDate => ("Fecha de captura", "Capture date")
+        .FiltersFormat => ("Formato del archivo", "File format")
+        .FiltersAll => ("Todos", "All")
+        .FiltersMulti => ("Multi", "Multi")
+        .FiltersMultiHint => ("Selección múltiple (táctil)", "Multiple selection (touch)")
+        .FiltersSelectedN => ("{n} seleccionados", "{n} selected")
+        .FiltersFilterBy => ("Filtrar por {field}", "Filter by {field}")
+        .FiltersRatingZero => ("0 · Sin valorar", "0 · Not rated")
+        .MetaCamera => ("Cámara", "Camera")
+        .MetaLens => ("Lente", "Lens")
+        .MetaIso => ("ISO", "ISO")
+        .MetaAperture => ("Apertura", "Aperture")
+        .MetaExposure => ("Exposición", "Exposure")
+        .MetaDimensions => ("Dimensiones", "Dimensions")
+        .MetaCaptureDate => ("Fecha de captura", "Capture date")
+        .MetaTimezone => ("Zona horaria", "Time zone")
+        .MetaTzKnown => ("Conocida", "Known")
+        .MetaTzUnknown => ("Desconocida", "Unknown")
+        .MetaRating => ("Calificación", "Rating")
+        .MetaPreview => ("Preview", "Preview")
+        .MetaPreviewEmbedded => ("JPEG embebido del RAW", "Embedded JPEG from RAW")
+        .MetaPreviewNative => ("Imagen nativa", "Native image")
+        .MetaPreviewDeveloped => ("Revelado RAW", "RAW develop")
+        .PhotoMarkForCompare => ("Marcar {file} para comparar", "Mark {file} for comparison")
+        .PhotoPendingWrites => ("Metadatos pendientes de escritura", "Metadata writes pending")
+        .PhotoError => ("Error", "Error")
+        .PhotoNotRated => ("Sin valorar", "Not rated")
+        .PhotoRatingOf => ("Calificación {n} de 5", "Rating {n} of 5")
+        .PhotoRate => ("Puntuar con {n} de 5", "Rate with {n} of 5")
+        .PhotoDiscard => ("Descartar foto", "Discard photo")
+        .PhotoRestore => ("Restaurar foto", "Restore photo")
+        .ErrorsAnalysis => ("Falló el análisis de agrupamiento", "Grouping analysis failed")
+        .ErrorsSaveState => ("No se pudo guardar el cambio", "Could not save the change")
+        .GroupsSimilarShots => ("Tomas similares", "Similar shots")
+        .GroupsUngrouped => ("Sin grupo", "Ungrouped")
+        .GroupsAllShots => ("Todas las tomas", "All shots")
+        .GroupsVisibleOfTotal => ("{visible} de {total} fotos", "{visible} of {total} photos")
+        .MenuCropPhotos => ("Recortar fotos…", "Crop photos…")
+        .MenuRename => ("Renombrar fotos…", "Rename photos…")
+        .CropOnlyMarked => ("Solo en las fotos marcadas", "Only on marked photos")
+        .MainRatio => ("Ver las fotos en un ratio", "Show the photos in a ratio")
+        .CutTitle => ("Recortar", "Crop")
+        .CutPosition => ("{n} de {total}", "{n} of {total}")
+        .CutPrevious => ("Foto anterior", "Previous photo")
+        .CutNext => ("Foto siguiente", "Next photo")
+        .CutClose => ("Cerrar recorte", "Close crop")
+        .CutSize => ("Tamaño del marco", "Frame size")
+        .CutReset => ("Volver al marco inicial", "Back to the initial frame")
+        .CutPick => ("Exportar en {ratio}", "Export in {ratio}")
+        .CutExport => ("Exportar {n} copias…", "Export {n} copies…")
+        .CutCancel => ("Cancelar", "Cancel")
+        .CutHelp => ("Arrastra el marco para moverlo y usa la rueda para cambiar su tamaño. Marca los ratios que quieras exportar.", "Drag the frame to move it and use the wheel to resize it. Tick the ratios you want to export.")
+        .CutSafe => ("Se crean copias JPEG; los originales no se modifican.", "JPEG copies are created; the originals are not changed.")
+        .CutProgress => ("Recortando {done} de {total}…", "Cropping {done} of {total}…")
+        .CutDone => ("{n} copias guardadas en {folder}", "{n} copies saved in {folder}")
+        .CutCancelled => ("Cancelado: {n} copias guardadas en {folder}", "Cancelled: {n} copies saved in {folder}")
+        .RenameTitle => ("Renombrar fotos", "Rename photos")
+        .RenameAbout => ("{n} archivos, numerados por fecha de captura. El RAW y el JPEG de una misma toma comparten nombre, y sus archivos XMP van con ellos.", "{n} files, numbered by capture date. The RAW and the JPEG of a shot share their name, and their XMP files go with them.")
+        .RenamePattern => ("Patrón", "Pattern")
+        .RenameExamples => ("Patrones para empezar", "Patterns to start with")
+        .RenamePieces => ("Añadir una pieza", "Add a piece")
+        .RenameEmpty => ("Escribe un patrón.", "Write a pattern.")
+        .RenameBrace => ("Falta una llave: cada pieza va entre { y }.", "A brace is missing: each piece goes between { and }.")
+        .RenameUnknown => ("«{piece}» no es una pieza conocida.", "\"{piece}\" is not a known piece.")
+        .RenameNoDate => ("sin fecha de captura: no cambia", "no capture date: unchanged")
+        .RenameNoTime => ("sin hora de captura: no cambia", "no capture time: unchanged")
+        .RenameNoCamera => ("sin cámara: no cambia", "no camera: unchanged")
+        .RenameTooLong => ("nombre demasiado largo: no cambia", "name too long: unchanged")
+        .RenameNothing => ("nombre vacío: no cambia", "empty name: unchanged")
+        .RenameMore => ("y {n} más", "and {n} more")
+        .RenameApply => ("Renombrar {n} archivos", "Rename {n} files")
+        .RenameUndo => ("Deshacer último renombrado", "Undo last renaming")
+        .RenameDone => ("{n} archivos renombrados", "{n} files renamed")
+        .ScrollDown => ("Desplazar las fotos hacia arriba o abajo", "Scroll the photos up or down")
+        .ScrollAcross => ("Desplazar las fotos a los lados", "Scroll the photos sideways")
+        .ScrollSide => ("Desplazar el panel lateral", "Scroll the side panel")
+        .MainPhotoSize => ("Tamaño de las fotos", "Photo size")
+        .PlaceTitle => ("Álbum nuevo", "New album")
+        .PlaceAbout => ("Las vistas previas se guardan en un archivo con el nombre del álbum. Al volver a abrirlo se cargan desde ahí y solo se buscan los cambios. Tus fotos no se tocan.", "The previews are kept in a file named after the album. When you open it again they load from there and only the changes are looked for. Your photos are not touched.")
+        .PlaceName => ("Nombre del álbum", "Album name")
+        .PlaceFolder => ("Dónde guardar el archivo", "Where to keep the file")
+        .PlaceChoose => ("Elegir…", "Choose…")
+        .PlaceCreate => ("Abrir álbum", "Open album")
+        .PlaceCancel => ("Cancelar", "Cancel")
+        .ErrorsFolder => ("No se pudo elegir la carpeta", "Could not choose the folder")
+        .MainVisibleOf => ("{n} de {total} fotos", "{n} of {total} photos")
+        .StarsTitle => ("Estrellas", "Stars")
+        .StarsAll => ("Todas", "All")
+        .StarsRated => ("Con ★ {n}", "With ★ {n}")
+        .StarsNone => ("Sin ★ {n}", "No ★ {n}")
+        .StarsAny => ("Con estrellas", "With stars")
+        .SettingsTitle => ("Ajustes", "Settings")
+        .SettingsSystem => ("Sistema", "System")
+        .SettingsDisplay => ("Visualización", "Display")
+        .SettingsHd => ("Fotos en HD", "HD photos")
+        .SettingsHdAbout => ("Las fotos aparecen primero en miniatura. Las copias HD se crean después, sin interrumpirte, empezando por las que están en pantalla.", "Photos show first as thumbnails. The HD copies are made afterwards, without interrupting you, starting with the ones on screen.")
+        .SettingsHdLimit => ("Calidad máxima, según el tamaño original", "Maximum quality, as a part of the original size")
+        .SettingsHdLimitAbout => ("Es un límite. Cada foto se dibuja con los píxeles que ocupa en pantalla, y ninguna copia pasa de los {screen} píxeles de tu monitor. Al ampliar en Comparar se usa el original.", "This is a limit. Each photo is drawn with the pixels it takes on screen, and no copy goes over the {screen} pixels of your monitor. Zooming in Compare uses the original.")
+        .SettingsHdOff => ("Desactivado: se ven las miniaturas.", "Off: the thumbnails are shown.")
+        .SettingsHdWaiting => ("Las copias empiezan cuando el álbum termina de cargar.", "The copies start when the album finishes loading.")
+        .SettingsHdProgress => ("{done} de {total} copias listas · ocuparán unos {size}", "{done} of {total} copies ready · they will take about {size}")
+        .SettingsHdReady => ("{n} fotos listas · {size} en disco", "{n} photos ready · {size} on disk")
+        .SettingsHdError => ("No se pueden guardar las copias: {error}", "The copies cannot be saved: {error}")
+        .SettingsHdForget => ("Borrar las copias HD de este álbum", "Delete the HD copies of this album")
+        .SettingsSpeed => ("Motor y rendimiento", "Engine and performance")
+        .SettingsEngine => ("Quién dibuja la ventana", "What draws the window")
+        .SettingsByCard => ("Tarjeta gráfica ({engine})", "Graphics card ({engine})")
+        .SettingsByProcessor => ("Procesador ({engine})", "Processor ({engine})")
+        .SettingsRestart => ("El cambio se aplica al volver a abrir Apheresis.", "The change applies when Apheresis is opened again.")
+        .SettingsEffort => ("Uso del procesador para crear las copias HD", "Processor use while making the HD copies")
+        .SettingsEffortLow => ("Bajo", "Low")
+        .SettingsEffortNormal => ("Normal", "Normal")
+        .SettingsEffortHigh => ("Alto", "High")
+        .SettingsEffortAbout => ("Las fotos se leen y se reducen siempre con el procesador.", "Photos are always read and reduced with the processor.")
+    }
+}
+
+pub fn text(l: Lang, k: Key) -> str {
+    let (es, en) = both(k)
+    match l { .Es => es, .En => en }
+}
+
+/// Text with one placeholder, such as `{n}`, filled in.
+pub fn fill(l: Lang, k: Key, name: str, value: str) -> str { text(l, k).replace("{$name}", value) }

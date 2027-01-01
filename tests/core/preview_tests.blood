@@ -1,0 +1,97 @@
+namespace apheresis.preview
+
+fn solid(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = Vec.filled(w.to_u64() * h.to_u64() * 4, 200)
+    image.Image { w, h, pixels: move pixels }
+}
+
+test "a PNG thumbnail keeps the true dimensions" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-png")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(tmp.path(), "photo.png")
+        std.sys.Fs.write(path, image.png_encode(solid(1200, 600))?)?
+        let data = std.sys.Fs.read(path)?
+        let p = build(path, "PNG", data)?
+        assert p.origin == "native" && p.full_width == 1200 && p.full_height == 600
+        assert p.thumb_width == 640 && p.thumb_height == 320
+        let thumb = image.decode(p.thumb_jpeg, image.Caps.default())?
+        assert thumb.w == 640 && thumb.h == 320
+        let large = build_large(path, "PNG", data)?
+        assert large.width == 1200 && large.height == 600 && large.origin == "native"
+        assert image.decode(large.jpeg, image.Caps.default())?.w == 1200
+    }
+}
+
+/// Orients a 3x2 image whose pixels are numbered 0 1 2 / 3 4 5 and lists the result by rows.
+fn turned(orientation: i64) -> str {
+    let pixels: Vec<u8> = []
+    for n in 0..6 {
+        for _ in 0..4 { pixels.push(n.to_u8()) }
+    }
+    let out = orient(image.Image { w: 3, h: 2, pixels: move pixels }, orientation)
+    let text = "${out.w}x${out.h}:"
+    for i in 0..6 { text.push("${out.pixels[i * 4]}") }
+    text
+}
+
+test "the eight EXIF orientations" {
+    assert turned(1) == "3x2:012345"
+    assert turned(2) == "3x2:210543"
+    assert turned(3) == "3x2:543210"
+    assert turned(4) == "3x2:345012"
+    assert turned(5) == "2x3:031425"
+    assert turned(6) == "2x3:304152"
+    assert turned(7) == "2x3:524130"
+    assert turned(8) == "2x3:251403"
+}
+
+test "the smallest sufficient preview is chosen, or the largest" {
+    let found = Embedded {}
+    for w in [8256u32, 160u32, 1620u32, 640u32] { found.candidates.push(Candidate { at: 0, len: 9, width: w, height: 10 }) }
+    let .Some(small) = choose(found, false) else { fail std.NotFound {} }
+    let .Some(big) = choose(found, true) else { fail std.NotFound {} }
+    assert small.width == 1620 && big.width == 8256
+    let tiny = Embedded {}
+    for w in [160u32, 640u32, 320u32] { tiny.candidates.push(Candidate { at: 0, len: 9, width: w, height: 10 }) }
+    let .Some(best) = choose(tiny, false) else { fail std.NotFound {} }
+    assert best.width == 640
+}
+
+test "a damaged file fails in a controlled way" {
+    for format in ["ARW", "JPG", "PNG"] {
+        assert (try build("broken", format, b"this is not an image")).is_err()
+        assert (try build_large("broken", format, b"this is not an image")).is_err()
+    }
+}
+
+test "a big JPEG is decoded reduced and keeps the true dimensions" {
+    let p = build("big.jpg", "JPG", image.jpeg_encode(solid(4000, 3000), 80)?)?
+    assert p.full_width == 4000 && p.full_height == 3000 && p.thumb_width == 640 && p.thumb_height == 480
+}
+
+/// The camera files live in `fixtures/` and are not versioned, so absence skips them.
+test "real RAW files give a thumbnail and a large view" {
+    provide { std.sys.Host } {
+        for rel in ["nef/nikon-z8/sesion-003/PHT_0002.NEF", "nef/nikon-z8/sesion-003/PHT_0057.NEF", "nef/nikon-z8/sesion-007/PHT_2046.NEF", "arw/ILCE-1/A1_full_compressed.ARW", "arw/ILCE-7M3/_DSC0009.ARW", "arw/ILCE-7M4/ILCE-7M4_DSC06677_FullFrame-Raw-Compressed.ARW", "arw/ILCE-7M4/ILCE-7M4_DSC06674_FullFrame-LossLess-Compressed-Large.ARW"] {
+            let path = std.path.join("fixtures", rel)
+            if !std.sys.Fs.exists(path)? {
+                std.sys.Stdio.eprintln("[skipped] fixture absent: $rel")
+                continue
+            }
+            let data = std.sys.Fs.read(path)?
+            let format = if rel.starts_with("nef") { "NEF" } else { "ARW" }
+            let p = build(path, format, data)?
+            let large = build_large(path, format, data)?
+            // The start of the file gives exactly the same preview and the same metadata.
+            let head = data[0..HEAD_BYTES]
+            assert head_is_enough(head) && build(path, format, head)?.thumb_jpeg == p.thumb_jpeg
+            assert std.json.encode(apheresis.exif.raw_values(head)) == std.json.encode(apheresis.exif.raw_values(data))
+            std.sys.Stdio.eprintln("[read] $rel thumb ${p.thumb_width}x${p.thumb_height} source ${p.source_width}x${p.source_height} large ${large.width}x${large.height} raw ${p.full_width}x${p.full_height}")
+            assert p.origin == "embedded-jpeg"
+            assert long_edge(p.thumb_width, p.thumb_height) == 640
+            assert long_edge(large.width, large.height) >= long_edge(p.source_width, p.source_height)
+            if rel.starts_with("nef") { assert p.full_width == 8280 && p.full_height == 5520 }
+        }
+    }
+}

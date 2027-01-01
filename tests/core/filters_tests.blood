@@ -1,0 +1,88 @@
+namespace apheresis.filters
+
+fn card(id: str, format: str, rating: i64, info: apheresis.card.Info) -> apheresis.card.Card {
+    apheresis.card.Card { id: id.clone(), path: "", file: "foto", format: format.clone(), rating, info: info.clone() }
+}
+
+fn sample() -> Vec<apheresis.card.Card> {
+    [
+        card(
+            "a",
+            "NEF",
+            5,
+            apheresis.card.Info {
+                camera: .Some("NIKON Z 8"),
+                lens: .Some("NIKKOR Z 85mm"),
+                iso: .Some(800),
+                aperture: .Some(2.0),
+                aperture_label: .Some("f/2"),
+                exposure_secs: .Some(0.001),
+                exposure_label: .Some("1/1000 s"),
+                captured_at: .Some("2024:05:01 12:34:56"),
+            },
+        ),
+        card(
+            "b",
+            "JPG",
+            0,
+            apheresis.card.Info {
+                camera: .Some("NIKON Z 8"),
+                iso: .Some(6400),
+                aperture: .Some(4.0),
+                aperture_label: .Some("f/4"),
+                exposure_secs: .Some(0.5),
+                exposure_label: .Some("1/2 s"),
+                captured_at: .Some("2024:05:02 09:00:00"),
+            },
+        ),
+        card("c", "JPG", 5, apheresis.card.Info {}),
+        card(
+            "d",
+            "ARW",
+            3,
+            apheresis.card.Info {
+                camera: .Some("Sony A7 IV"),
+                iso: .Some(100),
+                aperture: .Some(1.8),
+                aperture_label: .Some("f/1.8"),
+                exposure_secs: .Some(0.008),
+                exposure_label: .Some("1/125 s"),
+            },
+        ),
+    ]
+}
+
+fn ids(s: State) -> str {
+    let out = ""
+    for c in sample() { if matches(c, s) { out = "$out${c.id}" } }
+    out
+}
+
+test "OR inside a field, AND across fields, exact values" {
+    assert ids(State { format: ["ARW", "NEF"] }) == "ad"
+    assert ids(State { format: ["ARW", "NEF"], camera: ["NIKON Z 8"] }) == "a"
+    assert ids(State { rating: ["5"] }) == "ac"
+    assert ids(State { camera: [NO_DATA], capturedDate: [NO_DATA] }) == "c"
+    assert ids(State { capturedDate: ["2024-05-01", "2024-05-02"] }) == "ab"
+    assert ids(State { format: ["ARW"], rating: ["5"] }) == ""
+}
+
+test "options cascade, sort as numbers and keep what is selected" {
+    assert options(sample(), State {}, .Iso) == ["100", "800", "6400", NO_DATA]
+    assert options(sample(), State {}, .Aperture) == ["f/1.8", "f/2", "f/4", NO_DATA]
+    assert options(sample(), State {}, .Exposure) == ["1/1000 s", "1/125 s", "1/2 s", NO_DATA]
+    assert options(sample(), State { iso: ["800"] }, .Aperture) == ["f/2"]
+    assert options(sample(), State { iso: ["800", "6400"] }, .Iso) == ["100", "800", "6400", NO_DATA]
+    assert options(sample(), State { iso: ["800"], aperture: ["f/4"] }, .Aperture) == ["f/2", "f/4"]
+    assert options(sample(), State { camera: ["Leica"] }, .Camera).contains("Leica")
+}
+
+test "picking replaces or toggles, and the state survives a round trip" {
+    assert pick(["a", "b"], "c", false) == ["c"]
+    assert pick(["a"], "b", true) == ["a", "b"]
+    assert pick(["a", "b"], "a", true) == ["b"]
+    let s = State { iso: ["800"], capturedDate: ["2024-05-01"] }
+    assert parse(.Some(std.json.encode(s))) == s
+    assert parse(.Some("{\"iso\":[\"100\"]}")).iso == ["100"]
+    assert parse(.Some("broken")).active() == 0 && s.active() == 2
+}

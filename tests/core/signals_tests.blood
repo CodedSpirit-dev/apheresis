@@ -1,0 +1,63 @@
+namespace apheresis.signals
+
+fn scene(sharp_center: bool) -> Gray {
+    let luma: Vec<u8> = []
+    for y in 0u64..64 {
+        for x in 0u64..64 {
+            let inside = x >= 13 && x < 51 && y >= 13 && y < 51
+            luma.push(if inside != sharp_center { 128 } else if (x + y) % 2 == 0 { 20 } else { 235 })
+        }
+    }
+    Gray { w: 64, h: 64, luma }
+}
+
+fn pattern(bars: bool) -> Gray {
+    let luma: Vec<u8> = []
+    for y in 0u64..64 {
+        for x in 0u64..64 {
+            let k = if bars { x / 2 } else { x / 2 + y / 2 }
+            luma.push(if k % 2 == 0 { 0 } else { 255 })
+        }
+    }
+    Gray { w: 64, h: 64, luma }
+}
+
+fn flat(size: u64, v: u8) -> Gray {
+    let luma: Vec<u8> = []
+    for _ in 0..size * size { luma.push(v) }
+    Gray { w: size, h: size, luma }
+}
+
+test "a sharp background does not beat a blurred subject" {
+    assert (sharpness(scene(false)) ?? 99.0) < 1.0
+    assert (sharpness(scene(true)) ?? 0.0) > 1000.0
+    assert sharpness(flat(4, 0)).is_none()
+    assert motion(flat(4, 0)).is_none()
+}
+
+test "motion flags directional blur and skips flat regions" {
+    assert motion(pattern(true)) is .Some(.Likely)
+    assert motion(pattern(false)) is .Some(.Unlikely)
+    assert motion(flat(64, 90)).is_none()
+}
+
+test "exposure reports clipping and facts list only known signals" {
+    let .Some(e) = exposure(flat(10, 255)) else { assert false; return }
+    assert e.mean > 0.99 && e.highlights == 1.0 && e.shadows == 0.0
+    let known = facts(Signals { sharpness: .Some(12.34) })
+    assert known.len() == 1
+    assert known[0].value == "12.3"
+    assert fixed(0.05, 2) == "0.05"
+    assert facts(Signals {}).is_empty()
+}
+
+fn sig(sharp: f64, m: Motion, shadows: f64) -> Signals {
+    Signals { sharpness: .Some(sharp), motion: .Some(m), exposure: .Some(Exposure { mean: 0.4, shadows, highlights: 0.0 }) }
+}
+
+test "the sharpest frame wins unless it is moved or clipped" {
+    assert (best_of_burst([sig(900.0, .Unlikely, 0.0), sig(1000.0, .Unlikely, 0.0), sig(400.0, .Unlikely, 0.0)]) ?? 9) == 1
+    assert (best_of_burst([sig(900.0, .Unlikely, 0.0), sig(1000.0, .Likely, 0.0)]) ?? 9) == 0
+    assert (best_of_burst([sig(950.0, .Unlikely, 0.0), sig(1000.0, .Unlikely, 0.3)]) ?? 9) == 0
+    assert best_of_burst([Signals {}, Signals {}]).is_none()
+}

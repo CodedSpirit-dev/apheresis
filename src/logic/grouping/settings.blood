@@ -1,0 +1,30 @@
+namespace apheresis.grouping
+
+// Grouping settings, stored in each album.
+
+pub const DEFAULT_THRESHOLD: i64 = 75
+pub const DEFAULT_WINDOW_SECS: i64 = 300
+
+fn config(mut db: bsqlite.Database, key: str) -> Option<i64> needs { std.sys.Fs } fails { apheresis.Error } {
+    let .Some(raw) = apheresis.db.setting(mut db, key)? else { return .None }
+    (try std.num.parse_i64(raw)).ok()
+}
+
+/// Album threshold: the stored one, the one seeded at creation, or the default.
+pub fn threshold(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    for key in ["similarity_threshold", "similarity_pct"] {
+        if config(mut db, key)? is .Some(v) && v >= 0 && v <= 100 { return v }
+    }
+    DEFAULT_THRESHOLD
+}
+
+pub fn set_threshold(mut db: bsqlite.Database, pct: i64) needs { std.sys.Fs } fails { apheresis.Error } {
+    if pct < 0 || pct > 100 {
+        fail apheresis.Error.Invalid { field: "similarity_threshold", detail: "$pct is outside 0 to 100" }
+    }
+    apheresis.db.set_setting(mut db, "similarity_threshold", "$pct")?
+}
+
+pub fn window_secs(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    if config(mut db, "time_window_secs")? is .Some(v) && v >= 0 { v } else { DEFAULT_WINDOW_SECS }
+}

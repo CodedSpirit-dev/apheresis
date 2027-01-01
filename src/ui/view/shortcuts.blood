@@ -1,0 +1,29 @@
+namespace apheresis.app
+
+// Keyboard help.
+
+fn shortcuts(mut v: ui.View<Msg>, s: State) {
+    let ctrl = ui.Mods { cmd: true }
+    v.key(.Char { ch: 'z' }, ctrl, .Undo)
+    v.key(.Char { ch: 'y' }, ctrl, .Redo)
+    v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Redo)
+    v.key(.Char { ch: 'o' }, ctrl, .ChooseFolder)
+    v.key(.Char { ch: 'q' }, ctrl, .Quit)
+    v.key(.Char { ch: ',' }, ctrl, .OpenSettings)
+    if s.comparing {
+        v.key(.Char { ch: '0' }, ctrl, .ActualPixels)
+        return
+    }
+    if s.cutter.open { return }
+    v.key(.Char { ch: 'c' }, ui.Mods {}, .OpenCutter)
+    v.key(.Char { ch: 'a' }, ctrl, .MarkAll)
+    v.key(.Char { ch: '0' }, ui.Mods {}, .RateActive(0))
+    v.key(.Char { ch: '1' }, ui.Mods {}, .RateActive(1))
+    v.key(.Char { ch: '2' }, ui.Mods {}, .RateActive(2))
+    v.key(.Char { ch: '3' }, ui.Mods {}, .RateActive(3))
+    v.key(.Char { ch: '4' }, ui.Mods {}, .RateActive(4))
+    v.key(.Char { ch: '5' }, ui.Mods {}, .RateActive(5))
+    v.key(.Char { ch: 'x' }, ui.Mods {}, .DiscardActive)
+    v.key(.Left, ui.Mods {}, .Step(false))
+    v.key(.Right, ui.Mods {}, .Step(true))
+}

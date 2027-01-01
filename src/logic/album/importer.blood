@@ -1,0 +1,271 @@
+namespace apheresis.importer
+
+// Import indexes photos in place: originals are never moved, copied or written.
+
+
+/// Lists the supported files of a folder, sorted by relative path. Links are not followed, and
+/// an unreadable subfolder is skipped; an unreadable root fails. The library of Apple Photos is not
+/// looked into: its files belong to that program, and changing one would damage it.
+pub fn scan(root: str, recursive: bool) -> Vec<FoundFile> needs { std.sys.Fs } fails { apheresis.Error } {
+    let found: Vec<FoundFile> = []
+    let dirs: Vec<str> = [""]
+    let next: u64 = 0
+    while next < dirs.len() {
+        let dir = dirs[next].clone()
+        next += 1
+        let here = if dir.is_empty() { root.clone() } else { std.path.join(root, dir) }
+        let listing = try std.sys.Fs.list(here)
+        if listing is .Err(e) {
+            if dir.is_empty() { fail apheresis.Error.io(e) }
+            continue
+        }
+        let .Ok(entries) = listing else { continue }
+        for entry in entries {
+            let rel = if dir.is_empty() { entry.name.clone() } else { "$dir/${entry.name}" }
+            if entry.kind is .Dir {
+                if recursive && !entry.name.ends_with(".photoslibrary") { dirs.push(rel) }
+                continue
+            }
+            if !(entry.kind is .File) { continue }
+            let extension = (try std.path.extension(entry.name)).ok() ?? ""
+            let .Some(format) = apheresis.canonical_format(extension) else { continue }
+            let path = std.path.join(root, rel)
+            let .Some(stat) = (try std.sys.Fs.stat(path)).ok() else { continue }
+            found.push(FoundFile {
+                path,
+                rel: apheresis.slashes(rel),
+                file_name: entry.name.clone(),
+                format,
+                size: stat.len,
+                mtime_ns: stat.modified.ns,
+            })
+        }
+    }
+    found.sort_by { a, b => a.rel.cmp(b.rel) }
+    found
+}
+
+/// Registers (or resumes) an imported root and returns its id.
+pub fn register_root(mut db: bsqlite.Database, path: str) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    let key = apheresis.db.text(apheresis.slashes(path))
+    let _ = apheresis.db.run(
+        mut db,
+        "register root",
+        "INSERT INTO roots (path, missing) VALUES (?1, 0) ON CONFLICT(path) DO UPDATE SET missing = 0",
+        [key.clone()],
+    )?
+    let rows = apheresis.db.query(mut db, "root id", "SELECT id FROM roots WHERE path = ?1", [key])?
+    let .Some(id) = apheresis.db.get_int(rows, 0, 0) else {
+        fail apheresis.Error.Invalid { field: "root", detail: path.clone() }
+    }
+    id
+}
+
+/// What the catalog keeps of the contents of a file.
+pub struct Reading {
+    /// `.None` when only the start of the file was read; the analysis completes it if it matters.
+    hash: Option<str>
+    meta: apheresis.exif.Meta
+    raw: str
+}
+
+pub fn describe(source: apheresis.source.Source) -> Reading {
+    Reading {
+        hash: if source.whole { .Some(apheresis.content_hash(source.data)) } else { .None }
+        meta: apheresis.exif.read_meta(source.data)
+        raw: std.json.encode(apheresis.exif.raw_values(source.data))
+    }
+}
+
+/// Whether a file is in the catalog and did not change since. If so it is marked as present.
+pub fn is_known(
+    mut db: bsqlite.Database
+    root_id: i64
+    file: FoundFile
+) -> bool needs { std.sys.Fs } fails { apheresis.Error } {
+    apheresis.db.run(
+        mut db,
+        "mark present",
+        r#"UPDATE photos SET status = 'present'
+            WHERE root_id = ?1 AND rel_path = ?2 AND file_size = ?3 AND file_mtime_ns = ?4"#,
+        [
+            apheresis.db.int(root_id),
+            apheresis.db.text(file.rel),
+            apheresis.db.int(file.size.to_i64()),
+            apheresis.db.int(file.mtime_ns),
+        ],
+    )? > 0
+}
+
+/// Adds a photo to the catalog, or refreshes what was read from a changed one. Its rows belong
+/// together, so it runs inside a transaction of the caller.
+pub fn store(
+    mut db: bsqlite.Database
+    root_id: i64
+    file: FoundFile
+    reading: Reading
+) needs { std.sys.Fs, std.sys.Random } fails { apheresis.Error } {
+    let known = apheresis.db.query(
+        mut db,
+        "query existing photo",
+        "SELECT id FROM photos WHERE root_id = ?1 AND rel_path = ?2",
+        [apheresis.db.int(root_id), apheresis.db.text(file.rel)],
+    )?
+    let id = apheresis.db.get_text(known, 0, 0) ?? ""
+    if id.is_empty() { id = apheresis.system.new_id("photo id")? }
+    store_photo(mut db, id, root_id, file, reading)?
+    store_meta(mut db, id, reading)?
+    let _ = apheresis.db.run(
+        mut db,
+        "create edits row",
+        "INSERT INTO photo_edits (photo_id, updated_at) VALUES (?1, '') ON CONFLICT(photo_id) DO NOTHING",
+        [apheresis.db.text(id)],
+    )?
+}
+
+/// The same file keeps its identity: what was read is refreshed, never what the user edited.
+fn store_photo(
+    mut db: bsqlite.Database
+    id: str
+    root_id: i64
+    file: FoundFile
+    reading: Reading
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let taken: Option<str> = .None
+    let epoch_ms: Option<i64> = .None
+    let subsec: Option<str> = .None
+    let tz_known = false
+    let origin = "unknown"
+    if reading.meta.capture is .Some(c) {
+        taken = .Some(c.original.clone())
+        epoch_ms = .Some(c.epoch_ms)
+        subsec = c.subsec.clone()
+        tz_known = c.tz_known
+        origin = "exif"
+    }
+    let _ = apheresis.db.run(
+        mut db,
+        "store photo",
+        r#"INSERT INTO photos (id, root_id, rel_path, file_name, format, file_size, file_mtime_ns, content_hash,
+                status, captured_at, captured_epoch_ms, captured_tz_known, captured_subsec, capture_origin)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'present', ?9, ?10, ?11, ?12, ?13)
+            ON CONFLICT(id) DO UPDATE SET
+                file_size = excluded.file_size,
+                file_mtime_ns = excluded.file_mtime_ns,
+                content_hash = excluded.content_hash,
+                status = 'present',
+                captured_at = excluded.captured_at,
+                captured_epoch_ms = excluded.captured_epoch_ms,
+                captured_tz_known = excluded.captured_tz_known,
+                captured_subsec = excluded.captured_subsec,
+                capture_origin = excluded.capture_origin"#,
+        [
+            apheresis.db.text(id),
+            apheresis.db.int(root_id),
+            apheresis.db.text(file.rel),
+            apheresis.db.text(file.file_name),
+            apheresis.db.text(file.format),
+            apheresis.db.int(file.size.to_i64()),
+            apheresis.db.int(file.mtime_ns),
+            apheresis.db.opt_text(reading.hash),
+            apheresis.db.opt_text(taken),
+            apheresis.db.opt_int(epoch_ms),
+            apheresis.db.flag(tz_known),
+            apheresis.db.opt_text(subsec),
+            apheresis.db.text(origin),
+        ],
+    )?
+}
+
+fn store_meta(
+    mut db: bsqlite.Database
+    id: str
+    reading: Reading
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let meta = reading.meta
+    let _ = apheresis.db.run(
+        mut db,
+        "store read metadata",
+        r#"INSERT INTO photo_meta (photo_id, raw_json, camera_make, camera_model, lens_model, iso, aperture,
+                exposure_secs, width, height, orientation, preview_origin)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'unknown')
+            ON CONFLICT(photo_id) DO UPDATE SET
+                raw_json = excluded.raw_json,
+                camera_make = excluded.camera_make,
+                camera_model = excluded.camera_model,
+                lens_model = excluded.lens_model,
+                iso = excluded.iso,
+                aperture = excluded.aperture,
+                exposure_secs = excluded.exposure_secs,
+                width = excluded.width,
+                height = excluded.height,
+                orientation = excluded.orientation"#,
+        [
+            apheresis.db.text(id),
+            apheresis.db.text(reading.raw),
+            apheresis.db.opt_text(meta.camera_make),
+            apheresis.db.opt_text(meta.camera_model),
+            apheresis.db.opt_text(meta.lens_model),
+            apheresis.db.opt_int(meta.iso),
+            apheresis.db.opt_real(meta.aperture),
+            apheresis.db.opt_real(meta.exposure_secs),
+            apheresis.db.opt_int(meta.width),
+            apheresis.db.opt_int(meta.height),
+            apheresis.db.opt_int(meta.orientation),
+        ],
+    )?
+}
+
+/// Marks files that disappeared from a root as `missing`; stars, edits and groups stay.
+pub fn mark_missing(
+    mut db: bsqlite.Database
+    root_id: i64
+    present: Vec<FoundFile>
+) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    let seen = Set.new<str>()
+    for f in present { let _ = seen.insert(f.rel.clone()) }
+    let rows = apheresis.db.query(
+        mut db,
+        "list root photos",
+        "SELECT rel_path FROM photos WHERE root_id = ?1",
+        [apheresis.db.int(root_id)],
+    )?
+    let missing: i64 = 0
+    for i in 0..rows.rows.len() {
+        let rel = apheresis.db.get_text(rows, i, 0) ?? ""
+        if seen.contains(rel) { continue }
+        missing += apheresis.db.run(
+            mut db,
+            "mark missing",
+            "UPDATE photos SET status = 'missing' WHERE root_id = ?1 AND rel_path = ?2",
+            [apheresis.db.int(root_id), apheresis.db.text(rel)],
+        )?
+    }
+    missing
+}
+
+/// Marks a whole root as disconnected; its photos keep their history.
+pub fn mark_root_missing(mut db: bsqlite.Database, root_id: i64) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "mark root disconnected",
+        "UPDATE roots SET missing = 1 WHERE id = ?1",
+        [apheresis.db.int(root_id)],
+    )?
+    let _ = apheresis.db.run(
+        mut db,
+        "mark photos disconnected",
+        "UPDATE photos SET status = 'missing' WHERE root_id = ?1",
+        [apheresis.db.int(root_id)],
+    )?
+}
+
+/// Links a registered folder to its new location; photo identities do not change.
+pub fn rebind_root(mut db: bsqlite.Database, root_id: i64, path: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "rebind root",
+        "UPDATE roots SET path = ?1, missing = 0 WHERE id = ?2",
+        [apheresis.db.text(apheresis.slashes(path)), apheresis.db.int(root_id)],
+    )?
+}

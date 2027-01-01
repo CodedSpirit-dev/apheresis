@@ -1,0 +1,30 @@
+namespace apheresis
+
+/// Domain errors. Messages are safe to show per file or album without aborting the batch.
+pub enum Error {
+    /// Another process has the album open for writing.
+    AlbumInUse { root: str }
+    /// The folder exists but has no valid `album.sqlite`.
+    NotAnAlbum { root: str }
+    AlbumExists { root: str }
+    Io { path: str, detail: str }
+    Db { context: str, detail: str }
+    SchemaUnsupported { version: i64 }
+    Invalid { field: str, detail: str }
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .AlbumInUse { root } => "The album at $root is in use by another Apheresis process"
+        .NotAnAlbum { root } => "$root is not an Apheresis album folder (missing or invalid album.sqlite)"
+        .AlbumExists { root } => "An Apheresis album already exists at $root"
+        .Io { path, detail } => "I/O error at $path: $detail"
+        .Db { context, detail } => "Database error ($context): $detail"
+        .SchemaUnsupported { version } => "Unsupported album schema version: $version"
+        .Invalid { field, detail } => "Invalid value for $field: $detail"
+    }
+}
+
+pub fn Error.invalid(field: str, detail: str) -> Error {
+    Error.Invalid { field: field.clone(), detail: detail.clone() }
+}

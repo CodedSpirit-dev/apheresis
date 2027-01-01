@@ -1,0 +1,268 @@
+namespace apheresis.app
+
+// Changes that come from the background.
+
+fn State.set_pending(mut s: State, pending: Vec<str>) {
+    let ids = Set.new<str>()
+    for id in pending { let _ = ids.insert(id.clone()) }
+    for i in 0..s.cards.len() { s.cards[i].pending_metadata = ids.contains(s.cards[i].id) }
+}
+
+fn State.close_album(mut s: State) {
+    s.album = .None
+    s.cards = []
+    s.index = Map.new<str, u64>()
+    s.active = .None
+    s.marked = Set.new<str>()
+    s.groups = []
+    s.in_group = Set.new<str>()
+    s.duplicates = Set.new<str>()
+    s.grouped = false
+    s.analysis = .None
+    s.can_undo = false
+    s.can_redo = false
+    s.view = .Selection
+    s.quick = .All
+    s.folder = ""
+    s.prefs.progress = .None
+    s.prefs.error = ""
+    s.scroll = 0.0
+    s.scroll_x = 0.0
+    s.comparing = false
+    s.editor = Editor {}
+    s.cutter = Cutter { busy: s.cutter.busy, progress: s.cutter.progress }
+    s.renamer = Renamer {}
+    s.framings = Map.new<str, apheresis.framing.Framing>()
+    s.only_marked = false
+    s.suggest.open = false
+}
+
+fn action_error(s: State, a: apheresis.session.Action) -> str {
+    match a { .Analysis => s.t(.ErrorsAnalysis), _ => s.t(.ErrorsSaveState) }
+}
+
+/// Applies what a worker reports. Pictures are not handled here: the main loop uploads them.
+pub fn State.receive(mut s: State, move e: apheresis.session.Event) {
+    match move e {
+        // Albums
+        .Albums(list) => s.albums = list
+        .AskPlace { folder, name, place } => s.place = Place { open: true, folder, name, place }
+        .Opening { folder: _ } => s.album_opening()
+        .Opened { album_id, name, folder, cache, crop_ratio, filters, threshold, rename_pattern, framings } => {
+            s.album = .Some(Album { id: album_id, name, folder, cache })
+            s.crop = crop_ratio ?? "none"
+            s.filters = apheresis.filters.parse(filters)
+            s.similarity = threshold
+            s.renamer.pattern = rename_pattern ?? ""
+            for f in framings { s.framings.insert(framing_key(f.photo_id, f.ratio), f.framing) }
+            s.outbox.push(.Session(.ListAlbums))
+        }
+        .Cards { cards, done, total } => s.add_cards(cards, Count { done, total })
+        .Loaded { cancelled } => s.album_loaded(cancelled)
+        .States { states, pending, can_undo, can_redo } => {
+            s.set_states(states)
+            s.set_pending(pending)
+            s.can_undo = can_undo
+            s.can_redo = can_redo
+            s.refresh()
+        }
+
+        // Groups
+        .Analysing { done, total } => s.analysis = .Some(Count { done, total })
+        .Groups { groups, duplicates, failed: _ } => s.set_groups(groups, duplicates)
+
+        // Metadata
+        .Details { edits, queue: _ } => s.fill_editor(edits)
+        .Edited { failed, pending } => {
+            s.set_pending(pending)
+            s.edited(failed)
+        }
+        .Saved { reports, pending } => {
+            s.set_pending(pending)
+            s.editor.busy = false
+            s.editor.reports = reports
+        }
+
+        // Crops and names
+        .CropsReady(order) => s.outbox.push(.Crop(order))
+        .CropsProgress { done, total } => s.cutter.progress = .Some(Count { done, total })
+        .CropsDone { files, failed, folder, cancelled } => s.crops_done(files, failed, folder, cancelled)
+        .RenamePlan(plan) => {
+            if s.renamer.asked > 0 { s.renamer.asked -= 1 }
+            s.renamer.plan = plan
+        }
+        .Renamed(outcome) => s.renamed(outcome)
+
+        // Star suggestions
+        .ModelSize(size) => s.suggest.size = size
+        .ModelProgress(progress) => s.suggest.progress = .Some(progress)
+        .ModelDone { path, outcome } => {
+            s.suggest.downloading = false
+            s.suggest.progress = .None
+            s.suggest.saved = if outcome is .Completed { path } else { "" }
+        }
+        .ModelFailed(message) => {
+            s.suggest.downloading = false
+            s.suggest.error = message
+        }
+        .Suggested(list) => {
+            s.suggest.busy = false
+            s.suggest.list = list
+        }
+
+        // HD copies
+        .HdProgress { done, total, bytes } => s.prefs.progress = .Some(HdCount { done, total, bytes })
+        .HdFailed(message) => s.prefs.error = message
+
+        .Folder { purpose, path } => s.folder_chosen(purpose, path)
+        .Failed { action, message } => s.failed(action, message)
+
+        // Nothing to show. After `LargeFailed` the thumbnail stays: comparing still works with it.
+        .Filled | .Sharp { .. } | .Thumb { .. } | .Large { .. } | .LargeFailed { .. } => {}
+    }
+}
+
+fn State.album_opening(mut s: State) {
+    s.close_album()
+    s.loading = true
+    s.progress = .None
+    s.current_file = ""
+    s.load_error = ""
+    s.save_error = ""
+    s.refresh()
+}
+
+fn State.album_loaded(mut s: State, cancelled: bool) {
+    s.loading = false
+    s.progress = .None
+    if !cancelled { s.start_analysis() }
+}
+
+fn State.add_cards(mut s: State, cards: Vec<apheresis.card.Card>, progress: Count) {
+    s.progress = .Some(progress)
+    for card in cards {
+        s.current_file = card.file.clone()
+        let _ = s.index.insert(card.id.clone(), s.cards.len())
+        s.cards.push(card.clone())
+    }
+    if s.active.is_none() && !s.cards.is_empty() { s.active = .Some(s.cards[0].id.clone()) }
+    s.stale = true
+}
+
+fn State.set_states(mut s: State, states: Vec<apheresis.catalog.PhotoState>) {
+    for state in states {
+        let .Some(i) = s.at(state.photo_id) else { continue }
+        s.cards[i].rating = state.rating
+        s.cards[i].reviewed = state.reviewed
+        s.cards[i].selection = state.selection.clone()
+    }
+}
+
+fn State.set_groups(mut s: State, groups: Vec<apheresis.grouping.GroupInfo>, duplicates: Vec<Vec<str>>) {
+    s.analysis = .None
+    s.grouped = true
+    s.in_group = Set.new<str>()
+    s.groups = []
+    for group in groups {
+        // Photos that are no longer in the folder do not make a group.
+        let present: Vec<str> = [id.clone() for id in group.members if s.at(id).is_some()]
+        if present.len() < 2 { continue }
+        for id in group.members { let _ = s.in_group.insert(id.clone()) }
+        s.groups.push(group.clone())
+    }
+    s.duplicates = Set.new<str>()
+    for copies in duplicates { for id in copies { let _ = s.duplicates.insert(id.clone()) } }
+    s.stale = true
+}
+
+/// Shows the stored metadata of the photo being edited. What the user typed meanwhile stays.
+fn State.fill_editor(mut s: State, edits: Vec<apheresis.edit.Edits>) {
+    let expected = s.editor.ids.len() == 1 && edits.len() == 1 && edits[0].photo_id == s.editor.ids[0]
+    if !expected { return }
+    let stored: Option<apheresis.edit.Edits> = .Some(edits[0].clone())
+    for field in apheresis.form.FIELDS {
+        let i = field.index()
+        let untouched = s.editor.values[i] == apheresis.form.stored(s.editor.edits, field)
+        if s.editor.refill || untouched { s.editor.values[i] = apheresis.form.stored(stored, field) }
+    }
+    s.editor.refill = false
+    s.editor.edits = stored
+}
+
+fn State.crops_done(mut s: State, files: u64, failed: Vec<str>, folder: str, cancelled: bool) {
+    s.cutter.busy = false
+    s.cutter.progress = .None
+    s.cutter.done = s.t1(if cancelled { .CutCancelled } else { .CutDone }, "n", "$files").replace("{folder}", folder)
+    s.cutter.errors = failed.clone()
+}
+
+fn State.failed(mut s: State, action: apheresis.session.Action, message: str) {
+    match action {
+        .Open => {
+            s.loading = false
+            s.load_error = message.clone()
+        }
+        .Details | .Edit | .Save => {
+            s.editor.busy = false
+            s.editor.then_save = .None
+            s.editor.error = message.clone()
+        }
+        .Crop => {
+            s.cutter.busy = false
+            s.cutter.errors = [message.clone()]
+        }
+        .Rename => {
+            s.renamer.busy = false
+            s.renamer.asked = 0
+            s.renamer.plan = apheresis.rename.Plan {}
+            s.renamer.errors = [message.clone()]
+        }
+        .Albums => {}
+        _ => {
+            if action is .Analysis { s.analysis = .None }
+            s.save_error = "${action_error(s, action)}: $message"
+        }
+    }
+}
+
+/// The catalog took the edits (or some of them failed): save the files, or show the form again.
+fn State.edited(mut s: State, failed: Vec<apheresis.edit.Failure>) {
+    let lines: Vec<str> = [("${s.name(f.photo_id)}: ${f.message}") for f in failed]
+    s.editor.busy = false
+    s.editor.error = std.text.join(lines, "\n")
+    let force = s.editor.then_save
+    s.editor.then_save = .None
+    if !lines.is_empty() { return }
+    if force is .Some(over) {
+        s.editor.busy = true
+        s.outbox.push(.Session(.Save { ids: s.editor.ids.clone(), destination: s.editor.destination, force: over }))
+    }
+    if s.editor.ids.len() == 1 {
+        s.editor.refill = true
+        s.outbox.push(.Session(.Details(s.editor.ids.clone())))
+    } else {
+        s.editor.values = Editor {}.values
+        s.editor.modes = Editor {}.modes
+    }
+}
+
+fn State.start_analysis(mut s: State) {
+    s.analysis = .Some(Count { done: 0, total: 0 })
+    s.outbox.push(.Session(.Analyze { threshold: s.similarity }))
+}
+
+/// The user picked a folder, or `.None` when they changed their mind.
+pub fn State.folder_chosen(mut s: State, purpose: apheresis.session.Purpose, move path: Option<str>) {
+    let .Some(folder) = move path else { return }
+    match purpose {
+        .Import => s.outbox.push(.Session(.Open { folder, recursive: true }))
+        .Previews => s.place.place = folder
+        .Crops => {
+            if s.cutter.busy || s.cutter.ids.is_empty() { return }
+            s.cutter.busy = true
+            s.cutter.done = ""
+            s.cutter.errors = []
+            s.outbox.push(.Session(.PrepareCrops { ids: s.cutter.ids.clone(), ratios: s.picked(), folder }))
+        }
+    }
+}

@@ -1,0 +1,38 @@
+namespace apheresis.crops
+
+test "cuts copies in several ratios with the framing, the stars and the date, and never overwrites" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-crops")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path().clone()
+        let db = apheresis.support.catalog(dir)?
+        defer bsqlite.Database.close(move db)
+        let pixels: Vec<u8> = Vec.filled(120 * 80 * 4, 255)
+        // Dark on the left half.
+        for i in 0..120 * 80 { if i % 120 < 60 { for c in 0..3 { pixels[i * 4 + c] = 0 } } }
+        let original = image.jpeg_encode(image.Image { w: 120, h: 80, pixels }, 95)?
+        std.sys.Fs.write_atomic("$dir/a.jpg", original)?
+        apheresis.support.add_photo(mut db, "p", "a.jpg", "JPG", .None)?
+        let _ = apheresis.db.run(mut db, "date", "UPDATE photos SET captured_at = '2026:05:03 18:00:00'", [])?
+        let _ = apheresis.edit.apply(mut db, "p", apheresis.edit.Patch { rating: .Some(4), title: .Replace("Novios") })?
+
+        let left = apheresis.framing.Framing { cx: 0.25, cy: 0.5, size: 0.75 }
+        save(mut db, apheresis.framing.Saved { photo_id: "p", ratio: "1:1", framing: left })?
+        assert saved(mut db)?.len() == 1 && saved(mut db)?[0].framing == left && saved(mut db)?[0].ratio == "1:1"
+        let jobs = prepare(mut db, ["p", "ghost"], ["1:1", "9:16"])?
+        assert jobs.len() == 1
+        let files = write(jobs[0], dir)?
+        assert files.len() == 2 && files[0].ends_with("a_1x1.jpg") && files[1].ends_with("a_9x16.jpg")
+        let square = std.sys.Fs.read(files[0])?
+        let img = image.decode(square, image.Caps { max_pixels: 100000 })?
+        assert img.w == 60 && img.h == 60 && img.pixels[0] < 20 && img.pixels[(30 * 60 + 40) * 4] < 20
+        let tall = image.decode(std.sys.Fs.read(files[1])?, image.Caps { max_pixels: 100000 })?
+        assert tall.w == 45 && tall.h == 80
+        let xmp = apheresis.xmp.parse(apheresis.xmp.embedded_packet(square)?)
+        assert (xmp.first("title") ?? "") == "Novios" && (xmp.first("rating") ?? "") == "4" && (xmp.first("date_created") ?? "") == "2026-05-03T18:00:00"
+        assert write(jobs[0], dir)?[0].ends_with("a_1x1-2.jpg") && std.sys.Fs.read("$dir/a.jpg")? == original
+
+        save(mut db, apheresis.framing.Saved { photo_id: "p", ratio: "1:1", framing: apheresis.framing.Framing {} })?
+        assert saved(mut db)?.is_empty()
+    }
+}

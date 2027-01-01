@@ -1,0 +1,18 @@
+namespace apheresis.app
+
+/// Name of a new album and folder of its file of previews.
+pub struct Place {
+    pub open: bool = false
+    pub folder: str = ""
+    pub name: str = ""
+    pub place: str = ""
+}
+
+pub fn Place.ready(p: Place) -> bool { !p.name.trim().is_empty() && p.place != "" }
+
+/// The album is created once, with what the dialog says.
+pub fn State.create_album(mut s: State) {
+    if !s.place.open || !s.place.ready() { return }
+    s.outbox.push(.Session(.Create { folder: s.place.folder.clone(), name: s.place.name.trim(), place: s.place.place.clone() }))
+    s.place = Place {}
+}

@@ -1,0 +1,234 @@
+namespace apheresis.card
+
+// The previews of an album live in one file with its name, where the user chose: `Boda.apheresis`.
+// It is a SQLite database with a small picture and a thumbnail per photo, plus what its card shows,
+// so an album opens again without reading its photos. It can be deleted and is built again: stars,
+// edits and groups are not in it.
+
+pub const EXTENSION: str = "apheresis"
+
+/// Changes of the pictures or their data start from nothing.
+const FORMAT: i64 = 1
+
+const SCHEMA: str = r#"
+DROP TABLE IF EXISTS about;
+DROP TABLE IF EXISTS previews;
+CREATE TABLE about (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE previews (key TEXT PRIMARY KEY, info TEXT NOT NULL, small BLOB, thumb BLOB);
+"#
+
+/// Name of a photo in the file; it changes when the original does. The catalog writes paths with
+/// `/`, so both spellings must give the same name.
+pub fn key(path: str, size: u64, mtime_ns: i64) -> str {
+    apheresis.content_hash("${apheresis.slashes(path)}|$size|$mtime_ns")[0..24].clone()
+}
+
+pub fn key_of(f: apheresis.importer.FoundFile) -> str { key(f.path, f.size, f.mtime_ns) }
+
+fn prepare(mut db: bsqlite.Database, folder: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    // A lost preview is built again, so waiting for the disk at every change is not worth it.
+    apheresis.db.script(mut db, "previews journal", "PRAGMA journal_mode = WAL")?
+    apheresis.db.script(mut db, "previews speed", "PRAGMA synchronous = NORMAL")?
+    if apheresis.db.user_version(mut db)? == FORMAT { return }
+    apheresis.db.script(mut db, "create previews", "BEGIN IMMEDIATE; $SCHEMA PRAGMA user_version = $FORMAT; COMMIT")?
+    let _ = apheresis.db.run(
+        mut db,
+        "name previews",
+        "INSERT INTO about (key, value) VALUES ('folder', ?1)",
+        [apheresis.db.text(folder)],
+    )?
+}
+
+/// Folder of photos a file of previews belongs to, or `.None` when it is not one.
+fn owner(path: str) -> Option<str> needs { std.sys.Fs } {
+    let opened = try bsqlite.Database.open(path)
+    let .Ok(db) = move opened else { return .None }
+    defer bsqlite.Database.close(move db)
+    let .Some(rows) = (try apheresis.db.query(mut db, "owner of previews", "SELECT value FROM about WHERE key = 'folder'", [])).ok() else {
+        return .None
+    }
+    apheresis.db.get_text(rows, 0, 0)
+}
+
+/// File for the previews of `folder` inside `place`, with the name of the album. A file of another
+/// album, or any other file with that name, is left alone and a number is added.
+pub fn file_for(place: str, name: str, folder: str) -> str needs { std.sys.Fs } {
+    let plain = apheresis.naming.safe(name)
+    let base = std.path.join(place, if plain.is_empty() { "Album" } else { plain })
+    let path = "$base.$EXTENSION"
+    let n: u64 = 2
+    while apheresis.system.is_file(path) && (owner(path) ?? "") != folder {
+        path = "$base $n.$EXTENSION"
+        n += 1
+    }
+    path
+}
+
+/// Opens the file, or creates it; it replaces the one that was open. A damaged file is started again
+/// only when it is a file of previews.
+pub fn open(store: std.sync.Mutex<PreviewFile>, path: str, folder: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    PreviewFile.close(store)
+    apheresis.system.make_dir(apheresis.parent(path))?
+    let db = try { bsqlite.Database.open_rw(path)? } catch { e => fail apheresis.Error.db("open previews in $path", e) }
+    errdefer bsqlite.Database.close(move db)
+    prepare(mut db, folder)?
+    // The HD copies go beside the file, wherever it is now.
+    let _ = apheresis.db.run(
+        mut db, "place of previews",
+        "INSERT OR REPLACE INTO about (key, value) VALUES ('file', ?1)",
+        [apheresis.db.text(path)],
+    )?
+    store.with { mut file => file.databases.push_linear(move db) }
+}
+
+/// What the cards of these photos show, for the ones that have a picture.
+pub fn infos(
+    store: std.sync.Mutex<PreviewFile>
+    keys: Vec<str>
+) -> Vec<Option<Info>> needs { std.sys.Fs } fails { apheresis.Error } {
+    let found = Map.new<str, Info>()
+    store.with { mut file =>
+        if file.is_open() {
+            for key in keys {
+                if read_info(mut file.databases[0], key)? is .Some(info) { found.insert(key.clone(), info) }
+            }
+        }
+    }
+    [found.lookup(key) for key in keys]
+}
+
+fn read_info(mut db: bsqlite.Database, key: str) -> Option<Info> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db, "read card",
+        "SELECT info FROM previews WHERE key = ?1 AND (small IS NOT NULL OR thumb IS NOT NULL)",
+        [apheresis.db.text(key)],
+    )?
+    let .Some(json) = apheresis.db.get_text(rows, 0, 0) else { return .None }
+    (try std.json.decode<Info>(json)).ok()
+}
+
+/// Pictures of a photo as they came out of the build.
+pub struct Made {
+    pub key: str
+    pub info: Info
+    pub small: Option<Vec<u8>> = .None
+    pub thumb: Option<Vec<u8>> = .None
+}
+
+const KEEP_PREVIEW: str = r#"
+INSERT INTO previews (key, info, small, thumb) VALUES (?1, ?2, ?3, ?4)
+ON CONFLICT(key) DO UPDATE SET info = excluded.info, small = excluded.small, thumb = excluded.thumb
+"#
+
+/// Keeps new pictures, replacing the ones there were.
+pub fn keep(store: std.sync.Mutex<PreviewFile>, made: Vec<Made>) needs { std.sys.Fs } fails { apheresis.Error } {
+    if made.is_empty() { return }
+    store.with { mut file =>
+        if file.is_open() {
+            apheresis.db.script(mut file.databases[0], "begin previews", "BEGIN IMMEDIATE")?
+            errdefer apheresis.db.rollback(mut file.databases[0])
+            for m in made {
+                let values = [
+                    apheresis.db.text(m.key),
+                    apheresis.db.text(std.json.encode(m.info)),
+                    apheresis.db.opt_blob(m.small),
+                    apheresis.db.opt_blob(m.thumb),
+                ]
+                let _ = apheresis.db.run(mut file.databases[0], "keep preview", KEEP_PREVIEW, values)?
+            }
+            apheresis.db.script(mut file.databases[0], "commit previews", "COMMIT")?
+        }
+    }
+}
+
+/// Adds the thumbnails of photos that only had the small picture. Photos of another album are not
+/// in the file and are ignored.
+pub fn improve(
+    store: std.sync.Mutex<PreviewFile>
+    thumbs: Vec<(str, Vec<u8>)>
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    if thumbs.is_empty() { return }
+    store.with { mut file =>
+        if file.is_open() {
+            apheresis.db.script(mut file.databases[0], "begin thumbnails", "BEGIN IMMEDIATE")?
+            errdefer apheresis.db.rollback(mut file.databases[0])
+            for (key, jpeg) in thumbs {
+                let _ = apheresis.db.run(
+                    mut file.databases[0], "keep thumbnail",
+                    "UPDATE previews SET thumb = ?2 WHERE key = ?1",
+                    [apheresis.db.text(key), bsqlite.OwnedVal.Blob(jpeg.clone())],
+                )?
+            }
+            apheresis.db.script(mut file.databases[0], "commit thumbnails", "COMMIT")?
+        }
+    }
+}
+
+/// The best picture kept of a photo, as a JPEG, and whether it is the thumbnail.
+pub fn picture(store: std.sync.Mutex<PreviewFile>, key: str) -> Option<(Vec<u8>, bool)> needs { std.sys.Fs } {
+    let best: Option<(Vec<u8>, bool)> = .None
+    store.with { mut file =>
+        if file.is_open() {
+            let found = try apheresis.db.query(
+                mut file.databases[0], "read picture",
+                "SELECT coalesce(thumb, small), thumb IS NOT NULL FROM previews WHERE key = ?1",
+                [apheresis.db.text(key)],
+            )
+            if found.ok() is .Some(rows) && rows.cell(0, 0) is .Some(value) && value is .Blob(jpeg) {
+                let is_thumb = (apheresis.db.get_int(rows, 0, 1) ?? 0) != 0
+                best = .Some((jpeg.clone(), is_thumb))
+            }
+        }
+    }
+    best
+}
+
+pub fn has_thumb(store: std.sync.Mutex<PreviewFile>, key: str) -> bool needs { std.sys.Fs } {
+    if picture(store, key) is .Some(best) { best.1 } else { false }
+}
+
+/// Takes the pictures of a renamed photo along.
+fn follow_key(store: std.sync.Mutex<PreviewFile>, before: str, after: str) needs { std.sys.Fs } {
+    follow_hd(hd_folder(store), before, after)
+    store.with { mut file =>
+        if file.is_open() {
+            // Without its pictures the photo is only read again.
+            let _ = try apheresis.db.run(
+                mut file.databases[0], "rename preview",
+                "UPDATE OR REPLACE previews SET key = ?2 WHERE key = ?1",
+                [apheresis.db.text(before), apheresis.db.text(after)],
+            )
+        }
+    }
+}
+
+/// Forgets the pictures of photos that are no longer in the album.
+pub fn prune(store: std.sync.Mutex<PreviewFile>, keys: Vec<str>) needs { std.sys.Fs } fails { apheresis.Error } {
+    let alive = Set.new<str>()
+    for key in keys { let _ = alive.insert(key.clone()) }
+    prune_hd(hd_folder(store), alive)
+    store.with { mut file =>
+        if file.is_open() {
+            let rows = apheresis.db.query(mut file.databases[0], "list previews", "SELECT key FROM previews", [])?
+            for i in 0..rows.rows.len() {
+                let key = apheresis.db.get_text(rows, i, 0) ?? ""
+                if alive.contains(key) { continue }
+                let _ = apheresis.db.run(
+                    mut file.databases[0],
+                    "forget preview",
+                    "DELETE FROM previews WHERE key = ?1",
+                    [apheresis.db.text(key)],
+                )?
+            }
+        }
+    }
+}
+
+fn forget_all(store: std.sync.Mutex<PreviewFile>) needs { std.sys.Fs } {
+    forget_hd(hd_folder(store), .None)
+    store.with { mut file =>
+        if file.is_open() {
+            let _ = try apheresis.db.run(mut file.databases[0], "forget previews", "DELETE FROM previews", [])
+        }
+    }
+}

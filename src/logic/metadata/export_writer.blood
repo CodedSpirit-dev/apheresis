@@ -1,0 +1,206 @@
+namespace apheresis.export
+
+// One write. Apheresis remembers the hash of every file it wrote: a different hash at the next write
+// means somebody else changed it, and that is a conflict, never a silent overwrite. The same goes
+// for different values found in a file Apheresis never wrote.
+
+/// What Apheresis remembers about a file it wrote. `next_hash` is set just before the file is replaced,
+/// so an interruption right after is not taken for somebody else's change.
+@derive(std.Json)
+struct Written {
+    hash: str
+    next_hash: Option<str>
+    mtime_ns: i64
+    size: u64
+    fields: Vec<str>
+}
+
+/// Does the file work of a claimed job; the queue row is left to [[finish]].
+pub fn perform(mut db: bsqlite.Database, meta_dir: str, job: Job, force: bool) -> Outcome needs { std.sys.Fs } {
+    try { write_job(mut db, meta_dir, job, force)? } catch { e => .Failed(e.message()) }
+}
+
+/// The XMP values of the edits; only what is set.
+pub fn values_of(e: apheresis.edit.Edits) -> apheresis.xmp.Values {
+    let v = apheresis.xmp.Values.new()
+    if e.title is .Some(s) { v.set("title", [s.clone()]) }
+    if e.description is .Some(s) { v.set("description", [s.clone()]) }
+    if !e.keywords.is_empty() { v.set("keywords", e.keywords) }
+    if e.author is .Some(s) { v.set("creator", [s.clone()]) }
+    if e.copyright is .Some(s) { v.set("rights", [s.clone()]) }
+    if e.rejected { v.set("rating", ["-1"]) } else if e.rating > 0 { v.set("rating", ["${e.rating}"]) }
+    if e.captured_at_override is .Some(s) { v.set("date_created", [s.clone()]) }
+    v
+}
+
+fn state_key(photo_id: str, to: Destination) -> str { "export:$photo_id:${to.name()}" }
+
+fn load_written(mut db: bsqlite.Database, key: str) -> Option<Written> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "read export state",
+        "SELECT value FROM album_info WHERE key = ?1",
+        [apheresis.db.text(key)],
+    )?
+    let .Some(raw) = apheresis.db.get_text(rows, 0, 0) else { return .None }
+    (try std.json.decode<Written>(raw)).ok()
+}
+
+fn save_written(mut db: bsqlite.Database, key: str, w: Written) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "store export state",
+        "INSERT INTO album_info (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [apheresis.db.text(key), apheresis.db.text(std.json.encode(w))],
+    )?
+}
+
+/// File contents, or `.None` when it does not exist. Any other problem is an error.
+fn read_existing(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { apheresis.Error } {
+    try {
+        if std.sys.Fs.exists(path)? { .Some(std.sys.Fs.read(path)?) } else { .None }
+    } catch { e => fail apheresis.Error.io(e) }
+}
+
+fn packet_in(data: [u8], embedded: bool, path: str) -> str fails { apheresis.Error } {
+    if embedded { return apheresis.xmp.embedded_packet(data)? }
+    try {
+        std.text.from_utf8_slice(data)?
+    } catch { e =>
+        fail apheresis.Error.invalid("xmp", "$path is not UTF-8 XMP; left untouched ($e)")
+    }
+}
+
+/// The file a job writes, or why it cannot.
+enum Target { File(str), Refused(str) }
+
+fn target_of(
+    mut db: bsqlite.Database
+    meta_dir: str
+    job: Job
+) -> Target needs { std.sys.Fs } fails { apheresis.Error } {
+    if job.destination == .AlbumMeta {
+        apheresis.system.make_dir(meta_dir)?
+        return .File(std.path.join(meta_dir, "${job.photo_id}.xmp"))
+    }
+    let rows = apheresis.db.query(
+        mut db,
+        "resolve photo path",
+        "SELECT r.path, p.rel_path, p.format FROM photos p JOIN roots r ON r.id = p.root_id WHERE p.id = ?1",
+        [apheresis.db.text(job.photo_id)],
+    )?
+    let photo = std.path.join(apheresis.db.get_text(rows, 0, 0) ?? "", apheresis.db.get_text(rows, 0, 1) ?? "")
+    if !((try std.sys.Fs.exists(photo)).ok() ?? false) { return .Refused("original missing: $photo") }
+    if job.destination != .Embedded { return .File(apheresis.xmp.sidecar_target(photo)) }
+    let format = apheresis.db.get_text(rows, 0, 2) ?? ""
+    if format != "JPG" && format != "PNG" && format != "WEBP" {
+        return .Refused("unsupported: embedded XMP is only for JPEG, PNG and WEBP, not $format (use a sidecar)")
+    }
+    .File(photo)
+}
+
+/// Why the file cannot be written without losing somebody else's changes, if so.
+fn conflict(
+    path: str
+    old_hash: str
+    old_packet: str
+    previous: Option<Written>
+    wanted: apheresis.xmp.Values
+) -> Option<str> {
+    if previous is .Some(p) {
+        if old_hash == p.hash || old_hash == (p.next_hash ?? "") { return .None }
+        return .Some("$path changed outside Apheresis since its last write")
+    }
+    let clash = wanted.conflicts(apheresis.xmp.parse(old_packet))
+    if clash.is_empty() { return .None }
+    let names = std.text.join(clash, ", ")
+    .Some("$path already holds different values for $names (written by another tool or album)")
+}
+
+/// The values to write and the fields to remove. A field Apheresis wrote before and the user cleared
+/// is removed; stars go back to 0.
+fn with_removals(wanted: apheresis.xmp.Values, previous: Option<Written>) -> (apheresis.xmp.Values, Vec<str>) {
+    let values = wanted.clone()
+    let remove: Vec<str> = []
+    if previous is .Some(p) {
+        for name in p.fields {
+            if wanted.has(name) { continue }
+            if name == "rating" { values.set("rating", ["0"]) } else { remove.push(name.clone()) }
+        }
+    }
+    (values, remove)
+}
+
+/// Apheresis itself changed the photo, so the next import must not see it as modified.
+fn refresh_photo_stamp(
+    mut db: bsqlite.Database
+    photo_id: str
+    written: Written
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "refresh photo stamp",
+        "UPDATE photos SET file_size = ?2, file_mtime_ns = ?3, content_hash = ?4 WHERE id = ?1",
+        [
+            apheresis.db.text(photo_id),
+            apheresis.db.int(written.size.to_i64()),
+            apheresis.db.int(written.mtime_ns),
+            apheresis.db.text(written.hash),
+        ],
+    )?
+}
+
+fn write_job(
+    mut db: bsqlite.Database
+    meta_dir: str
+    job: Job
+    force: bool
+) -> Outcome needs { std.sys.Fs } fails { apheresis.Error } {
+    let path = match target_of(mut db, meta_dir, job)? {
+        .File(file) => file
+        .Refused(reason) => return .Failed(reason)
+    }
+    let embedded = job.destination == .Embedded
+    let key = state_key(job.photo_id, job.destination)
+    let previous = load_written(mut db, key)?
+    let old = read_existing(path)?
+    let old_bytes: Vec<u8> = old ?? []
+    let old_hash = if old.is_some() { apheresis.content_hash(old_bytes) } else { "" }
+    let old_packet = if old.is_some() { packet_in(old_bytes, embedded, path)? } else { "" }
+
+    let wanted = values_of(job.edits)
+    if !force && old.is_some() && conflict(path, old_hash, old_packet, previous, wanted) is .Some(reason) {
+        return .Conflict(reason)
+    }
+    let (values, remove) = with_removals(wanted, previous)
+    if values.is_empty() && remove.is_empty() { return .Saved("") }
+
+    let packet = apheresis.xmp.apply(old_packet, values, remove)?
+    apheresis.xmp.verify(packet, values, remove, path)?
+    let bytes: Vec<u8> = if embedded { apheresis.xmp.embed(old_bytes, packet)? } else { std.bytes.of_str(packet) }
+    if embedded && apheresis.xmp.other_content(bytes)? != apheresis.xmp.other_content(old_bytes)? {
+        return .Failed("embedding would alter the image in $path")
+    }
+
+    let hash = apheresis.content_hash(bytes)
+    let names: Vec<str> = [f.name.clone() for f in apheresis.xmp.fields() if values.has(f.name)]
+    let written = Written { hash: old_hash, next_hash: .Some(hash.clone()), mtime_ns: 0, size: 0, fields: names }
+    if written.hash != hash {
+        save_written(mut db, key, written)?
+        apheresis.system.write(path, bytes)?
+    }
+    let read_back: Vec<u8> = read_existing(path)? ?? []
+    if apheresis.content_hash(read_back) != hash {
+        return .Failed("read-back differs from what was written: $path")
+    }
+    apheresis.xmp.verify(packet_in(read_back, embedded, path)?, values, remove, path)?
+
+    let stat = apheresis.system.stat(path)?
+    written.hash = hash
+    written.next_hash = .None
+    written.mtime_ns = stat.modified.ns
+    written.size = stat.len
+    save_written(mut db, key, written)?
+    if embedded { refresh_photo_stamp(mut db, job.photo_id, written)? }
+    .Saved(path)
+}

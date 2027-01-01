@@ -1,0 +1,128 @@
+namespace apheresis.app
+
+// Crop screen.
+
+/// Pause before the big picture is asked for, so passing photos quickly does not load them all.
+const LOAD_MS: i64 = 200
+
+fn State.open_cutter(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let ids = s.dialog_targets()
+    if ids.is_empty() { return }
+    let ratio = if s.crop == "none" { "4:5" } else { s.crop.clone() }
+    s.comparing = false
+    let was = s.cutter
+    s.cutter = Cutter { open: true, ids, ratio: ratio.clone(), picked: [ratio], busy: was.busy, progress: was.progress }
+    s.load_cut(mut cmds)
+}
+
+fn State.load_cut(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.ticket += 1
+    cmds.after(std.time.millis(LOAD_MS), .LoadCut(s.ticket))
+}
+
+fn State.ask_large(mut s: State, id: str) {
+    if s.large.contains(id) { return }
+    let cache = if s.album is .Some(a) { a.cache.clone() } else { "" }
+    if s.at(id) is .Some(i) {
+        s.outbox.push(.Large(apheresis.session.LargeRequest { id: id.clone(), path: s.cards[i].path.clone(), cache }))
+    }
+}
+
+fn State.cut_step(mut s: State, forward: bool, mut cmds: ui.Cmds<Msg>) {
+    s.keep_framing()
+    if forward && s.cutter.at + 1 < s.cutter.ids.len() { s.cutter.at += 1 }
+    if !forward && s.cutter.at > 0 { s.cutter.at -= 1 }
+    s.cutter.drag = .None
+    s.load_cut(mut cmds)
+}
+
+/// Sends the framing on screen to the catalog.
+fn State.keep_framing(mut s: State) {
+    if !s.cutter.dirty { return }
+    s.cutter.dirty = false
+    if s.cutting() is .Some(id) {
+        s.ask(.SetFraming(apheresis.framing.Saved { photo_id: id, ratio: s.cutter.ratio.clone(), framing: s.framing(id, s.cutter.ratio) }))
+    }
+}
+
+fn State.reframe(mut s: State, f: apheresis.framing.Framing, mut cmds: ui.Cmds<Msg>) {
+    let .Some(id) = s.cutting() else { return }
+    let ratio = s.cutter.ratio.clone()
+    s.framings.insert(
+        framing_key(id, ratio),
+        apheresis.framing.clamped(f, s.image_size(id), apheresis.compare.parse_ratio(ratio) ?? 1.0),
+    )
+    if !s.cutter.picked.contains(ratio) { s.cutter.picked.push(ratio) }
+    s.cutter.dirty = true
+    s.frame_ticket += 1
+    cmds.after(std.time.millis(SETTLE_MS), .KeepFraming(s.frame_ticket))
+}
+
+/// Moves the frame by points of the screen.
+fn State.move_frame(mut s: State, dx: f64, dy: f64, mut cmds: ui.Cmds<Msg>) {
+    let .Some(id) = s.cutting() else { return }
+    let p = s.cut_photo(id)
+    let f = s.framing(id, s.cutter.ratio)
+    f.cx += dx / p.w
+    f.cy += dy / p.h
+    s.reframe(f, mut cmds)
+}
+
+fn State.size_frame(mut s: State, size: f64, mut cmds: ui.Cmds<Msg>) {
+    let .Some(id) = s.cutting() else { return }
+    let f = s.framing(id, s.cutter.ratio)
+    f.size = size
+    s.reframe(f, mut cmds)
+}
+
+fn State.reset_frame(mut s: State) {
+    let .Some(id) = s.cutting() else { return }
+    let _ = s.framings.remove(framing_key(id, s.cutter.ratio))
+    s.cutter.dirty = true
+    s.keep_framing()
+}
+
+fn State.pick_ratio(mut s: State, ratio: str) {
+    let left: Vec<str> = []
+    for r in s.cutter.picked { if r != ratio { left.push(r.clone()) } }
+    if left.len() == s.cutter.picked.len() { left.push(ratio.clone()) }
+    s.cutter.picked = left
+}
+
+/// The ratios to write, in the order of the menu.
+fn State.picked(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in apheresis.compare.CROPS { if s.cutter.picked.contains(r) { out.push(r.clone()) } }
+    out
+}
+
+fn State.close_cutter(mut s: State) {
+    s.keep_framing()
+    s.cutter.open = false
+}
+
+/// Asks for the big picture again, also when it was asked for before.
+fn State.look_again(mut s: State) {
+    s.asked_large = Set.new<str>()
+    s.look_closer()
+}
+
+fn State.show_ratio(mut s: State, ratio: str) {
+    s.keep_framing()
+    s.cutter.ratio = ratio.clone()
+}
+
+fn State.drag_frame(mut s: State, x: f64, y: f64, mut cmds: ui.Cmds<Msg>) {
+    if s.cutter.drag is .Some(last) { s.move_frame(x - last.0, y - last.1, mut cmds) }
+    s.cutter.drag = .Some((x, y))
+}
+
+fn State.scale_frame(mut s: State, factor: f64, mut cmds: ui.Cmds<Msg>) {
+    let .Some(id) = s.cutting() else { return }
+    s.size_frame(s.framing(id, s.cutter.ratio).size * factor, mut cmds)
+}
+
+fn State.export_cuts(mut s: State) {
+    s.keep_framing()
+    if !s.cutter.busy && !s.cutter.picked.is_empty() { s.outbox.push(.ChooseFolder(.Crops)) }
+}

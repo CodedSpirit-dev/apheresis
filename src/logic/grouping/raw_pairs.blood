@@ -1,0 +1,136 @@
+namespace apheresis.grouping
+
+// RAW+JPEG pairs.
+
+/// Capture-time difference accepted between a RAW and its JPEG companion.
+const PAIR_MAX_DT_MS: i64 = 2000
+
+struct PairCandidate {
+    id: str
+    epoch_ms: Option<i64>
+    width: i64
+    height: i64
+}
+
+fn known_size(c: PairCandidate) -> bool { c.width > 0 && c.height > 0 }
+
+/// Aspect ratios within 2 %, whatever the orientation.
+fn aspect_matches(a: PairCandidate, b: PairCandidate) -> bool {
+    let ra = std.num.max(a.width, a.height).to_f64() / std.num.min(a.width, a.height).to_f64()
+    let rb = std.num.max(b.width, b.height).to_f64() / std.num.min(b.width, b.height).to_f64()
+    let diff = if ra > rb { ra - rb } else { rb - ra }
+    diff / ra <= 0.02
+}
+
+/// Folder and name without extension, case ignored.
+fn stem_key(root: i64, rel: str) -> str {
+    let end = rel.len()
+    let i = rel.len()
+    while i > 0 && rel.byte(i - 1) != '/' {
+        i -= 1
+        if rel.byte(i) == '.' && end == rel.len() { end = i }
+    }
+    "$root:${apheresis.upper(rel[0..end])}"
+}
+
+/// Pairs each ARW/NEF with a JPG of the same folder and name, captured within 2 s and with the same
+/// aspect ratio when those are known. The stars stay independent unless `stars_synced` was set.
+fn pair_raw_jpeg(mut db: bsqlite.Database) -> u64 needs { std.sys.Fs } fails { apheresis.Error } {
+    let (raws, jpegs) = pair_candidates(mut db)?
+    let synced = text_map(apheresis.db.query(
+        mut db,
+        "read pair sync",
+        "SELECT raw_photo_id, '1' FROM pairs_raw_jpeg WHERE stars_synced = 1",
+        [],
+    )?)
+    apheresis.db.script(mut db, "clear pairs", "DELETE FROM pairs_raw_jpeg")?
+    let taken = Set.new<str>()
+    let found: u64 = 0
+    for (key, raw) in raws {
+        let options: Vec<PairCandidate> = jpegs.lookup(key) ?? []
+        let .Some(jpeg) = closest(raw, options, taken) else { continue }
+        let _ = taken.insert(jpeg.id.clone())
+        insert_pair(mut db, raw, jpeg, synced.contains(raw.id))?
+        found += 1
+    }
+    found
+}
+
+/// The RAW photos with the key of their shot, and the JPEG ones by that key.
+fn pair_candidates(
+    mut db: bsqlite.Database
+) -> (Vec<(str, PairCandidate)>, Map<str, Vec<PairCandidate>>) needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "list pair candidates",
+        r#"SELECT p.id, p.root_id, p.rel_path, p.format, p.captured_epoch_ms, m.width, m.height
+            FROM photos p
+            LEFT JOIN photo_meta m ON m.photo_id = p.id
+            WHERE p.format IN ('ARW','NEF','JPG')
+            ORDER BY p.id"#,
+        [],
+    )?
+    let raws: Vec<(str, PairCandidate)> = []
+    let jpegs = Map.new<str, Vec<PairCandidate>>()
+    for i in 0..rows.rows.len() {
+        let key = stem_key(apheresis.db.get_int(rows, i, 1) ?? 0, apheresis.db.get_text(rows, i, 2) ?? "")
+        let candidate = PairCandidate {
+            id: apheresis.db.get_text(rows, i, 0) ?? "",
+            epoch_ms: apheresis.db.get_int(rows, i, 4),
+            width: apheresis.db.get_int(rows, i, 5) ?? 0,
+            height: apheresis.db.get_int(rows, i, 6) ?? 0,
+        }
+        if (apheresis.db.get_text(rows, i, 3) ?? "") != "JPG" {
+            raws.push((key, candidate))
+            continue
+        }
+        let list: Vec<PairCandidate> = jpegs.lookup(key) ?? []
+        list.push(candidate)
+        jpegs.insert(key, list)
+    }
+    (raws, jpegs)
+}
+
+/// Milliseconds between two captures, when both are known.
+fn time_apart(a: PairCandidate, b: PairCandidate) -> Option<i64> {
+    let .Some(x) = a.epoch_ms else { return .None }
+    let .Some(y) = b.epoch_ms else { return .None }
+    .Some(if x > y { x - y } else { y - x })
+}
+
+/// The free JPEG captured closest to the RAW. An unknown time counts as the largest one accepted.
+fn closest(raw: PairCandidate, options: Vec<PairCandidate>, taken: Set<str>) -> Option<PairCandidate> {
+    let best: Option<PairCandidate> = .None
+    let best_time: i64 = PAIR_MAX_DT_MS + 1
+    for option in options {
+        if taken.contains(option.id) { continue }
+        let time = time_apart(raw, option) ?? PAIR_MAX_DT_MS
+        if time >= best_time { continue }
+        if known_size(raw) && known_size(option) && !aspect_matches(raw, option) { continue }
+        best = .Some(option.clone())
+        best_time = time
+    }
+    best
+}
+
+fn insert_pair(
+    mut db: bsqlite.Database
+    raw: PairCandidate
+    jpeg: PairCandidate
+    stars_synced: bool
+) needs { std.sys.Fs } fails { apheresis.Error } {
+    let time = if time_apart(raw, jpeg) is .Some(ms) { "$ms" } else { "null" }
+    let size = if known_size(raw) && known_size(jpeg) { "match" } else { "unknown" }
+    let signals = "{\"stem\":true,\"dt_ms\":$time,\"dims\":\"$size\"}"
+    let _ = apheresis.db.run(
+        mut db,
+        "insert pair",
+        "INSERT INTO pairs_raw_jpeg (raw_photo_id, jpeg_photo_id, signals, stars_synced) VALUES (?1, ?2, ?3, ?4)",
+        [
+            apheresis.db.text(raw.id),
+            apheresis.db.text(jpeg.id),
+            apheresis.db.text(signals),
+            apheresis.db.flag(stars_synced),
+        ],
+    )?
+}

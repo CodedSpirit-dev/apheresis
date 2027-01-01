@@ -1,0 +1,83 @@
+namespace apheresis.app
+
+// What the user chooses in the settings. Each value is a preference of the program with its own name.
+
+pub const LANG: str = "lang"
+pub const PHOTO_SIZE: str = "photo_size"
+pub const HD: str = "hd"
+pub const HD_LIMIT: str = "hd_limit"
+pub const EFFORT: str = "effort"
+pub const ENGINE: str = "engine"
+pub const PREFERENCES: [str; 6] = [LANG, PHOTO_SIZE, HD, HD_LIMIT, EFFORT, ENGINE]
+
+@derive(Copy, Eq)
+pub enum LangChoice { System, Es, En }
+
+pub fn LangChoice.code(l: LangChoice) -> str { match l { .System => "system", .Es => "es", .En => "en" } }
+
+pub struct Prefs {
+    pub open: bool = false
+    /// The first run asks for the language.
+    pub welcome: bool = false
+    pub lang: LangChoice = .Es
+    pub system_lang: apheresis.texts.Lang = .Es
+    pub hd: bool = true
+    /// Most of the original a copy can have, in percent.
+    pub percent: u64 = apheresis.preview.HD_DEFAULT
+    /// Long side of the biggest monitor, in pixels.
+    pub screen: u64 = 3840
+    /// Processor for the HD copies: 0 little, 1 normal, 2 a lot.
+    pub effort: u64 = 1
+    /// The window is drawn by the processor, from the next start on.
+    pub by_processor: bool = false
+    /// How it is drawn now.
+    pub drawn_by_processor: bool = false
+    pub progress: Option<HdCount> = .None
+    pub error: str = ""
+}
+
+@derive(Copy)
+pub struct HdCount { pub done: u64, pub total: u64, pub bytes: u64 }
+
+/// Size of the HD copies wanted now; zero percent for none.
+pub fn Prefs.size(p: Prefs) -> apheresis.preview.HdSize {
+    apheresis.preview.HdSize { percent: if p.hd { p.percent } else { 0 }, screen: p.screen }
+}
+
+/// Reads the preferences saved before. `known` tells whether the program was used already.
+pub fn State.adopt(mut s: State, saved: Map<str, str>, system_lang: str, known: bool) {
+    s.prefs.system_lang = apheresis.texts.parse_lang(system_lang)
+    s.adopt_language(saved.lookup(LANG) ?? "", known)
+    if saved_number(saved, PHOTO_SIZE) is .Some(width) { s.photo_w = apheresis.scroll.card_width(width.to_f64()) }
+    s.prefs.hd = (saved.lookup(HD) ?? "") != "off"
+    s.prefs.percent = apheresis.preview.hd_percent(saved_number(saved, HD_LIMIT) ?? apheresis.preview.HD_DEFAULT)
+    s.prefs.effort = std.num.min(saved_number(saved, EFFORT) ?? 1, 2)
+    s.prefs.by_processor = (saved.lookup(ENGINE) ?? "") == "processor"
+    s.prefs.drawn_by_processor = s.prefs.by_processor
+}
+
+/// Versions without this preference were in Spanish: whoever used one keeps it, a new user is asked.
+fn State.adopt_language(mut s: State, saved: str, known: bool) {
+    match saved {
+        "es" => s.set_language(.Es)
+        "en" => s.set_language(.En)
+        "system" => s.set_language(.System)
+        _ => {
+            s.set_language(if known { .Es } else { .System })
+            s.prefs.welcome = !known
+        }
+    }
+}
+
+fn saved_number(saved: Map<str, str>, name: str) -> Option<u64> {
+    (try std.text.parse_u64(saved.lookup(name) ?? "")).ok()
+}
+
+pub fn State.set_language(mut s: State, l: LangChoice) {
+    s.prefs.lang = l
+    s.lang = match l { .System => s.prefs.system_lang, .Es => .Es, .En => .En }
+}
+
+fn State.save(mut s: State, name: str, value: str) {
+    s.outbox.push(.SavePreference { name: name.clone(), value: value.clone() })
+}

@@ -1,0 +1,25 @@
+# Blood
+/.blood/
+/out/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+
+# Sistema
+.DS_Store
+
+# Fixtures fotográficos: se documentan (fixtures/README.md) pero sus bytes no se versionan
+fixtures/**/*.NEF
+fixtures/**/*.nef
+fixtures/**/*.ARW
+fixtures/**/*.arw
+
+# Editor
+.idea
+.vscode/*
+!.vscode/extensions.json
+.claude/worktrees/

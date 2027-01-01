@@ -1,0 +1,97 @@
+namespace apheresis.models
+
+const URL: str = "http://127.0.0.1:9/model.gguf"
+
+fn payload() -> Vec<u8> { [(i % 251).to_u8() for i in 0..300_000] }
+
+fn headers(pairs: Vec<(str, str)>) -> http.ClientHeaders {
+    let h = http.ClientHeaders.new()
+    for (name, value) in pairs { h.set(name, value) ?? () }
+    h
+}
+
+fn whole() -> http.ClientStubConfig {
+    let data = payload()
+    let h = headers([("Content-Length", "${data.len()}")])
+    http.ClientStubConfig.empty().with_chunk_size(50_000)
+        .with_route(http.StubRoute.ok(.Get, .Any, 200, move h, move data))
+}
+
+test "downloads with progress and checks the hash" {
+    provide { std.sys.Host, http.Client.Stub(whole()) } {
+        let dir = std.r#test.TempDir.with_prefix("apheresis-model")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let dest = std.path.join(dir.path(), "m.gguf")
+        let data = payload()
+        let calls: u64 = 0
+        let last: u64 = 0
+        let out = download(URL, dest, .Some(apheresis.content_hash(data)), |p| {
+            calls += 1
+            last = p.done
+            assert (p.total ?? 0) == 300_000
+            true
+        })?
+        assert out is .Completed
+        assert calls > 2 && last == data.len()
+        assert std.sys.Fs.read(dest)? == data
+        assert !std.sys.Fs.exists(part_path(dest))?
+    }
+}
+
+test "cancelling keeps the part and the next call asks only for the rest" {
+    let dir_data = payload()
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("apheresis-resume")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let dest = std.path.join(dir.path(), "m.gguf")
+        let kept: u64 = 0
+        provide { http.Client.Stub(whole()) } {
+            let out = download(URL, dest, .None, |p| p.done < 100_000)?
+            kept = if out is .Cancelled { done } { done } else { 0 }
+        }
+        assert kept >= 100_000 && kept < dir_data.len()
+        assert !std.sys.Fs.exists(dest)?
+        provide { http.Client.Stub(.empty()) } {
+            let rest: Vec<u8> = []
+            rest.push_bytes(dir_data[kept..])
+            let h = headers([("Content-Length", "${rest.len()}"), ("Content-Range", "bytes $kept-299999/300000")])
+            http.ClientStubCtrl.add_route(http.StubRoute.ok(.Get, .Any, 206, move h, move rest))
+            let first: Option<u64> = .None
+            let out = download(URL, dest, .None, |p| {
+                if first is .None { first = .Some(p.done) }
+                true
+            })?
+            assert out is .Completed
+            assert (first ?? 0) == kept
+            assert (http.ClientStubCtrl.requests()[0].headers.get("Range") ?? "") == "bytes=$kept-"
+        }
+        assert std.sys.Fs.read(dest)? == dir_data
+    }
+}
+
+test "a server that ignores the range starts the file over" {
+    provide { std.sys.Host, http.Client.Stub(whole()) } {
+        let dir = std.r#test.TempDir.with_prefix("apheresis-restart")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let dest = std.path.join(dir.path(), "m.gguf")
+        std.sys.Fs.write_atomic(part_path(dest), "stale bytes")?
+        assert download(URL, dest, .None, |_| true)? is .Completed
+        assert std.sys.Fs.read(dest)? == payload()
+    }
+}
+
+test "a wrong hash discards the file, and failures are errors" {
+    provide { std.sys.Host, http.Client.Stub(whole()) } {
+        let dir = std.r#test.TempDir.with_prefix("apheresis-badhash")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let dest = std.path.join(dir.path(), "m.gguf")
+        let e = (try download(URL, dest, .Some("00"), |_| true)).err()
+        assert (if e is .Some(err) { err.message() } else { "" }).contains("hash mismatch")
+        assert !std.sys.Fs.exists(dest)? && !std.sys.Fs.exists(part_path(dest))?
+        http.ClientStubCtrl.clear_routes()
+        assert (try download(URL, dest, .None, |_| true)).is_err()
+        http.ClientStubCtrl.on_get("/model.gguf", 404, "")
+        assert (try download(URL, dest, .None, |_| true)).is_err()
+        assert !std.sys.Fs.exists(part_path(dest))?
+    }
+}

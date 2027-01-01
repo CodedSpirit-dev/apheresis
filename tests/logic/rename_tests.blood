@@ -1,0 +1,130 @@
+namespace apheresis.rename
+
+fn file(dir: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.write_text(std.path.join(dir, name), text)? }
+
+/// Catalog of a folder with its files; the date of each photo is its text.
+fn album(dir: str, names: [str]) -> bsqlite.Database needs { std.sys.Fs } fails { apheresis.Error, bsqlite.Error, std.sys.IoError } {
+    let db = apheresis.support.catalog(dir)?
+    errdefer bsqlite.Database.close(move db)
+    for name in names {
+        file(dir, name, "photo $name")?
+        let (_, extension) = apheresis.split_name(name)
+        apheresis.support.add_photo(mut db, name, name, apheresis.canonical_format(extension) ?? "JPG", .None)?
+    }
+    db
+}
+
+fn dated(mut db: bsqlite.Database, id: str, taken: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(mut db, "date", "UPDATE photos SET captured_at = ?1 WHERE id = ?2", [apheresis.db.text(taken), apheresis.db.text(id)])?
+}
+
+fn here(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = [(e.name.clone()) for e in std.sys.Fs.list(dir)?]
+    out.sort()
+    out
+}
+
+fn text(dir: str, name: str) -> str needs { std.sys.Fs } { (try std.sys.Fs.read_text(std.path.join(dir, name))).ok() ?? "" }
+
+test "a shot is renamed whole, by capture time, and the renaming is undone" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-rename")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let dir = tmp.path().clone()
+        let db = album(dir, ["DSC2.ARW", "DSC2.JPG", "DSC9.JPG", "sin.JPG"])?
+        defer bsqlite.Database.close(move db)
+        for id in ["DSC2.ARW", "DSC2.JPG"] { dated(mut db, id, "2026:05:03 18:00:00")? }
+        dated(mut db, "DSC9.JPG", "2026:05:01 09:00:00")?
+        file(dir, "DSC2.xmp", "shared")?
+        file(dir, "DSC2.JPG.xmp", "own")?
+        file(dir, "2026-05-01 - 001.txt", "stranger")?
+        let before = here(dir)?
+        let ids: Vec<str> = ["DSC2.JPG", "DSC9.JPG", "sin.JPG"]
+        let pattern = "{año}-{mes}-{día} - {número}"
+        let p = plan(mut db, ids, pattern, false)?
+        // The RAW comes along although only its JPEG was asked for.
+        assert p.items.len() == 4 && p.count == 3 && !p.can_undo && here(dir)? == before
+        assert p.items[0].before == "DSC9.JPG" && p.items[0].after == "2026-05-01 - 001 (2).JPG"
+        assert p.items[3].skip == .Some(apheresis.naming.Skip.NoDate)
+        let done = apply(mut db, std.path.join(dir, "cache"), store, ids, pattern, false)?
+        assert done.failed.is_empty() && done.moved.len() == 3 && done.can_undo
+        assert here(dir)? == ["2026-05-01 - 001 (2).JPG", "2026-05-01 - 001.txt", "2026-05-03 - 002.ARW", "2026-05-03 - 002.JPG", "2026-05-03 - 002.JPG.xmp", "2026-05-03 - 002.xmp", "sin.JPG"]
+        assert text(dir, "2026-05-03 - 002.ARW") == "photo DSC2.ARW" && text(dir, "2026-05-03 - 002.JPG.xmp") == "own"
+        assert (apheresis.catalog.photo_path(mut db, "DSC2.ARW")? ?? "").ends_with("2026-05-03 - 002.ARW")
+        let back = undo(mut db, std.path.join(dir, "cache"), store)?
+        assert back.failed.is_empty() && !back.can_undo && here(dir)? == before
+        assert (apheresis.catalog.photo_path(mut db, "DSC2.ARW")? ?? "").ends_with("DSC2.ARW")
+    }
+}
+
+test "names that shift or swap never overwrite a photo" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-swap")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let dir = tmp.path().clone()
+        // Capture order is the opposite of the numbers they have.
+        let db = album(dir, ["b 001.JPG", "b 002.JPG", "b 003.JPG"])?
+        defer bsqlite.Database.close(move db)
+        dated(mut db, "b 001.JPG", "2026:05:03 10:00:03")?
+        dated(mut db, "b 002.JPG", "2026:05:03 10:00:02")?
+        dated(mut db, "b 003.JPG", "2026:05:03 10:00:01")?
+        let ids: Vec<str> = ["b 001.JPG", "b 002.JPG", "b 003.JPG"]
+        let done = apply(mut db, dir, store, ids, "b {número}", false)?
+        assert done.failed.is_empty() && done.moved.len() == 2
+        assert here(dir)? == ["b 001.JPG", "b 002.JPG", "b 003.JPG"]
+        assert text(dir, "b 001.JPG") == "photo b 003.JPG" && text(dir, "b 003.JPG") == "photo b 001.JPG"
+        assert undo(mut db, dir, store)?.failed.is_empty() && text(dir, "b 001.JPG") == "photo b 001.JPG"
+        // Only the case changes.
+        assert apply(mut db, dir, store, ids, "B {número}", false)?.failed.is_empty() && here(dir)? == ["B 001.JPG", "B 002.JPG", "B 003.JPG"]
+    }
+}
+
+test "a shot that cannot be renamed whole stays as it was" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-half")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let dir = tmp.path().clone()
+        let db = album(dir, ["a.ARW", "a.JPG"])?
+        defer bsqlite.Database.close(move db)
+        let step = Step { photos: [Photo { id: "a.ARW", before: "a.ARW", after: "z.ARW" }], files: [Pair { before: "$dir/a.ARW", after: "$dir/z.ARW" }, Pair { before: "$dir/gone.JPG", after: "$dir/z.JPG" }] }
+        let (ended, left, out) = run(mut db, dir, store, [step.clone()])?
+        assert ended.is_empty() && left.len() == 1 && out.failed.len() == 1 && here(dir)? == ["a.ARW", "a.JPG"]
+        // The name is taken by a file that appeared later.
+        let taken = Step { photos: [], files: [Pair { before: "$dir/a.ARW", after: "$dir/a.JPG" }] }
+        assert run(mut db, dir, store, [taken])?.2.failed.len() == 1 && text(dir, "a.JPG") == "photo a.JPG"
+    }
+}
+
+test "a renaming cut halfway is finished when the album opens" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("apheresis-cut")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Without a file of previews everything is worked out from the photos.
+        let store = apheresis.card.PreviewFile.none()
+        defer apheresis.card.PreviewFile.release(move store)
+        let dir = tmp.path().clone()
+        let db = album(dir, ["a.ARW", "b.ARW"])?
+        defer bsqlite.Database.close(move db)
+        file(dir, "a.xmp", "stars")?
+        let ids: Vec<str> = ["a.ARW", "b.ARW"]
+        let pieces = apheresis.naming.parse("boda {número}")?
+        let (_, steps) = work_out(mut db, ids, pieces, false)?
+        // As if the power went off after the first file of the first step.
+        apheresis.db.set_setting(mut db, STEPS, std.json.encode(steps))?
+        apheresis.db.set_setting(mut db, AT, "0")?
+        std.sys.Fs.rename("$dir/a.ARW", "$dir/boda 001.ARW")?
+        assert recover(mut db)?
+        assert here(dir)? == ["b.ARW", "boda 001.ARW", "boda 001.xmp"]
+        assert (apheresis.catalog.photo_path(mut db, "a.ARW")? ?? "").ends_with("boda 001.ARW")
+        assert !recover(mut db)?
+        assert undo(mut db, dir, store)?.failed.is_empty() && here(dir)? == ["a.ARW", "a.xmp", "b.ARW"]
+    }
+}

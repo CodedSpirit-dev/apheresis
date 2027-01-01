@@ -1,0 +1,243 @@
+namespace apheresis.db
+
+/// Catalog schema version of one album. Each album owns an independent `album.sqlite`, with
+/// the same schema v1 as the Rust version.
+pub const SCHEMA_VERSION: i64 = 1
+
+const SCHEMA_V1: str = r#"
+CREATE TABLE album_info (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- Imported folder roots; photos reference their root and a relative path.
+CREATE TABLE roots (
+    id      INTEGER PRIMARY KEY,
+    path    TEXT NOT NULL UNIQUE,
+    label   TEXT,
+    missing INTEGER NOT NULL DEFAULT 0
+);
+
+-- Stable photo identity inside the album (uuid). Same-name files from different folders
+-- never merge: uniqueness is (root_id, rel_path).
+CREATE TABLE photos (
+    id               TEXT PRIMARY KEY,
+    root_id          INTEGER NOT NULL REFERENCES roots(id) ON DELETE RESTRICT,
+    rel_path         TEXT NOT NULL,
+    file_name        TEXT NOT NULL,
+    format           TEXT NOT NULL CHECK (format IN ('ARW','NEF','JPG','PNG','WEBP')),
+    file_size        INTEGER NOT NULL,
+    file_mtime_ns    INTEGER NOT NULL,
+    content_hash     TEXT,
+    status           TEXT NOT NULL DEFAULT 'present' CHECK (status IN ('present','missing')),
+    captured_at      TEXT,
+    captured_epoch_ms INTEGER,
+    captured_tz_known INTEGER NOT NULL DEFAULT 0,
+    captured_subsec  TEXT,
+    capture_origin   TEXT NOT NULL DEFAULT 'exif' CHECK (capture_origin IN ('exif','user','unknown')),
+    UNIQUE (root_id, rel_path)
+);
+CREATE INDEX idx_photos_captured ON photos (captured_epoch_ms);
+CREATE INDEX idx_photos_hash ON photos (content_hash);
+
+-- Metadata READ from the original: immutable except on re-import.
+CREATE TABLE photo_meta (
+    photo_id       TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    raw_json       TEXT NOT NULL,
+    camera_make    TEXT,
+    camera_model   TEXT,
+    lens_model     TEXT,
+    iso            INTEGER,
+    aperture       REAL,
+    exposure_secs  REAL,
+    width          INTEGER,
+    height         INTEGER,
+    orientation    INTEGER,
+    preview_origin TEXT NOT NULL DEFAULT 'unknown'
+                   CHECK (preview_origin IN ('embedded-jpeg','raw-develop','native','unknown')),
+    preview_width  INTEGER,
+    preview_height INTEGER
+);
+
+-- Metadata EDITED by the user, kept apart from what was read. `rating` is the user's
+-- rating (0-5; 0 = unrated). XMP rejection (-1) is stored separately so the previous
+-- star value survives in `previous_rating`.
+CREATE TABLE photo_edits (
+    photo_id            TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    title               TEXT,
+    description         TEXT,
+    keywords            TEXT,
+    author              TEXT,
+    copyright           TEXT,
+    captured_at_override TEXT,
+    rating              INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+    rating_rejected     INTEGER NOT NULL DEFAULT 0 CHECK (rating_rejected IN (0,1)),
+    previous_rating     INTEGER CHECK (previous_rating IS NULL OR previous_rating BETWEEN 0 AND 5),
+    reviewed            INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0,1)),
+    selection           TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (selection IN ('pending','selected','discarded')),
+    edit_revision       INTEGER NOT NULL DEFAULT 1,
+    updated_at          TEXT NOT NULL DEFAULT ''
+);
+
+-- Framing groups with stable identity, cover and members.
+CREATE TABLE groups (
+    id            TEXT PRIMARY KEY,
+    title         TEXT NOT NULL DEFAULT 'Similar shots',
+    cover_photo_id TEXT,
+    kind          TEXT NOT NULL DEFAULT 'auto' CHECK (kind IN ('auto','manual')),
+    created_at    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_groups_cover ON groups (cover_photo_id);
+
+-- A photo belongs to at most one group; manual corrections survive re-analysis because
+-- these rows are preserved.
+CREATE TABLE group_members (
+    group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_group_members_group ON group_members (group_id);
+
+-- Manual grouping corrections (separate/join/move), kept to preserve and explain them.
+CREATE TABLE group_corrections (
+    id         INTEGER PRIMARY KEY,
+    photo_id   TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    action     TEXT NOT NULL CHECK (action IN ('separate','join','move')),
+    group_id   TEXT REFERENCES groups(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT ''
+);
+
+-- RAW+JPEG camera pairs (ratings independent unless explicitly synced).
+CREATE TABLE pairs_raw_jpeg (
+    raw_photo_id  TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    jpeg_photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    signals       TEXT NOT NULL DEFAULT '{}',
+    stars_synced  INTEGER NOT NULL DEFAULT 0 CHECK (stars_synced IN (0,1))
+);
+
+-- Per-album analysis settings (similarity threshold, time window, model/cache version).
+CREATE TABLE analysis_config (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- Visual descriptors and hashes, versioned per algorithm so the cache invalidates when
+-- the file or the model changes.
+CREATE TABLE descriptors (
+    photo_id   TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    algo       TEXT NOT NULL,
+    version    INTEGER NOT NULL,
+    file_mtime_ns INTEGER NOT NULL,
+    vector     BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (photo_id, algo, version)
+);
+
+-- Persistent write queue for metadata exported to external destinations (sidecar or
+-- embedded). `revision` is the edited-state revision being written: an edit made during
+-- a write leaves the newer revision pending again.
+CREATE TABLE pending_writes (
+    id          INTEGER PRIMARY KEY,
+    photo_id    TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    destination TEXT NOT NULL CHECK (destination IN ('album-meta','sidecar','embedded')),
+    state       TEXT NOT NULL DEFAULT 'pending'
+                CHECK (state IN ('pending','writing','saved','error','conflict')),
+    revision    INTEGER NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    last_error  TEXT,
+    updated_at  TEXT NOT NULL DEFAULT '',
+    UNIQUE (photo_id, destination)
+);
+"#
+
+pub fn int(v: i64) -> bsqlite.OwnedVal { bsqlite.OwnedVal.Int(v) }
+/// SQLite has no booleans: 1 or 0.
+pub fn flag(v: bool) -> bsqlite.OwnedVal { int(if v { 1 } else { 0 }) }
+pub fn real(v: f64) -> bsqlite.OwnedVal { bsqlite.OwnedVal.Real(v) }
+pub fn text(s: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.Text(std.bytes.of_str(s)) }
+pub fn opt_int(v: Option<i64>) -> bsqlite.OwnedVal { if v is .Some(x) { int(x) } else { .Null } }
+pub fn opt_real(v: Option<f64>) -> bsqlite.OwnedVal { if v is .Some(x) { real(x) } else { .Null } }
+pub fn opt_text(v: Option<str>) -> bsqlite.OwnedVal { if v is .Some(x) { text(x) } else { .Null } }
+pub fn opt_blob(v: Option<Vec<u8>>) -> bsqlite.OwnedVal { if v is .Some(x) { .Blob(x.clone()) } else { .Null } }
+
+pub fn get_int(rows: bsqlite.RowSet, row: u64, col: u64) -> Option<i64> {
+    if rows.cell(row, col) is .Some(v) {
+        if v is .Int(n) { return .Some(n) }
+    }
+    .None
+}
+
+pub fn get_text(rows: bsqlite.RowSet, row: u64, col: u64) -> Option<str> {
+    if rows.cell(row, col) is .Some(v) {
+        if v is .Text(bytes) { return .Some(std.text.from_utf8_lossy(bytes)) }
+    }
+    .None
+}
+
+pub fn query(
+    mut db: bsqlite.Database
+    context: str
+    sql: str
+    params: [bsqlite.OwnedVal]
+) -> bsqlite.RowSet needs { std.sys.Fs } fails { apheresis.Error } {
+    try { db.query_params(sql, params)? } catch { e => fail apheresis.Error.db(context, e) }
+}
+
+/// Runs one statement and returns how many rows it changed.
+pub fn run(
+    mut db: bsqlite.Database
+    context: str
+    sql: str
+    params: [bsqlite.OwnedVal]
+) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    try { db.exec_params(sql, params)? } catch { e => fail apheresis.Error.db(context, e) }
+}
+
+/// Runs a script of statements without parameters.
+pub fn script(mut db: bsqlite.Database, context: str, sql: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    try { let _ = db.exec(sql)? } catch { e => fail apheresis.Error.db(context, e) }
+}
+
+pub fn user_version(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = query(mut db, "read user_version", "PRAGMA user_version", [])?
+    get_int(rows, 0, 0) ?? 0
+}
+
+/// Applies pending migrations and enables foreign keys and WAL. The schema and its version are
+/// committed together, so a failed migration leaves the previous version in place.
+pub fn migrate(mut db: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { apheresis.Error } {
+    script(mut db, "enable foreign keys", "PRAGMA foreign_keys = ON")?
+    script(mut db, "enable WAL", "PRAGMA journal_mode = WAL")?
+    let version = user_version(mut db)?
+    if version > SCHEMA_VERSION { fail apheresis.Error.SchemaUnsupported { version } }
+    if version < 1 {
+        script(mut db, "begin migration", "BEGIN IMMEDIATE")?
+        errdefer rollback(mut db)
+        script(mut db, "migrate to v1", SCHEMA_V1)?
+        script(mut db, "set user_version", "PRAGMA user_version = 1")?
+        script(mut db, "commit migration", "COMMIT")?
+    }
+    SCHEMA_VERSION
+}
+
+pub fn rollback(mut db: bsqlite.Database) needs { std.sys.Fs } {
+    let _ = try db.exec("ROLLBACK")
+}
+
+/// A setting of the album.
+pub fn setting(mut db: bsqlite.Database, key: str) -> Option<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = query(mut db, "read album setting", "SELECT value FROM analysis_config WHERE key = ?1", [text(key)])?
+    get_text(rows, 0, 0)
+}
+
+pub fn set_setting(mut db: bsqlite.Database, key: str, value: str) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = run(
+        mut db,
+        "store album setting",
+        r#"INSERT INTO analysis_config (key, value)
+            VALUES (?1, ?2)
+            ON CONFLICT(key)
+            DO UPDATE SET value = excluded.value"#,
+        [text(key), text(value)],
+    )?
+}

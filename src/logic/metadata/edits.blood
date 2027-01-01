@@ -1,0 +1,108 @@
+namespace apheresis.edit
+
+fn unknown(photo_id: str) -> apheresis.Error {
+    apheresis.Error.Invalid { field: "photo_id", detail: "unknown photo $photo_id" }
+}
+
+pub fn get(mut db: bsqlite.Database, photo_id: str) -> Edits needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "read edits",
+        r#"SELECT title, description, keywords, author, copyright, captured_at_override, rating, rating_rejected, edit_revision
+            FROM photo_edits
+            WHERE photo_id = ?1"#,
+        [apheresis.db.text(photo_id)],
+    )?
+    let .Some(revision) = apheresis.db.get_int(rows, 0, 8) else { fail unknown(photo_id) }
+    Edits {
+        photo_id: photo_id.clone()
+        title: apheresis.db.get_text(rows, 0, 0)
+        description: apheresis.db.get_text(rows, 0, 1)
+        keywords: decode_keywords(apheresis.db.get_text(rows, 0, 2) ?? "[]")
+        author: apheresis.db.get_text(rows, 0, 3)
+        copyright: apheresis.db.get_text(rows, 0, 4)
+        captured_at_override: apheresis.db.get_text(rows, 0, 5)
+        rating: apheresis.db.get_int(rows, 0, 6) ?? 0
+        rejected: (apheresis.db.get_int(rows, 0, 7) ?? 0) != 0
+        revision
+    }
+}
+
+/// Applies a patch to one photo. The revision grows, and queued exports go back to pending, only
+/// when something changed.
+pub fn apply(
+    mut db: bsqlite.Database
+    photo_id: str
+    patch: Patch
+) -> Edits needs { std.sys.Fs } fails { apheresis.Error } {
+    let current = get(mut db, photo_id)?
+    let next = merge(current, patch)?
+    if next == current { return current }
+    next.revision = current.revision + 1
+    apheresis.db.script(mut db, "begin edit", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    save(mut db, next)?
+    requeue_writes(mut db, next)?
+    apheresis.db.script(mut db, "commit edit", "COMMIT")?
+    next
+}
+
+fn save(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { apheresis.Error } {
+    let keywords: Option<str> = if edits.keywords.is_empty() { .None } else { .Some(std.json.encode(edits.keywords)) }
+    let previous_rating: Option<i64> = if edits.rejected { .Some(edits.rating) } else { .None }
+    let _ = apheresis.db.run(
+        mut db,
+        "save edits",
+        r#"UPDATE photo_edits SET
+                title = ?2,
+                description = ?3,
+                keywords = ?4,
+                author = ?5,
+                copyright = ?6,
+                captured_at_override = ?7,
+                rating = ?8,
+                rating_rejected = ?9,
+                previous_rating = ?10,
+                edit_revision = ?11,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE photo_id = ?1"#,
+        [
+            apheresis.db.text(edits.photo_id),
+            apheresis.db.opt_text(edits.title),
+            apheresis.db.opt_text(edits.description),
+            apheresis.db.opt_text(keywords),
+            apheresis.db.opt_text(edits.author),
+            apheresis.db.opt_text(edits.copyright),
+            apheresis.db.opt_text(edits.captured_at_override),
+            apheresis.db.int(edits.rating),
+            apheresis.db.flag(edits.rejected),
+            apheresis.db.opt_int(previous_rating),
+            apheresis.db.int(edits.revision),
+        ],
+    )?
+}
+
+/// A row being written is settled when its write finishes; a conflict stays a conflict.
+fn requeue_writes(mut db: bsqlite.Database, edits: Edits) needs { std.sys.Fs } fails { apheresis.Error } {
+    let _ = apheresis.db.run(
+        mut db,
+        "refresh write queue",
+        r#"UPDATE pending_writes SET
+                state = CASE WHEN state = 'conflict' THEN state ELSE 'pending' END,
+                revision = ?2,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE photo_id = ?1 AND state <> 'writing'"#,
+        [apheresis.db.text(edits.photo_id), apheresis.db.int(edits.revision)],
+    )?
+}
+
+/// Applies a patch to many photos and returns the ones that failed; one never stops the others.
+pub fn apply_all(mut db: bsqlite.Database, photo_ids: Vec<str>, patch: Patch) -> Vec<Failure> needs { std.sys.Fs } {
+    let failed: Vec<Failure> = []
+    for id in photo_ids {
+        if (try apply(mut db, id, patch)).err() is .Some(e) {
+            failed.push(Failure { photo_id: id.clone(), message: e.message() })
+        }
+    }
+    failed
+}

@@ -1,0 +1,28 @@
+namespace apheresis.db
+
+test "migration is idempotent and sets user_version" {
+    provide { std.sys.Host } {
+        let db = apheresis.support.empty()?
+        defer bsqlite.Database.close(move db)
+        assert migrate(mut db)? == SCHEMA_VERSION
+        assert user_version(mut db)? == SCHEMA_VERSION
+    }
+}
+
+test "foreign keys are enforced" {
+    provide { std.sys.Host } {
+        let db = apheresis.support.empty()?
+        defer bsqlite.Database.close(move db)
+        assert (try run(mut db, "ghost", "INSERT INTO photo_edits (photo_id) VALUES ('ghost')", [])).is_err()
+    }
+}
+
+test "rejects out of domain rating and selection" {
+    provide { std.sys.Host } {
+        let db = apheresis.support.empty()?
+        defer bsqlite.Database.close(move db)
+        script(mut db, "fixture", "INSERT INTO roots (id, path) VALUES (1, '/tmp/root'); INSERT INTO photos (id, root_id, rel_path, file_name, format, file_size, file_mtime_ns) VALUES ('f1', 1, 'a/f.jpg', 'f.jpg', 'JPG', 1, 1)")?
+        assert (try run(mut db, "rating", "INSERT INTO photo_edits (photo_id, rating) VALUES ('f1', 9)", [])).is_err()
+        assert (try run(mut db, "selection", "INSERT INTO photo_edits (photo_id, selection) VALUES ('f1', 'maybe')", [])).is_err()
+    }
+}

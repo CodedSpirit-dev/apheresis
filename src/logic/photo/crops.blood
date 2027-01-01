@@ -1,0 +1,132 @@
+namespace apheresis.crops
+
+// Framings the user chose and the cut copies made with them. Originals are only read.
+
+const QUALITY: u32 = 92
+const PREFIX: str = "crop:"
+
+fn key(photo_id: str, ratio: str) -> str { "$PREFIX$photo_id:$ratio" }
+
+/// Every framing of the album.
+pub fn saved(mut db: bsqlite.Database) -> Vec<apheresis.framing.Saved> needs { std.sys.Fs } fails { apheresis.Error } {
+    let rows = apheresis.db.query(
+        mut db,
+        "read framings",
+        "SELECT key, value FROM album_info WHERE substr(key, 1, 5) = 'crop:'",
+        [],
+    )?
+    let out: Vec<apheresis.framing.Saved> = []
+    for i in 0..rows.rows.len() {
+        let name = apheresis.db.get_text(rows, i, 0) ?? ""
+        let .Some(framing) = (try std.json.decode<apheresis.framing.Framing>(apheresis.db.get_text(rows, i, 1) ?? "")).ok() else {
+            continue
+        }
+        // `crop:<photo>:<w>:<h>`; the id has no colon.
+        let parts = name.split(":")
+        if parts.len() == 4 {
+            out.push(apheresis.framing.Saved { photo_id: parts[1].clone(), ratio: "${parts[2]}:${parts[3]}", framing })
+        }
+    }
+    out
+}
+
+/// Remembers a framing, or forgets it when it is the one every photo starts with.
+pub fn save(mut db: bsqlite.Database, s: apheresis.framing.Saved) needs { std.sys.Fs } fails { apheresis.Error } {
+    let usual = apheresis.framing.Framing {}
+    if s.framing == usual {
+        let _ = apheresis.db.run(
+            mut db,
+            "forget framing",
+            "DELETE FROM album_info WHERE key = ?1",
+            [apheresis.db.text(key(s.photo_id, s.ratio))],
+        )?
+        return
+    }
+    let _ = apheresis.db.run(
+        mut db,
+        "store framing",
+        "INSERT INTO album_info (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [apheresis.db.text(key(s.photo_id, s.ratio)), apheresis.db.text(std.json.encode(s.framing))],
+    )?
+}
+
+pub struct Cut { pub ratio: str, pub framing: apheresis.framing.Framing }
+
+/// Everything needed to cut one photo without the catalog.
+pub struct Job {
+    pub path: str
+    pub format: str
+    pub cuts: Vec<Cut>
+    /// Stars, texts and capture date for the copies.
+    pub values: apheresis.xmp.Values
+}
+
+pub fn prepare(
+    mut db: bsqlite.Database
+    ids: Vec<str>
+    ratios: Vec<str>
+) -> Vec<Job> needs { std.sys.Fs } fails { apheresis.Error } {
+    let chosen = Map.new<str, apheresis.framing.Framing>()
+    for s in saved(mut db)? { chosen.insert(key(s.photo_id, s.ratio), s.framing) }
+    let out: Vec<Job> = []
+    for id in ids {
+        let rows = apheresis.db.query(
+            mut db,
+            "photo to cut",
+            "SELECT format, captured_at FROM photos WHERE id = ?1",
+            [apheresis.db.text(id)],
+        )?
+        let .Some(path) = apheresis.catalog.photo_path(mut db, id)? else { continue }
+        let values = apheresis.export.values_of(apheresis.edit.get(mut db, id)?)
+        if !values.has("date_created") && apheresis.db.get_text(rows, 0, 1) is .Some(taken) {
+            values.set("date_created", [apheresis.naming.iso_date(taken)])
+        }
+        out.push(Job {
+            path
+            format: apheresis.db.get_text(rows, 0, 0) ?? ""
+            cuts: [(Cut { ratio: r.clone(), framing: chosen.lookup(key(id, r)) ?? apheresis.framing.Framing {} }) for r in ratios]
+            values
+        })
+    }
+    out
+}
+
+/// A name that is not used in the folder. Nothing is ever overwritten.
+fn free_name(folder: str, name: str) -> str needs { std.sys.Fs } fails { apheresis.Error } {
+    let path = std.path.join(folder, "$name.jpg")
+    let n: u64 = 2
+    while apheresis.system.exists(path)? {
+        path = std.path.join(folder, "$name-$n.jpg")
+        n += 1
+    }
+    path
+}
+
+/// Writes one JPEG per ratio at full size and returns the files.
+pub fn write(job: Job, folder: str) -> Vec<str> needs { std.sys.Fs } fails { apheresis.Error } {
+    let data = apheresis.system.read(job.path)?
+    let img = apheresis.preview.decode_full(job.path, job.format, data)?
+    let (from, to, _) = apheresis.preview.biggest(job.path, job.format, data)?
+    let photo = apheresis.compare.Size { w: img.w.to_f64(), h: img.h.to_f64() }
+    let (_, file) = apheresis.split_path(job.path)
+    let (stem, _) = apheresis.split_name(file)
+    let out: Vec<str> = []
+    for c in job.cuts {
+        let .Some(ratio) = apheresis.compare.parse_ratio(c.ratio) else {
+            fail apheresis.Error.invalid("ratio", c.ratio)
+        }
+        let (x, y, w, h) = apheresis.framing.pixels(
+            apheresis.framing.kept(c.framing, photo, ratio),
+            img.w.to_u64(),
+            img.h.to_u64(),
+        )
+        let cut = apheresis.crop.cut(img, x, y, w, h)
+        let jpeg = try { image.jpeg_encode(cut, QUALITY)? } catch { e => fail apheresis.Error.invalid("crop", "$e") }
+        let copy = apheresis.crop.describe(jpeg, data[from..to], cut.w, cut.h)
+        if !job.values.is_empty() { copy = apheresis.xmp.embed(copy, apheresis.xmp.apply("", job.values, [])?)? }
+        let path = free_name(folder, "${stem}_${apheresis.crop.suffix(c.ratio)}")?
+        apheresis.system.write(path, copy)?
+        out.push(path)
+    }
+    out
+}

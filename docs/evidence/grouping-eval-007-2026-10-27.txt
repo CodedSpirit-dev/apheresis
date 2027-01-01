@@ -1,0 +1,6 @@
+dataset: 1014 NEF · reference: 261 groups, 884 frames, 1327 pairs · import 32.6s
+threshold | groups | precision | recall | wrong merges | unnecessary splits | time
+       50 |    186 |     0.359 |  0.886 |           79 |                 51 | 40.8s (described 1014, reused 0)
+       60 |    201 |     0.452 |  0.824 |           76 |                 76 | 0.0s (described 0, reused 1014)
+       75 |    223 |     0.587 |  0.680 |           78 |                132 | 0.0s (described 0, reused 1014)
+       90 |    194 |     0.770 |  0.341 |           49 |                220 | 0.0s (described 0, reused 1014)

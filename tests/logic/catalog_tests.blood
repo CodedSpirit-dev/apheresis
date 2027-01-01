@@ -1,0 +1,73 @@
+namespace apheresis.catalog
+
+fn catalog(n: u64) -> bsqlite.Database needs { std.sys.Fs } fails { apheresis.Error, bsqlite.Error } {
+    let db = apheresis.support.catalog("/p")?
+    errdefer bsqlite.Database.close(move db)
+    for i in 0..n {
+        apheresis.support.add_photo(mut db, "p$i", "p$i.jpg", "JPG", .None)?
+    }
+    db
+}
+
+test "undo and redo restore multi-photo actions" {
+    provide { std.sys.Host } {
+        let db = catalog(3)?
+        defer bsqlite.Database.close(move db)
+        let h = History {}
+        h.record(apply_patch(mut db, ["p0", "p1", "p2"], Patch { rating: .Some(3) })?)
+        h.record(apply_patch(mut db, ["p0", "p1"], Patch { selection: .Some("discarded") })?)
+        assert h.undo(mut db)?
+        assert get_state(mut db, "p0")?.selection == "pending"
+        assert get_state(mut db, "p0")?.rating == 3
+        assert h.undo(mut db)?
+        assert get_state(mut db, "p2")?.rating == 0
+        assert !h.can_undo() && !h.undo(mut db)?
+        assert h.redo(mut db)? && h.redo(mut db)?
+        assert get_state(mut db, "p1")?.selection == "discarded"
+        assert get_state(mut db, "p2")?.selection == "pending"
+        assert !h.can_redo()
+        assert h.undo(mut db)?
+        h.record(apply_patch(mut db, ["p0"], Patch { reviewed: .Some(true) })?)
+        assert !h.can_redo()
+    }
+}
+
+test "invalid values and unknown photos leave nothing half applied" {
+    provide { std.sys.Host } {
+        let db = catalog(2)?
+        defer bsqlite.Database.close(move db)
+        assert (try apply_patch(mut db, ["p0"], Patch { rating: .Some(6) })).is_err()
+        assert (try apply_patch(mut db, ["p0"], Patch { selection: .Some("maybe") })).is_err()
+        assert (try apply_patch(mut db, ["p0", "no-such-photo"], Patch { rating: .Some(2) })).is_err()
+        assert get_state(mut db, "p0")?.rating == 0
+        assert pending_photo_ids(mut db)?.is_empty()
+    }
+}
+
+test "stars and discards queue a write, selecting does not, and stars survive a discard" {
+    provide { std.sys.Host } {
+        let db = catalog(3)?
+        defer bsqlite.Database.close(move db)
+        let _ = apply_patch(mut db, ["p0"], Patch { rating: .Some(4) })?
+        let _ = apply_patch(mut db, ["p1"], Patch { selection: .Some("selected") })?
+        assert pending_photo_ids(mut db)? == ["p0"]
+        apheresis.db.script(mut db, "clear", "DELETE FROM pending_writes")?
+        let _ = apply_patch(mut db, ["p0"], Patch { selection: .Some("discarded") })?
+        let rows = apheresis.db.query(mut db, "reject", "SELECT rating, rating_rejected FROM photo_edits WHERE photo_id = 'p0'", [])?
+        assert (apheresis.db.get_int(rows, 0, 0) ?? 0) == 4 && (apheresis.db.get_int(rows, 0, 1) ?? 0) == 1
+        assert pending_photo_ids(mut db)? == ["p0"]
+    }
+}
+
+test "a new rating keeps an unresolved conflict and its reason" {
+    provide { std.sys.Host } {
+        let db = catalog(1)?
+        defer bsqlite.Database.close(move db)
+        let _ = apply_patch(mut db, ["p0"], Patch { rating: .Some(4) })?
+        apheresis.db.script(mut db, "conflict", "UPDATE pending_writes SET state = 'conflict', last_error = 'changed outside'")?
+        let _ = apply_patch(mut db, ["p0"], Patch { rating: .Some(2) })?
+        let rows = apheresis.db.query(mut db, "queue", "SELECT state, last_error FROM pending_writes", [])?
+        assert (apheresis.db.get_text(rows, 0, 0) ?? "") == "conflict"
+        assert (apheresis.db.get_text(rows, 0, 1) ?? "") == "changed outside"
+    }
+}

@@ -1,0 +1,112 @@
+namespace apheresis.exif
+
+// Every tag as readable text, kept as it was read.
+
+fn tag_name(tag: u64) -> str {
+    match tag {
+        0x0000 => "GPSVersionID"
+        0x0001 => "GPSLatitudeRef"
+        0x0002 => "GPSLatitude"
+        0x0003 => "GPSLongitudeRef"
+        0x0004 => "GPSLongitude"
+        0x0005 => "GPSAltitudeRef"
+        0x0006 => "GPSAltitude"
+        0x0007 => "GPSTimeStamp"
+        0x001D => "GPSDateStamp"
+        0x0100 => "ImageWidth"
+        0x0101 => "ImageLength"
+        0x0103 => "Compression"
+        0x010E => "ImageDescription"
+        0x010F => "Make"
+        0x0110 => "Model"
+        0x0112 => "Orientation"
+        0x011A => "XResolution"
+        0x011B => "YResolution"
+        0x0128 => "ResolutionUnit"
+        0x0131 => "Software"
+        0x0132 => "DateTime"
+        0x013B => "Artist"
+        0x0201 => "JPEGInterchangeFormat"
+        0x0202 => "JPEGInterchangeFormatLength"
+        0x8298 => "Copyright"
+        0x829A => "ExposureTime"
+        0x829D => "FNumber"
+        0x8822 => "ExposureProgram"
+        0x8827 => "PhotographicSensitivity"
+        0x9000 => "ExifVersion"
+        0x9003 => "DateTimeOriginal"
+        0x9004 => "DateTimeDigitized"
+        0x9010 => "OffsetTime"
+        0x9011 => "OffsetTimeOriginal"
+        0x9012 => "OffsetTimeDigitized"
+        0x9201 => "ShutterSpeedValue"
+        0x9202 => "ApertureValue"
+        0x9203 => "BrightnessValue"
+        0x9204 => "ExposureBiasValue"
+        0x9205 => "MaxApertureValue"
+        0x9207 => "MeteringMode"
+        0x9208 => "LightSource"
+        0x9209 => "Flash"
+        0x920A => "FocalLength"
+        0x927C => "MakerNote"
+        0x9286 => "UserComment"
+        0x9290 => "SubSecTime"
+        0x9291 => "SubSecTimeOriginal"
+        0x9292 => "SubSecTimeDigitized"
+        0xA001 => "ColorSpace"
+        0xA002 => "PixelXDimension"
+        0xA003 => "PixelYDimension"
+        0xA402 => "ExposureMode"
+        0xA403 => "WhiteBalance"
+        0xA405 => "FocalLengthIn35mmFilm"
+        0xA431 => "BodySerialNumber"
+        0xA432 => "LensSpecification"
+        0xA433 => "LensMake"
+        0xA434 => "LensModel"
+        0xA435 => "LensSerialNumber"
+        _ => "Tag$tag"
+    }
+}
+
+/// Longest list of numbers kept as text; longer or opaque values keep only their size.
+const RAW_LIMIT: u64 = 64
+
+fn shown(data: [u8], tiff: Tiff, e: Entry) -> str {
+    let size = type_size(e.kind)
+    if e.kind == 2 {
+        let end = e.at + e.count
+        while end > e.at && data[end - 1] == 0 { end -= 1 }
+        return std.text.from_utf8_lossy(data[e.at..end])
+    }
+    if e.kind == 7 && e.count == 4 { return std.text.from_utf8_lossy(data[e.at..e.at + 4]) }
+    if e.kind == 7 || e.kind > 10 || e.count > RAW_LIMIT { return "(${size * e.count} bytes)" }
+    let parts: Vec<str> = []
+    for i in 0..e.count {
+        let at = e.at + i * size
+        let first = apheresis.uint_at(data, at, if size == 8 { 4 } else { size }, tiff.little) ?? 0
+        if size == 8 {
+            let den = apheresis.uint_at(data, at + 4, 4, tiff.little) ?? 0
+            parts.push(if e.kind == 10 { "${signed(first, 4)}/${signed(den, 4)}" } else { "$first/$den" })
+        } else {
+            parts.push(if e.kind == 6 || e.kind == 8 || e.kind == 9 { "${signed(first, size)}" } else { "$first" })
+        }
+    }
+    std.text.join(parts, ", ")
+}
+
+fn signed(v: u64, size: u64) -> i64 {
+    let limit = 1u64 << (size * 8 - 1)
+    if v < limit { v.to_i64() } else { v.to_i64() - (limit * 2).to_i64() }
+}
+
+/// Every EXIF value as the file has it, by tag name, so edits never lose the original. The main
+/// image wins over its thumbnail.
+pub fn raw_values(data: [u8]) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    let .Some(tiff) = parse(data) else { return out }
+    for e in tiff.entries {
+        let name = tag_name(e.tag)
+        if !out.contains(name) { let _ = out.insert(name, shown(data, tiff, e)) }
+    }
+    out
+}

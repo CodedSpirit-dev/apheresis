@@ -1,0 +1,100 @@
+namespace apheresis.ingest
+
+// Takes a batch of files to their cards. A photo in the catalog that did not change and has its
+// previews is not read at all; of the others only the start is read, when it carries a small
+// picture. That picture is also what the photo is compared with to group it.
+
+struct Job {
+    file: apheresis.importer.FoundFile
+    /// Already in the catalog and unchanged.
+    known: bool
+    /// What its card shows, when the previews are ready.
+    info: Option<apheresis.card.Info>
+}
+
+struct Taken {
+    card: apheresis.card.Card
+    made: Option<apheresis.card.Made> = .None
+    descriptor: Option<apheresis.grouping.Descriptor> = .None
+    reading: Option<apheresis.importer.Reading> = .None
+    stars: i64 = 0
+}
+
+fn take(job: Job) -> Taken needs { std.sys.Fs } {
+    let f = job.file
+    let card = apheresis.card.blank(f)
+    if job.info is .Some(info) {
+        card.info = info.clone()
+        card.thumb = apheresis.card.key_of(f)
+        if job.known { return Taken { card, stars: apheresis.xmp.read_rating(f.path, []) ?? 0 } }
+    }
+    let got = try apheresis.source.quick(f.path, f.format)
+    if got is .Err(e) {
+        card.error = .Some(e.message())
+        return Taken { card }
+    }
+    let .Ok(source) = move got else { return Taken { card } }
+    let out = Taken { card, stars: apheresis.xmp.read_rating(f.path, source.data) ?? 0 }
+    if !job.known { out.reading = .Some(apheresis.importer.describe(source)) }
+    match try apheresis.card.first(f, source) {
+        .Ok(built) => {
+            out.card.info = built.0.info.clone()
+            out.card.thumb = built.0.key.clone()
+            out.made = .Some(built.0.clone())
+            out.descriptor = (try apheresis.grouping.describe_image(built.1)).ok()
+        }
+        .Err(e) => {
+            out.card.info = apheresis.card.info_of(apheresis.exif.read_meta(source.data))
+            out.card.error = .Some(e.message())
+        }
+    }
+    out
+}
+
+/// Indexes the files and returns their cards in the same order.
+pub fn load(
+    mut db: bsqlite.Database
+    root_id: i64
+    store: std.sync.Mutex<apheresis.card.PreviewFile>
+    files: Vec<apheresis.importer.FoundFile>
+) -> Vec<apheresis.card.Card>
+    needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks } fails { apheresis.Error } {
+    let infos = apheresis.card.infos(store, [(apheresis.card.key_of(f)) for f in files])?
+    // One transaction for the whole batch: waiting for the disk once instead of once per photo.
+    apheresis.db.script(mut db, "begin batch", "BEGIN IMMEDIATE")?
+    errdefer apheresis.db.rollback(mut db)
+    let jobs: Vec<Job> = []
+    for i in 0..files.len() {
+        jobs.push(Job {
+            file: files[i].clone(),
+            known: apheresis.importer.is_known(mut db, root_id, files[i])?,
+            info: infos[i].clone(),
+        })
+    }
+    let taken = std.tasks.par_map(jobs, |j| take(j))
+    let made: Vec<apheresis.card.Made> = []
+    for t in taken { if t.made is .Some(m) { made.push(m.clone()) } }
+    apheresis.card.keep(store, made)?
+    let pending = apheresis.catalog.pending_photo_ids(mut db)?
+    let cards: Vec<apheresis.card.Card> = []
+    for i in 0..taken.len() {
+        if taken[i].reading is .Some(r) { apheresis.importer.store(mut db, root_id, files[i], r)? }
+        let card = taken[i].card.clone()
+        if apheresis.catalog.photo_id_by_rel(mut db, root_id, files[i].rel)? is .Some(id) {
+            // Photos nobody edited inherit the stars their XMP already has.
+            if taken[i].stars > 0 { let _ = apheresis.catalog.seed_rating(mut db, id, taken[i].stars)? }
+            if taken[i].descriptor is .Some(d) {
+                apheresis.grouping.store_descriptor(mut db, id, files[i].mtime_ns, d)?
+            }
+            let state = apheresis.catalog.get_state(mut db, id)?
+            card.rating = state.rating
+            card.reviewed = state.reviewed
+            card.selection = state.selection
+            card.pending_metadata = pending.contains(id)
+            card.id = id.clone()
+        }
+        cards.push(card)
+    }
+    apheresis.db.script(mut db, "commit batch", "COMMIT")?
+    cards
+}

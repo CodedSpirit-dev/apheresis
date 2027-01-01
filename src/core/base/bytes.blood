@@ -1,0 +1,27 @@
+namespace apheresis
+
+/// Reads `size` bytes as an unsigned integer, or `.None` past the end.
+pub fn uint_at(data: [u8], at: u64, size: u64, little: bool) -> Option<u64> {
+    if size > data.len() || at > data.len() - size { return .None }
+    let value: u64 = 0
+    for i in 0..size {
+        let from = if little { at + size - 1 - i } else { at + i }
+        value = (value << 8) | data[from].to_u64()
+    }
+    .Some(value)
+}
+
+const HEX: str = "0123456789abcdef"
+
+/// Lower case hexadecimal.
+pub fn hex(bytes: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2)
+    for b in bytes {
+        out.push_byte(HEX.byte((b >> 4).to_u64()))
+        out.push_byte(HEX.byte((b & 15).to_u64()))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// BLAKE3 of some contents, in hexadecimal.
+pub fn content_hash(data: [u8]) -> str { hex(std.hash.blake3(data)) }

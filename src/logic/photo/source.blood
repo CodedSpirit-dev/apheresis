@@ -1,0 +1,60 @@
+namespace apheresis.source
+
+// The only place where an original is read to import it, and as little of it as possible.
+
+pub struct Source {
+    pub data: Vec<u8>
+    /// `false` when only the start of the file was read.
+    pub whole: bool
+}
+
+/// The start of a photo when it carries a small picture, else what [[read]] gives.
+pub fn quick(path: str, format: str) -> Source needs { std.sys.Fs } fails { apheresis.Error } {
+    if apheresis.is_raw(format) || format == "JPG" {
+        let size = apheresis.system.stat(path)?.len
+        if size > apheresis.preview.QUICK_BYTES {
+            let head = apheresis.system.read_part(path, 0, apheresis.preview.QUICK_BYTES)?
+            if apheresis.preview.has_quick(format, head) { return Source { data: head, whole: false } }
+        }
+    }
+    read(path, format)?
+}
+
+/// Enough of a JPEG to know its size.
+const PROBE_BYTES: u64 = 65_536
+
+/// The biggest picture of a photo, read without the rest of a RAW, and its orientation.
+pub fn biggest(path: str, format: str) -> (Vec<u8>, i64) needs { std.sys.Fs } fails { apheresis.Error } {
+    if apheresis.is_raw(format) {
+        let size = apheresis.system.stat(path)?.len
+        let head = apheresis.system.read_part(path, 0, std.num.min(size, apheresis.preview.QUICK_BYTES))?
+        if apheresis.preview.find_embedded(head) is .Some(found) && !found.cut {
+            let best: Option<(u64, u64)> = .None
+            let edge: u32 = 0
+            for p in found.parts {
+                if p.0 + p.1 > size { continue }
+                let start = apheresis.system.read_part(path, p.0, std.num.min(p.1, PROBE_BYTES))?
+                let .Some(d) = apheresis.preview.jpeg_dims(start) else { continue }
+                if std.num.max(d.0, d.1) > edge {
+                    edge = std.num.max(d.0, d.1)
+                    best = .Some(p)
+                }
+            }
+            if best is .Some(p) {
+                return (apheresis.system.read_part(path, p.0, p.1)?, apheresis.exif.read_meta(head).orientation ?? 1)
+            }
+        }
+    }
+    let data = apheresis.system.read(path)?
+    let (from, to, _) = apheresis.preview.biggest(path, format, data)?
+    (data[from..to].to_vec(), apheresis.exif.read_meta(data).orientation ?? 1)
+}
+
+/// What the thumbnail needs: the start of a RAW when it is enough, or the whole file.
+pub fn read(path: str, format: str) -> Source needs { std.sys.Fs } fails { apheresis.Error } {
+    if apheresis.is_raw(format) && apheresis.system.stat(path)?.len > apheresis.preview.HEAD_BYTES {
+        let head = apheresis.system.read_part(path, 0, apheresis.preview.HEAD_BYTES)?
+        if apheresis.preview.head_is_enough(head) { return Source { data: head, whole: false } }
+    }
+    Source { data: apheresis.system.read(path)?, whole: true }
+}

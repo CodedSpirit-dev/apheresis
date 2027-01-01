@@ -1,0 +1,51 @@
+namespace apheresis.crop
+
+// Cut copies. The pixels are cut, never resized, and what the original JPEG says about its colours
+// and its shot travels with the copy.
+
+/// The part of an image that starts at (`x`, `y`). It must be inside the image.
+pub fn cut(source: image.Image, x: u64, y: u64, w: u64, h: u64) -> image.Image {
+    let out = std.bytes.Bytes.with_capacity(w * h * 4)
+    let line = source.w.to_u64() * 4
+    for row in y..y + h { out.push_bytes(source.pixels[row * line + x * 4..row * line + (x + w) * 4]) }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: std.bytes.Bytes.into_vec(move out) }
+}
+
+/// `4:5` as a file name can say it.
+pub fn suffix(ratio: str) -> str { ratio.replace(":", "x") }
+
+fn is_segment(data: [u8], at: u64, marker: u8, name: [u8]) -> bool {
+    data[at + 1] == marker && at + 4 + name.len() <= data.len() && data[at + 4..at + 4 + name.len()].eq(name)
+}
+
+/// EXIF block and colour profile of a JPEG, as whole segments. The EXIF block is corrected for an
+/// upright copy of `w` by `h` and loses its thumbnail.
+fn described(jpeg: [u8], w: u32, h: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 2
+    while at + 4 <= jpeg.len() && jpeg[at] == 0xFF && jpeg[at + 1] != 0xDA && jpeg[at + 1] != 0xD9 {
+        let size = apheresis.uint_at(jpeg, at + 2, 2, false) ?? 0
+        if size < 2 || at + 2 + size > jpeg.len() { break }
+        let segment = jpeg[at..at + 2 + size]
+        if is_segment(jpeg, at, 0xE1, b"Exif\x00\x00") {
+            out.push_bytes(apheresis.exif.for_copy(segment[10..].to_vec(), w, h, segment[0..10]))
+        } else if is_segment(jpeg, at, 0xE2, b"ICC_PROFILE\x00") { out.push_bytes(segment) }
+        at += 2 + size
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The copy with the EXIF block and the colour profile of the JPEG it comes from. Any other source
+/// leaves it as it is.
+pub fn describe(copy: Vec<u8>, source: [u8], w: u32, h: u32) -> Vec<u8> {
+    if apheresis.preview.jpeg_dims(source).is_none() || apheresis.preview.jpeg_dims(copy).is_none() {
+        return copy.clone()
+    }
+    // After the JFIF header, which goes first.
+    let at: u64 = if copy[3] == 0xE0 { 4 + (apheresis.uint_at(copy, 4, 2, false) ?? 0) } else { 2 }
+    let out = std.bytes.Bytes.with_capacity(copy.len() + 65536)
+    out.push_bytes(copy[0..at])
+    out.push_bytes(described(source, w, h))
+    out.push_bytes(copy[at..])
+    std.bytes.Bytes.into_vec(move out)
+}

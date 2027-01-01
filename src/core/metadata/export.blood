@@ -1,0 +1,68 @@
+namespace apheresis.export
+
+@derive(Copy, Eq)
+pub enum Destination {
+    /// `<album>/meta/<photo id>.xmp`, private to the album.
+    AlbumMeta
+    /// Next to the photo; the original is not touched.
+    Sidecar
+    /// Inside a JPEG, PNG or WEBP. RAW files are never written.
+    Embedded
+}
+
+pub fn Destination.name(d: Destination) -> str {
+    match d {
+        .AlbumMeta => "album-meta"
+        .Sidecar => "sidecar"
+        .Embedded => "embedded"
+    }
+}
+
+pub fn Destination.parse(name: str) -> Option<Destination> {
+    for d in [Destination.AlbumMeta, Destination.Sidecar, Destination.Embedded] {
+        if d.name() == name { return .Some(d) }
+    }
+    .None
+}
+
+pub struct Entry {
+    pub photo_id: str
+    pub destination: Destination
+    /// `pending`, `writing`, `saved`, `error` or `conflict`.
+    pub state: str
+    pub revision: i64
+    pub attempts: i64
+    pub last_error: Option<str>
+}
+
+/// A claimed write with the edits it exports.
+pub struct Job {
+    pub photo_id: str
+    pub destination: Destination
+    pub edits: apheresis.edit.Edits
+}
+
+pub enum Outcome {
+    /// Path written; empty when there was nothing to write.
+    Saved(str)
+    Conflict(str)
+    Failed(str)
+}
+
+pub struct Report {
+    pub photo_id: str
+    pub destination: Destination
+    /// Queue state after the write; `pending` when the photo was edited meanwhile.
+    pub state: str
+    pub revision: i64
+    pub path: str
+    pub message: Option<str>
+}
+
+pub struct Options {
+    /// Only these photos; empty means the whole queue.
+    pub photo_ids: Vec<str> = []
+    pub destination: Option<Destination> = .None
+    /// The user chose to overwrite what others wrote.
+    pub force: bool = false
+}

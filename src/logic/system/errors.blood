@@ -1,0 +1,11 @@
+namespace apheresis
+
+// System failures as domain errors.
+
+pub fn Error.io(e: std.sys.IoError) -> Error {
+    Error.Io { path: e.path.clone(), detail: std.sys.IoKind.message(e.kind) }
+}
+
+pub fn Error.db(context: str, e: bsqlite.Error) -> Error {
+    Error.Db { context: context.clone(), detail: "$e" }
+}

@@ -1,0 +1,10 @@
+namespace apheresis.card
+
+test "smaller versions halve the size and keep the mean colour" {
+    let rgba: Vec<u8> = []
+    for y in 0..4 { for x in 0..2048 { for c in 0..4 { rgba.push(if c == 3 { 255 } else if (x + y) % 2 == 0 { 200 } else { 100 }) } } }
+    let got = halves(Pixels { w: 2048, h: 4, rgba })
+    assert got.len() == 2 && got[0].w == 1024 && got[0].h == 2 && got[1].w == 512 && got[1].h == 1
+    assert got[1].rgba.len() == 512 * 4 && got[1].rgba[0] == 150 && got[1].rgba[3] == 255
+    assert halves(Pixels { w: 640, h: 4, rgba: Vec.filled(640 * 16, 0u8) }).is_empty()
+}

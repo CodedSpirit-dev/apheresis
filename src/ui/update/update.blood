@@ -1,0 +1,174 @@
+namespace apheresis.app
+
+// What every message does, as a table: one line per message, and the work in a method with a name.
+// The catalog confirms ratings and discards before they show, so those messages only ask for the
+// change; the answer arrives through `State.receive`.
+
+/// Pause after the last move of a slider before doing the work it asks for.
+const SETTLE_MS: i64 = 350
+const PAN_STEP: f64 = 40.0
+/// Points an arrow key moves the crop frame.
+const NUDGE: f64 = 6.0
+
+/// Messages that arrive on their own; the rest come from the user and close the open menu.
+fn is_automatic(msg: Msg) -> bool {
+    msg is .Resized(_) | .Analyze(_) | .CheckModel(_) | .LoadCut(_) | .KeepFraming(_) | .PlanRename(_) | .KeepPhotoSize(_)
+}
+
+/// A delayed message counts only when nothing newer replaced it: its ticket is still the last one.
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let menu = s.menu
+    if !is_automatic(msg) { s.menu = .None }
+    match move msg {
+        // Window
+        .Resized(info) => s.resized(info)
+        .ToggleMenu(m) => s.menu = if menu == .Some(m) { .None } else { .Some(m) }
+        .CloseMenu => {}
+        .ToggleMulti => s.multi = !s.multi
+        .TogglePicker(p) => s.picker = if s.picker == .Some(p) { .None } else { .Some(p) }
+        .Quit => cmds.quit()
+
+        // Albums
+        .ChooseFolder => s.outbox.push(.ChooseFolder(.Import))
+        .RegeneratePreviews => { if s.can_regenerate() { s.outbox.push(.Session(.RegeneratePreviews)) } }
+        .OpenAlbum(id) => s.open_album(id)
+        .CancelLoad => s.outbox.push(.Session(.CancelLoad))
+        .SetAlbumName(name) => s.place.name = name
+        .ChoosePlace => s.outbox.push(.ChooseFolder(.Previews))
+        .CreateAlbum => s.create_album()
+        .ClosePlace => s.place = Place {}
+
+        // Settings
+        .OpenSettings => s.prefs.open = true
+        .CloseSettings => s.prefs.open = false
+        .SetLanguage(l) => s.choose_language(l)
+        .ToggleHd => s.toggle_hd()
+        .SetHdLimit(percent) => s.set_hd_limit(percent)
+        .ForgetHd => { if !s.prefs.hd && s.album.is_some() { s.outbox.push(.ForgetHd) } }
+        .SetEngine(processor) => s.set_engine(processor)
+        .SetEffort(level) => s.set_effort(level)
+
+        // Which photos are shown
+        .SetView(view) => s.set_view(view)
+        .SetQuick(quick) => s.set_quick(quick)
+        .SetFolder(folder) => s.set_folder(folder)
+        .PickStars(values) => s.pick_stars(values)
+        .PickFilter { field, value, additive } => s.pick_filter(field, value, additive)
+        .ClearFilter(field) => s.clear_filter(field)
+        .ClearFilters => s.clear_filters()
+        .SetSimilarity(percent) => s.set_similarity(percent, mut cmds)
+        .Analyze(ticket) => { if ticket == s.ticket && s.album.is_some() && !s.loading { s.start_analysis() } }
+
+        // Moving around the grid
+        .Scroll { dx, dy } => s.scroll_by(dx, dy)
+        .ScrollSide(dy) => s.scroll_bar_to(.Side, s.side_scroll + dy)
+        .DragBar { bar, at, start } => s.drag_bar(bar, at, start)
+        .NextGroup => s.next_group()
+        .Step(forward) => s.step(forward)
+        .SetPhotoSize(width) => s.set_photo_size(width, mut cmds)
+        .KeepPhotoSize(ticket) => { if ticket == s.size_ticket { s.save(PHOTO_SIZE, "${s.photo_w.to_i64()}") } }
+
+        // Marking and rating
+        .Activate(id) => s.active = .Some(id)
+        .Mark(id) => { if !s.marked.remove(id) { let _ = s.marked.insert(id) } }
+        .MarkAll => s.mark_all()
+        .ClearMarks => s.marked = Set.new<str>()
+        .Rate { id, stars } => s.rate(s.targets(id), stars)
+        .RateActive(stars) => { if s.active is .Some(id) { s.rate(s.targets(id), stars) } }
+        .ToggleDiscard(id) => s.toggle_discard(id)
+        .DiscardActive => { if s.active is .Some(id) { s.toggle_discard(id) } }
+        .Undo => { if s.can_undo { s.ask(.Undo) } }
+        .Redo => { if s.can_redo { s.ask(.Redo) } }
+        .GroupMarked => s.group_marked()
+        .SeparateMarked => s.separate_marked()
+
+        // Comparison
+        .Compare => s.start_compare()
+        .CloseCompare => s.close_compare()
+        .ToggleLink => s.compare.set_linked(!s.compare.linked)
+        .SetCrop(ratio) => s.set_crop(ratio)
+        .ToggleOnlyMarked => s.only_marked = !s.only_marked
+        .ResetViews => s.reset_views()
+        .ZoomTo(zoom) => s.zoom(zoom)
+        .ZoomBy(factor) => { if s.comparing { s.zoom(s.shown_view(s.compare.active).zoom * factor) } }
+        .FitWindow => s.zoom(1.0)
+        .ActualPixels => s.zoom_to_actual_pixels()
+        .PaneDown { pane, x, y } => s.hold_pane(pane, x, y)
+        .PaneMove { pane, x, y } => s.drag_pane(pane, x, y)
+        .PaneUp => s.drag = .None
+        .PaneWheel { pane, x, y, factor } => s.zoom_about(pane, s.shown_view(pane).zoom * factor, x, y)
+        .PanActive { dx, dy } => { if s.comparing { s.pan(s.compare.active, dx * PAN_STEP, dy * PAN_STEP) } }
+
+        // Cutting
+        .OpenCutter => s.open_cutter(mut cmds)
+        .CloseCutter => s.close_cutter()
+        .LoadCut(ticket) => { if ticket == s.ticket { s.look_again() } }
+        .CutStep(forward) => s.cut_step(forward, mut cmds)
+        .CutRatio(ratio) => s.show_ratio(ratio)
+        .PickRatio(ratio) => s.pick_ratio(ratio)
+        .CutDown { x, y } => s.cutter.drag = .Some((x, y))
+        .CutMove { x, y } => s.drag_frame(x, y, mut cmds)
+        .CutUp => s.cutter.drag = .None
+        .CutNudge { dx, dy } => s.move_frame(dx * NUDGE, dy * NUDGE, mut cmds)
+        .CutSize(size) => s.size_frame(size, mut cmds)
+        .CutScale(factor) => s.scale_frame(factor, mut cmds)
+        .CutReset => s.reset_frame()
+        .KeepFraming(ticket) => { if ticket == s.frame_ticket { s.keep_framing() } }
+        .ExportCuts => s.export_cuts()
+        .CancelCuts => s.outbox.push(.CancelCrops)
+
+        // Renaming
+        .OpenRenamer => s.open_renamer()
+        .CloseRenamer => s.renamer.open = false
+        .SetPattern(pattern) => s.set_pattern(pattern, mut cmds)
+        .PlanRename(ticket) => { if ticket == s.ticket && s.renamer.open { s.ask_plan() } }
+        .Rename => s.rename()
+        .UndoRename => s.undo_rename()
+
+        // Metadata
+        .OpenEditor => s.open_editor()
+        .CloseEditor => s.close_editor()
+        .SetField { at, value } => s.editor.values[at] = value
+        .SetMode { at, mode } => s.set_mode(at, mode)
+        .SetDestination(destination) => s.set_destination(destination)
+        .ApplyEdits => s.apply_edits(.None)
+        .Save { force } => s.apply_edits(.Some(force))
+        .SavePending => s.save_pending()
+
+        // Star suggestions
+        .OpenSuggest => s.open_suggest()
+        .CloseSuggest => s.suggest.open = false
+        .SetModelUrl(url) => s.set_model_url(url, mut cmds)
+        .CheckModel(ticket) => { if ticket == s.ticket { s.check_model() } }
+        .Download => s.download_model()
+        .CancelDownload => s.outbox.push(.CancelModel)
+        .RunSuggest => s.run_suggest()
+        .Accept(id) => s.accept(id)
+        .AcceptAll => { for id in s.suggest.ids.clone() { s.accept(id) } }
+    }
+    if s.comparing { s.look_closer() }
+}
+
+/// Sends a command to the open album; without one there is nobody to answer.
+fn State.ask(mut s: State, move c: apheresis.session.Cmd) {
+    if s.album.is_some() { s.outbox.push(.Session(move c)) }
+}
+
+fn State.save_setting(mut s: State, key: str, value: str) {
+    s.ask(.Setting { key: key.clone(), value: value.clone() })
+}
+
+fn State.resized(mut s: State, info: ui.WindowInfo) {
+    s.win = info
+    s.lay_out()
+}
+
+fn State.open_album(mut s: State, id: str) {
+    s.picker = .None
+    if s.album is .Some(open) && open.id == id { return }
+    for album in s.albums {
+        if album.id == id && album.folder is .Some(folder) {
+            s.outbox.push(.Session(.Open { folder: folder.clone(), recursive: true }))
+        }
+    }
+}

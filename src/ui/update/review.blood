@@ -1,0 +1,32 @@
+namespace apheresis.app
+
+// Marks, stars, discards and manual groups. The catalog answers with the new state.
+
+fn State.mark_all(mut s: State) {
+    for card in s.cards { if s.in_view(card) { let _ = s.marked.insert(card.id.clone()) } }
+}
+
+fn State.rate(mut s: State, ids: Vec<str>, stars: i64) {
+    s.save_error = ""
+    let patch = apheresis.catalog.Patch { rating: .Some(stars), reviewed: .Some(true) }
+    s.ask(.SetState { ids: ids.clone(), patch })
+}
+
+fn State.toggle_discard(mut s: State, id: str) {
+    let .Some(i) = s.at(id) else { return }
+    let is_discarded = s.cards[i].selection == apheresis.catalog.DISCARDED
+    let next = if is_discarded { apheresis.catalog.PENDING } else { apheresis.catalog.DISCARDED }
+    s.save_error = ""
+    let patch = apheresis.catalog.Patch { selection: .Some(next), reviewed: .Some(true) }
+    s.ask(.SetState { ids: s.targets(id), patch })
+}
+
+fn State.group_marked(mut s: State) {
+    let ids = s.marks()
+    if ids.len() >= 2 && s.grouped { s.ask(.Correct(.Create(ids))) }
+}
+
+fn State.separate_marked(mut s: State) {
+    let ids = [id.clone() for id in s.marks() if s.in_group.contains(id)]
+    if !ids.is_empty() { s.ask(.Correct(.Separate(ids))) }
+}

@@ -1,0 +1,54 @@
+namespace apheresis.app
+
+// Renaming dialog.
+
+fn State.open_renamer(mut s: State) {
+    if !s.can_rename() { return }
+    let pattern = s.renamer.pattern.clone()
+    if pattern == "" { pattern = apheresis.naming.examples(s.lang == .En)[1].clone() }
+    s.renamer = Renamer { open: true, ids: s.rename_targets(), pattern, asked: s.renamer.asked, busy: s.renamer.busy }
+    s.ask_plan()
+}
+
+fn State.ask_plan(mut s: State) {
+    s.renamer.stale = false
+    s.renamer.asked += 1
+    s.ask(.PlanRename { ids: s.renamer.ids.clone(), pattern: s.renamer.pattern.clone(), english: s.lang == .En })
+}
+
+fn State.set_pattern(mut s: State, pattern: str, mut cmds: ui.Cmds<Msg>) {
+    s.renamer.pattern = pattern.clone()
+    s.renamer.stale = true
+    s.renamer.done = ""
+    s.renamer.errors = []
+    s.ticket += 1
+    cmds.after(std.time.millis(SETTLE_MS), .PlanRename(s.ticket))
+}
+
+fn State.rename(mut s: State) {
+    if !s.renamer.ready() || s.renamer.plan.count == 0 { return }
+    s.renamer.busy = true
+    s.save_setting("rename_pattern", s.renamer.pattern.clone())
+    s.ask(.Rename { ids: s.renamer.ids.clone(), pattern: s.renamer.pattern.clone(), english: s.lang == .En })
+}
+
+/// The photos have their new names.
+fn State.renamed(mut s: State, out: apheresis.rename.Outcome) {
+    for m in out.moved {
+        let .Some(i) = s.at(m.id) else { continue }
+        s.cards[i].path = m.path.clone()
+        s.cards[i].file = m.file.clone()
+        if m.thumb != "" { s.cards[i].thumb = m.thumb.clone() }
+    }
+    s.renamer.busy = false
+    s.renamer.done = s.t1(.RenameDone, "n", "${out.moved.len()}")
+    s.renamer.errors = out.failed.clone()
+    s.refresh()
+    if s.renamer.open { s.ask_plan() }
+}
+
+fn State.undo_rename(mut s: State) {
+    if !s.renamer.ready() { return }
+    s.renamer.busy = true
+    s.ask(.UndoRename)
+}

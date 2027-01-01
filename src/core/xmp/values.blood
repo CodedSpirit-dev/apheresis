@@ -1,0 +1,64 @@
+namespace apheresis.xmp
+
+// The seven XMP properties Apheresis owns.
+
+@derive(Copy, Eq)
+enum Shape { Alt, Bag, Seq, Scalar }
+
+pub struct Field {
+    /// Name stored in the catalog and shown in conflict messages.
+    pub name: str
+    qname: str
+    prefix: str
+    uri: str
+    shape: Shape
+}
+
+const DC: str = "http://purl.org/dc/elements/1.1/"
+
+/// The properties Apheresis owns.
+pub fn fields() -> Vec<Field> {
+    [
+        Field { name: "title", qname: "dc:title", prefix: "dc", uri: DC, shape: .Alt }
+        Field { name: "description", qname: "dc:description", prefix: "dc", uri: DC, shape: .Alt }
+        Field { name: "keywords", qname: "dc:subject", prefix: "dc", uri: DC, shape: .Bag }
+        Field { name: "creator", qname: "dc:creator", prefix: "dc", uri: DC, shape: .Seq }
+        Field { name: "rights", qname: "dc:rights", prefix: "dc", uri: DC, shape: .Alt }
+        Field {
+            name: "rating",
+            qname: "xmp:Rating",
+            prefix: "xmp",
+            uri: "http://ns.adobe.com/xmp/1.0/",
+            shape: .Scalar,
+        }
+        Field {
+            name: "date_created",
+            qname: "photoshop:DateCreated",
+            prefix: "photoshop",
+            uri: "http://ns.adobe.com/photoshop/1.0/",
+            shape: .Scalar,
+        }
+    ]
+}
+
+/// Values of the owned properties by field name; a missing key means absent from the packet. The
+/// rating is `0` to `5`, or `-1` for a rejected photo.
+pub struct Values {
+    pub of: Map<str, Vec<str>>
+}
+
+pub fn Values.new() -> Values { Values { of: Map.new<str, Vec<str>>() } }
+pub fn Values.has(v: Values, name: str) -> bool { v.of.contains(name) }
+pub fn Values.all(v: Values, name: str) -> Vec<str> { v.of.lookup(name) ?? [] }
+pub fn Values.first(v: Values, name: str) -> Option<str> { v.all(name).get_cloned(0) }
+pub fn Values.set(mut v: Values, name: str, values: Vec<str>) { v.of.insert(name.clone(), values.clone()) }
+pub fn Values.is_empty(v: Values) -> bool { v.of.len() == 0 }
+
+/// Names of the fields present on both sides with different values.
+pub fn Values.conflicts(a: Values, b: Values) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in fields() {
+        if a.has(f.name) && b.has(f.name) && a.all(f.name) != b.all(f.name) { out.push(f.name.clone()) }
+    }
+    out
+}
