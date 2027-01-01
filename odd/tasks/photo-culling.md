@@ -654,3 +654,9 @@ The package, namespaces, texts, environment variables and data folder were renam
 - **Change:** S20.6, S20.7 and S29. Settings has a light and a dark theme, nine colours and a high contrast. Greys and secondary text of the dark theme are lighter than before. The smallest window is now 960 × 600; it was 1100 × 700.
 - **Defects corrected:** D15 to D21 of `odd/qa/user-view.md`.
 - **Evidence:** `blood test --release` passed 162/162 on macOS 27.3 and on Windows 11. Window tests in the sizes section of `odd/qa/user-view.md`.
+
+### L39. 2026-12-31: demo recordings
+
+- **Change:** the README shows ten GIF files in `docs/media/`: five steps, each on Windows 11 and on macOS. The sentence about Spanish names in the patterns was removed, because the window shows them in its own language.
+- **Photos:** 16 public photos of Wikimedia Commons, listed in `docs/media/README.md`. No photo of the user appears, and the paths of folders are blurred.
+- **Evidence:** the recordings were seen step by step on both systems. The code did not change.

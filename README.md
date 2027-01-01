@@ -16,11 +16,79 @@ is not a photo editor, although it can crop a photo in several ratios.
 
 It also shows how the photos you choose, all or only some, would look in the most popular ratios for social
 networks and professional work. It writes your stars and other data in the metadata of the photos, and it renames
-photos in groups with patterns such as `{álbum} - {año} {mes largo} {día} - {número}`. The names of the pieces are
-in Spanish for now.
+photos in groups with patterns such as `{album} - {year} {month name} {day} - {number}`.
 
 > **The name:** apheresis is the procedure that separates blood into its components to observe them. The
 > application does the same with your photos, and it is written in [Blood](https://blood-lang.org/).
+
+### See it in action
+
+The same steps on Windows and on a Mac, recorded at real speed in the real window. The photos are
+[public wildlife photos](docs/media/README.md).
+
+**Import a folder.** The photos appear grouped by similarity. Change their size, or lower the similarity to get
+more groups.
+
+<p align="center">
+  <img src="docs/media/windows-import.gif" width="800" alt="Windows: 16 photos, 240 MB, grouped after creating the album"><br>
+  <em>Windows: 16 photos, 240 MB, grouped after creating the album</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-import.gif" width="800" alt="macOS: the same folder, with the toolbar and the sidebar of the system"><br>
+  <em>macOS: the same folder, with the toolbar and the sidebar of the system</em>
+</p>
+
+**Compare similar shots.** Mark 2 to 4 photos, zoom in and drag one: they all move together. Keep the best one and
+give it stars.
+
+<p align="center">
+  <img src="docs/media/windows-compare.gif" width="800" alt="Windows: three shots of the same scene, at the same point and zoom"><br>
+  <em>Windows: three shots of the same scene, at the same point and zoom</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-compare.gif" width="800" alt="macOS: the same comparison"><br>
+  <em>macOS: the same comparison</em>
+</p>
+
+**See and crop ratios.** See all the photos in 4:5, then crop one in several ratios at the same time. The original
+does not change.
+
+<p align="center">
+  <img src="docs/media/windows-crop.gif" width="800" alt="Windows: preview in 4:5, then a crop in 1:1, 4:5 and 16:9"><br>
+  <em>Windows: preview in 4:5, then a crop in 1:1, 4:5 and 16:9</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-crop.gif" width="800" alt="macOS: the same, from the toolbar and the context menu"><br>
+  <em>macOS: the same, from the toolbar and the context menu</em>
+</p>
+
+**Rate, filter and rename.** Give stars, see only the photos that have them, and rename a group with a pattern.
+The preview shows each name before the change, and you can undo it.
+
+<p align="center">
+  <img src="docs/media/windows-organise.gif" width="800" alt="Windows: stars, filter and rename with a pattern"><br>
+  <em>Windows: stars, filter and rename with a pattern</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-organise.gif" width="800" alt="macOS: the same, with the context menu"><br>
+  <em>macOS: the same, with the context menu</em>
+</p>
+
+**Make it yours.** Light or dark theme, nine colours and high contrast.
+
+<p align="center">
+  <img src="docs/media/windows-settings.gif" width="800" alt="Windows: the settings"><br>
+  <em>Windows: the settings</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-settings.gif" width="800" alt="macOS: the settings in their own window"><br>
+  <em>macOS: the settings in their own window</em>
+</p>
 
 ### Status
 
@@ -150,6 +218,75 @@ renombra en grupo con patrones como `{álbum} - {año} {mes largo} {día} - {nú
 
 > **El nombre:** la aféresis es el procedimiento que separa la sangre en sus componentes para observarlos. La
 > aplicación hace lo mismo con tus fotos, y está escrita en [Blood](https://blood-lang.org/).
+
+### Cómo se ve
+
+Los mismos pasos en Windows y en Mac, grabados a velocidad real en la ventana real, con los textos en inglés. Las
+fotos son [fotos públicas de fauna](docs/media/README.md).
+
+**Importar una carpeta.** Las fotos aparecen agrupadas por similitud. Cambia su tamaño, o baja la similitud para
+tener más grupos.
+
+<p align="center">
+  <img src="docs/media/windows-import.gif" width="800" alt="Windows: 16 fotos, 240 MB, agrupadas al crear el álbum"><br>
+  <em>Windows: 16 fotos, 240 MB, agrupadas al crear el álbum</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-import.gif" width="800" alt="macOS: la misma carpeta, con la barra de herramientas y la barra lateral del sistema"><br>
+  <em>macOS: la misma carpeta, con la barra de herramientas y la barra lateral del sistema</em>
+</p>
+
+**Comparar tomas parecidas.** Marca de 2 a 4 fotos, acércate y arrastra una: todas se mueven juntas. Quédate con la
+mejor y ponle estrellas.
+
+<p align="center">
+  <img src="docs/media/windows-compare.gif" width="800" alt="Windows: tres tomas de la misma escena, en el mismo punto y con el mismo zoom"><br>
+  <em>Windows: tres tomas de la misma escena, en el mismo punto y con el mismo zoom</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-compare.gif" width="800" alt="macOS: la misma comparación"><br>
+  <em>macOS: la misma comparación</em>
+</p>
+
+**Ver y recortar ratios.** Mira todas las fotos en 4:5 y recorta una en varios ratios a la vez. La original no
+cambia.
+
+<p align="center">
+  <img src="docs/media/windows-crop.gif" width="800" alt="Windows: vista en 4:5 y recorte en 1:1, 4:5 y 16:9"><br>
+  <em>Windows: vista en 4:5 y recorte en 1:1, 4:5 y 16:9</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-crop.gif" width="800" alt="macOS: lo mismo, desde la barra de herramientas y el menú contextual"><br>
+  <em>macOS: lo mismo, desde la barra de herramientas y el menú contextual</em>
+</p>
+
+**Calificar, filtrar y renombrar.** Pon estrellas, mira solo las fotos que las tienen y renombra un grupo con un
+patrón. La vista previa enseña cada nombre antes del cambio, y se puede deshacer.
+
+<p align="center">
+  <img src="docs/media/windows-organise.gif" width="800" alt="Windows: estrellas, filtro y renombrado con un patrón"><br>
+  <em>Windows: estrellas, filtro y renombrado con un patrón</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-organise.gif" width="800" alt="macOS: lo mismo, con el menú contextual"><br>
+  <em>macOS: lo mismo, con el menú contextual</em>
+</p>
+
+**A tu gusto.** Tema claro u oscuro, nueve colores y contraste alto.
+
+<p align="center">
+  <img src="docs/media/windows-settings.gif" width="800" alt="Windows: los ajustes"><br>
+  <em>Windows: los ajustes</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/mac-settings.gif" width="800" alt="macOS: los ajustes en su propia ventana"><br>
+  <em>macOS: los ajustes en su propia ventana</em>
+</p>
 
 ### Estado
 
